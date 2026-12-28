@@ -4,6 +4,34 @@ What each round learned from reference decks, what changed in the engine, and wh
 Reference material stays private: studies live outside the repo; only patterns, measurements and
 fictional examples come in (law 2). Newest round first.
 
+## Same-mode REVIEW_145h (Dec 2026): do not overwrite a correct model answer
+
+Live retest of 3f22187 still lost content because post-processing replaced a proved
+model answer with a worse guess.
+
+What failed:
+- `_num_near` looked up a number next to each category word, so "7,800 in January,
+  8,100 in February" plotted as 8100, 8900, 8900, and "24 July 2026" became 24.0.
+- A later fidelity round kept a header-only table because the picture looked closer
+  to the sample than the filled one.
+- A table row `{a, b, c: "Q3 2026", d}` was treated as `c` cells and split into
+  characters.
+- KPI cards with "Year" or "Half" stayed. The cover KPI was dropped even when the
+  sample had one and 212 stood in the facts. Empty page titles stayed empty.
+
+What changed:
+- Chart fill: keep the model's series when every value is in the cited facts; else
+  fill from a pipe or tab table matched by row name, keeping all series; else drop.
+- `_prefer_proved` and `repair_loop` keep the better proved table or chart, then
+  the visual score.
+- `rows_of` maps column keys in order. A string is one cell. Fragment rows are
+  flagged.
+- KPI cards without a figure from the facts are dropped. An empty cover KPI is
+  filled from the facts. An empty title is filled from the plan.
+
+Open: the model still has to cite `src` and put real series on a chart. Stub tests
+cover the cases above with fictional bakery, ferry, coop and orchard notes.
+
 ## Same-mode REVIEW_145g (Dec 2026): flag, do not rewrite
 
 Live retest of 1b8889e kept 4 pages, charts and KPI slots, and filled Word tables, then

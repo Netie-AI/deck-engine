@@ -853,68 +853,123 @@ def _figure_from_src(pr: "Proof", src: list[str]) -> str:
     return ""
 
 
-def _num_near(blob: str, lab: str) -> float | None:
-    """The number standing next to this category label in the fact text."""
-    if not lab or len(lab.strip()) < 2:
+def _cited_texts(pr: Proof, src: list) -> list[str]:
+    out = []
+    for i in src or []:
+        if i not in pr.facts:
+            continue
+        out.append(pr.facts[i]["text"])
+        for s in pr.facts[i].get("src") or []:
+            if s in pr.lines:
+                out.append(pr.lines[s])
+    return out
+
+
+def _as_float(n) -> float | None:
+    if isinstance(n, bool) or n is None:
         return None
-    low, key, at = blob.lower(), lab.lower().strip(), 0
-    while True:
-        i = low.find(key, at)
-        if i < 0:
-            return None
-        after = _shown_nums(blob[i + len(lab): i + len(lab) + 48])
-        if after:
-            try:
-                raw = after[0][1]
-                if not _yearish(raw):
-                    return float(raw)
-            except ValueError:
-                pass
-        before = _shown_nums(blob[max(0, i - 24): i])
-        if before:
-            try:
-                raw = before[-1][1]
-                if not _yearish(raw):
-                    return float(raw)
-            except ValueError:
-                pass
-        at = i + 1
-
-
-def _series_for_labels(pr, src: list[str], labels: list[str]) -> list[float] | None:
-    """One proved number per category, only when each label appears in the facts."""
-    if len(labels) < 2:
+    if isinstance(n, (int, float)):
+        return float(n)
+    got = _shown_nums(str(n))
+    if len(got) != 1:
+        return None
+    try:
+        return float(got[0][1])
+    except ValueError:
         return None
 
-    def blob_of(ids):
-        parts = []
-        for i in ids:
-            if i not in pr.facts:
+
+def _cited_nums(pr: Proof, src: list) -> set[float]:
+    out = set()
+    for t in _cited_texts(pr, src):
+        for _s, raw in _shown_nums(t):
+            if _yearish(raw):
                 continue
-            parts.append(pr.facts[i]["text"] + " " + " ".join(pr.lines.get(s, "") for s in pr.facts[i]["src"]))
-        return " ".join(parts)
+            try:
+                out.add(float(raw))
+            except ValueError:
+                pass
+    return out
 
-    def series(blob):
-        if not blob.strip():
+
+def _series_held(pr: Proof, src: list, series: list) -> bool:
+    """True when every series value stands in the cited facts."""
+    held = _cited_nums(pr, src)
+    if not held or not series:
+        return False
+    for s in series:
+        if not isinstance(s, dict):
+            return False
+        vals = s.get("values") or []
+        if len(vals) < 2:
+            return False
+        for n in vals:
+            x = _as_float(n)
+            if x is None or not any(abs(x - h) < 1e-6 for h in held):
+                return False
+    return True
+
+
+def _split_row(t: str) -> list[str] | None:
+    if "|" in t:
+        return [p.strip() for p in t.split("|") if p.strip()]
+    if "\t" in t:
+        return [p.strip() for p in t.split("\t") if p.strip()]
+    return None
+
+
+def _row_nums(cells: list[str]) -> list[float] | None:
+    nums = []
+    for p in cells[1:]:
+        got = [r for _s, r in _shown_nums(p) if not _yearish(r)]
+        if len(got) != 1:
             return None
+        try:
+            nums.append(float(got[0]))
+        except ValueError:
+            return None
+    return nums if len(nums) >= 2 else None
+
+
+def _chart_from_table(pr: Proof, src: list, labels: list[str], names: list[str]) -> list[dict]:
+    """Fill from a pipe or tab table in the cited facts, matched by row name. All series or none."""
+    n = len(labels)
+    if n < 2:
+        return []
+    rows = []
+    for t in _cited_texts(pr, src):
+        cells = _split_row(t)
+        if not cells or len(cells) < 3:
+            continue
+        nums = _row_nums(cells)
+        if not nums or len(nums) != n:
+            continue
+        rows.append((cells[0], nums))
+    if not rows:
+        return []
+    if names:
+        by = {name.lower(): vals for name, vals in rows}
         out = []
-        for lab in labels:
-            v = _num_near(blob, lab)
-            if v is None:
-                return None
-            out.append(v)
+        for nm in names:
+            hit = by.get(nm.lower())
+            if hit is None:
+                return []
+            out.append({"name": nm, "values": hit})
         return out
-
-    ids = [i for i in (src or []) if i in pr.facts]
-    got = series(blob_of(ids))
-    if got is None:
-        got = series(blob_of(list(pr.facts)))
-    return got
+    return [{"name": name, "values": vals} for name, vals in rows]
 
 
-def _chart_from_src(pr: "Proof", src: list[str], labels: list[str]) -> list[dict]:
-    got = _series_for_labels(pr, src, labels)
-    return [{"name": "", "values": got}] if got else []
+def _cells(c) -> list:
+    """A row's cells. A string is one cell, never split into characters."""
+    return list(c) if isinstance(c, list) else []
+
+
+def _fragment_row(c) -> bool:
+    cells = [str(x or "") for x in _cells(c)]
+    if len(cells) < 3:
+        return False
+    ones = sum(1 for x in cells if len(x) == 1)
+    return ones >= 2 and ones >= (len(cells) + 1) // 2
 
 
 def _rows_from_src(pr: "Proof", src: list[str], x: Slot) -> list[dict]:
@@ -1052,7 +1107,20 @@ def _block(b, src, pr: Proof, where: str) -> dict | None:
     pg = {"blocks": [{**b, "src": src or b.get("src")}]}
     pagewise.prove(pg, pr, where, True)
     out = pagewise.tidy(pg["blocks"][0], {}) if pg["blocks"] else None
-    return pagewise.drawable({k: v for k, v in out.items() if k != "facts"}) if out else None
+    drawn = pagewise.drawable({k: v for k, v in out.items() if k != "facts"}) if out else None
+    if isinstance(drawn, dict) and drawn.get("type") == "kpis":
+        kept = []
+        for x in drawn.get("items") or []:
+            if not isinstance(x, dict):
+                continue
+            val = str(x.get("value") or "")
+            figs = [f for f in _figs(val) if not _yearish(f)]
+            if figs and pr.ok(val, src or b.get("src"), where + " kpi"):
+                kept.append(x)
+        if not kept:
+            return None
+        drawn = {**drawn, "items": kept}
+    return drawn
 
 
 def _unpack_slot(v) -> list:
@@ -1182,7 +1250,7 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 fix.append(f"{x.id}: half empty, there is room for about {x.cap} characters: add facts")
             vals[x.id] = good or {"drop": True}
         elif x.kind == "table":
-            rows, n0 = [], len(pr.off)
+            rows, n0, saw_frag = [], len(pr.off), False
             srcs = []
             for y in _table_items(v):
                 k = y.get("like")
@@ -1193,21 +1261,26 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 if k is None:
                     continue
                 srcs.extend(y.get("src") or [])
-                if y.get("keep") or (k == 0 and not y.get("c")):
-                    rows.append({"like": k, "keep": True} if y.get("keep") or k == 0 else {"like": k, "c": [None if not o else str(t if t is not None else "").strip() for t, o in zip((list(y.get("c") or []) + [""] * 20), x.was[k]["open"])]})
+                raw_c = _cells(y.get("c"))
+                if _fragment_row(raw_c):
+                    saw_frag = True
+                    fix.append(f"{x.id}: table cells look like fragments of one cell")
                     continue
-                c = [None if not o else str(t if t is not None else "").strip() for t, o in zip((list(y.get("c") or []) + [""] * 20), x.was[k]["open"])]
+                if y.get("keep") or (k == 0 and not raw_c):
+                    rows.append({"like": k, "keep": True} if y.get("keep") or k == 0 else {"like": k, "c": [None if not o else str(t if t is not None else "").strip() for t, o in zip((raw_c + [""] * 20), x.was[k]["open"])]})
+                    continue
+                c = [None if not o else str(t if t is not None else "").strip() for t, o in zip((raw_c + [""] * 20), x.was[k]["open"])]
                 c = [t if not t or pr.ok(t, y.get("src"), at) else "" for t in c]
                 if any(c):
                     rows.append({"like": k, "c": c})
-            if not any(not r.get("keep") and any(str(c or "").strip() for c in r.get("c") or []) for r in rows):
+            if not saw_frag and not any(not r.get("keep") and any(str(c or "").strip() for c in _cells(r.get("c"))) for r in rows):
                 rows = [r for r in rows if r.get("keep")] + _rows_from_src(pr, srcs or (job or {}).get("facts") or [], x)
             fix += [f"{x.id}: \"{o['text'][:60]}\" {o['why']}" for o in pr.off[n0:]]
             if x.shape is not None:
                 over = table_height(x, rows) / max(1, x.room)
                 if over > 1.02:
                     fix.append(f"{x.id}: the table is {over:.1f} times as tall as its room: shorter cells or fewer rows")
-            data = [r for r in rows if not r.get("keep") and r.get("like") and any(str(c or "").strip() for c in r.get("c") or [])]
+            data = [r for r in rows if not r.get("keep") and r.get("like") and any(str(c or "").strip() for c in _cells(r.get("c")))]
             vals[x.id] = rows if (data or any(r.get("keep") for r in rows)) else {"drop": True}
             if not data:
                 fix.append(f"{x.id}: table has no data rows")
@@ -1216,10 +1289,13 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
             lab = model_lab or [str(q)[:24] for q in (x.looks.get("labels") or [])][:40]
             src = v.get("src") or (job or {}).get("facts") or []
             n0 = len(pr.off)
-            ser = _chart_from_src(pr, src, lab)
-            names = [str((q or {}).get("name") or "")[:30] for q in (v.get("series") or [])[:8] if isinstance(q, dict)]
-            if ser and names:
-                ser = [{**ser[0], "name": names[0]}]
+            model_ser = [q for q in (v.get("series") or [])[:8] if isinstance(q, dict)]
+            sample_names = [str((q or {}).get("name") or "")[:40] for q in (x.looks.get("series") or [])[:8] if isinstance(q, dict)]
+            model_names = [str(q.get("name") or "")[:40] for q in model_ser]
+            if _series_held(pr, src, model_ser) or _series_held(pr, list(pr.facts), model_ser):
+                ser = [{"name": str(q.get("name") or "")[:40], "values": list(q.get("values") or [])} for q in model_ser]
+            else:
+                ser = _chart_from_table(pr, src, lab, sample_names or model_names)
             fix += [f"{x.id}: \"{o['text'][:60]}\" {o['why']}" for o in pr.off[n0:]]
             if not ser or not lab or any(len(q.get("values") or []) != len(lab) for q in ser):
                 fix.append(f"{x.id}: needs labels and series with one value per label")
@@ -1267,6 +1343,20 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 vals[x.id] = rows
                 add.pop(i)
                 break
+    facts = (job or {}).get("facts") or []
+    title_id = page.get("title")
+    for x in page["slots"]:
+        look = x.order[0] if x.order else next(iter(x.looks or {"a": 0}), "a")
+        if x.id == title_id and _slot_empty(x, vals.get(x.id)):
+            plan_t = str((job or {}).get("title") or "").strip()
+            if plan_t:
+                vals[x.id] = [{"look": look, "text": plan_t}]
+                fix = [f for f in fix if not f.startswith(f"{x.id}:")]
+        if page.get("n") == 1 and _kpi_slot(x) and _slot_empty(x, vals.get(x.id)):
+            t = _figure_from_src(pr, facts)
+            if t:
+                vals[x.id] = [{"look": look, "text": t}]
+                fix = [f for f in fix if not f.startswith(f"{x.id}:")]
     note = str(got.get("notes") or "")[:900]
     all_src = [i for i in pr.facts]
     return {"slots": vals, "add": add[:4], "notes": note if not note or pr.ok(note, all_src, "notes") else ""}, fix
@@ -1335,8 +1425,8 @@ def _header_only(x: Slot, v) -> bool:
     """A sample table that still shows only its header, with or without a keep flag."""
     if x.kind != "table" or not isinstance(v, list) or not v:
         return False
-    has_body = any(i and any(str(c or "").strip() for c in (r.get("c") or [])) for i, r in enumerate(x.was))
-    data = [r for r in v if not r.get("keep") and r.get("like") and any(str(c or "").strip() for c in r.get("c") or [])]
+    has_body = any(i and any(str(c or "").strip() for c in _cells(r.get("c"))) for i, r in enumerate(x.was))
+    data = [r for r in v if not r.get("keep") and r.get("like") and any(str(c or "").strip() for c in _cells(r.get("c")))]
     return has_body and not data
 
 
@@ -1344,7 +1434,7 @@ def _slot_empty(x: Slot, v) -> bool:
     if v is None or v == {"drop": True} or v == []:
         return True
     if x.kind == "table" and isinstance(v, list):
-        return not any(not r.get("keep") and any(str(c or "").strip() for c in (r.get("c") or [])) for r in v)
+        return not any(not r.get("keep") and any(str(c or "").strip() for c in _cells(r.get("c"))) for r in v)
     if x.kind == "chart":
         ch = v.get("chart") if isinstance(v, dict) else None
         if not ch:
@@ -1353,6 +1443,50 @@ def _slot_empty(x: Slot, v) -> bool:
     if x.kind == "text" and isinstance(v, list):
         return not any(str(i.get("text") or "").strip() for i in v if not i.get("keep") and not i.get("drop"))
     return False
+
+
+def _proved_score(x: Slot, v) -> int:
+    """How much proved content a slot holds. Higher wins when rounds disagree."""
+    if v is None or v == {"drop": True} or v == []:
+        return 0
+    if x.kind == "table" and isinstance(v, list):
+        return sum(1 for r in v if not r.get("keep") and any(str(c or "").strip() for c in _cells(r.get("c"))))
+    if x.kind == "chart":
+        ch = v.get("chart") if isinstance(v, dict) else None
+        if not isinstance(ch, dict):
+            ch = v if isinstance(v, dict) else None
+        if not isinstance(ch, dict):
+            return 0
+        return sum(1 for s in ch.get("series") or [] for q in (s.get("values") or []) if q is not None)
+    if x.kind == "text" and isinstance(v, list):
+        return sum(1 for i in v if str(i.get("text") or "").strip() and not i.get("drop"))
+    if isinstance(v, dict) and v.get("type") == "kpis":
+        return len(v.get("items") or [])
+    return 0 if _slot_empty(x, v) else 1
+
+
+def _prefer_proved(page: dict, old: dict, new: dict) -> dict:
+    """Keep the better proved table or chart per slot. Never replace a proved block with an empty one."""
+    out = dict(new or {})
+    slots = {x.id: x for x in page.get("slots") or []}
+    for sid, ov in (old or {}).items():
+        x = slots.get(sid)
+        if x is None:
+            if sid not in out:
+                out[sid] = ov
+            continue
+        if _proved_score(x, ov) > _proved_score(x, out.get(sid)):
+            out[sid] = ov
+    return out
+
+
+def _alive_fix(page: dict, val: dict, line: str) -> bool:
+    sid = line.split(":", 1)[0].strip()
+    x = next((s for s in page.get("slots") or [] if s.id == sid), None)
+    if x is None:
+        return True
+    v = (val or {}).get(sid)
+    return _slot_empty(x, v) or _header_only(x, v)
 
 
 def fits(x: Slot, items: list[dict], shrink: float = .8) -> float:
@@ -2180,8 +2314,12 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
         val, fix = prove(s, j["page"], j["again"], pr, pics, j["new"], j["p"])
         off = list(pr.off)
         pr.off.clear()
+        val = _prefer_proved(j["page"], j["val"], val)
+        pick = fix if len(fix) <= len(j["fix"]) else j["fix"]
         if len(fix) <= len(j["fix"]):
-            j.update(val=val, fix=fix, off=off)
+            j["off"] = off
+        j["val"] = val
+        j["fix"] = [f for f in pick if _alive_fix(j["page"], val, f)]
     pages = [j["done"] if "done" in j else {"like": j["p"]["like"], "new": j["new"], **j["val"]} for j in jobs]
     while len(pages) > 1 and _thin_page(pages[-1]):
         pages.pop()
@@ -2227,6 +2365,8 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
                 header_only.append(f"page {n}: table has only its header")
             if x.kind == "chart" and not _slot_empty(x, v) and not _chart_has_bars(out, n - 1):
                 no_bars.append(f"page {n}: chart has no bars")
+            if isinstance(v, list) and any(_fragment_row(r.get("c")) for r in v if isinstance(r, dict)):
+                header_only.append(f"page {n}: table cells look like fragments of one cell")
     for sp in s.pages:
         role = _page_role(sp)
         if role not in ("chart", "table"):

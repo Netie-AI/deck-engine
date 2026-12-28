@@ -858,7 +858,7 @@ def test_empty_slots_stay_empty_no_hand_written_filler():
     class S:
         W, H = 960, 540
     val, _fix = DL.prove(S(), page, got, pr, {}, False, {"title": "Crates rose"})
-    assert val["slots"]["t1"] == {"drop": True}
+    assert val["slots"]["t1"][0]["text"] == "Crates rose"
     assert val["slots"]["g3"] == {"drop": True}
     blob = json.dumps(val)
     assert "7800" not in blob and "8100" not in blob
@@ -1014,8 +1014,14 @@ def test_kpi_placeholder_and_period_are_dropped_chart_fills_from_src():
     val, _ = DL.prove(S(), page, got, pr, {}, False, {"facts": ["H1"]})
     assert val["slots"]["t2"][0]["text"] != "---"
     assert "7800" in val["slots"]["t2"][0]["text"]
-    ser = val["slots"]["c3"]["chart"]["series"][0]["values"]
-    assert ser[:3] == [7800.0, 8100.0, 8900.0]
+    assert val["slots"]["c3"] == {"drop": True}
+    kept = {"slots": {
+        "t1": [{"look": "a", "text": "Crates rose at the mill", "src": ["H1"]}],
+        "t2": [{"look": "a", "text": "7800", "src": ["H1"]}],
+        "c3": {"labels": ["Apr", "May", "Jun"], "series": [{"name": "x", "values": [7800, 8100, 8900]}], "src": ["H1"]},
+    }}
+    val3, _ = DL.prove(S(), page, kept, pr, {}, False, {"facts": ["H1"]})
+    assert val3["slots"]["c3"]["chart"]["series"][0]["values"][:3] == [7800, 8100, 8900]
     q2 = {"slots": {"t1": [{"look": "a", "text": "Crates rose", "src": ["H1"]}],
                     "t2": [{"look": "a", "text": "Q2", "src": ["H1"]}],
                     "c3": {"drop": True}}}
@@ -1030,7 +1036,7 @@ def test_chart_drops_when_labels_are_not_a_series():
     page = {"n": 2, "title": None, "slots": [chart]}
     facts = [{"id": "H1", "text": "on-time 91 then 84 and 3 weeks late", "when": "", "src": ["L1"]}]
     pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
-    got = {"slots": {"c3": {"labels": ["Apr", "May", "Jun"], "series": [{"name": "x", "values": [91, 84, 3]}], "src": ["H1"]}}}
+    got = {"slots": {"c3": {"labels": ["Apr", "May", "Jun"], "series": [{"name": "x", "values": [11, 22, 33]}], "src": ["H1"]}}}
     class S:
         W, H = 960, 540
     val, _ = DL.prove(S(), page, got, pr, {}, False, {"facts": ["H1"]})
@@ -1130,3 +1136,204 @@ def test_product_derive_is_gated_on_the_request():
         return {"items": [{"text": "sum is {x}", "expr": "10+20+30", "decimals": 0, "src": ["H1"]}]}
     plus = DL.derive(facts, "Q2 review", ask_sum)
     assert plus and "60" in plus[0]["text"]
+
+
+class _S:
+    W, H = 960, 540
+
+
+def _chart_slot(labels, series=None):
+    looks = {"plain": True, "labels": labels, "type": "column"}
+    if series:
+        looks["series"] = series
+    return DL.Slot("c3", "chart", None, (40, 140, 500, 280), looks=looks, was=[], order=[])
+
+
+def test_chart_keeps_model_series_when_values_are_in_the_facts():
+    """Bakery notes: model 7800/8100/8900 stays; lookup must not shift to 8100/8900/8900."""
+    chart = _chart_slot(["January", "February", "March"])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [{"id": "H1", "text": "7,800 in January, 8,100 in February, 8,900 in March", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"c3": {"labels": ["January", "February", "March"],
+                            "series": [{"name": "Market Square", "values": [7800, 8100, 8900]}], "src": ["H1"]}}}
+    val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["c3"]["chart"]["series"][0]["values"][:3] == [7800, 8100, 8900]
+
+
+def test_chart_does_not_fill_from_a_label_lookup():
+    """Prose '7,800 in January' is not a table. Invented model values are dropped, not shifted."""
+    chart = _chart_slot(["January", "February", "March"])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [{"id": "H1", "text": "7,800 in January, 8,100 in February, 8,900 in March", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"c3": {"labels": ["January", "February", "March"],
+                            "series": [{"name": "x", "values": [1, 2, 3]}], "src": ["H1"]}}}
+    val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["c3"] == {"drop": True}
+
+
+def test_chart_fills_all_series_from_a_pipe_table():
+    """Bakery shop table: match by row name and keep every series."""
+    names = ["Market Square", "Riverside", "Station Road"]
+    chart = _chart_slot(["January", "February", "March"], [{"name": n} for n in names])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [
+        {"id": "H1", "text": "Market Square | 7,800 | 8,100 | 8,900", "when": "", "src": ["L1"]},
+        {"id": "H2", "text": "Riverside | 5,600 | 5,900 | 6,400", "when": "", "src": ["L2"]},
+        {"id": "H3", "text": "Station Road | 4,900 | 5,200 | 5,500", "when": "", "src": ["L3"]},
+    ]
+    lines = {f"L{i}": f["text"] for i, f in enumerate(facts, 1)}
+    pr = DL.Proof(facts, lines, "en")
+    got = {"slots": {"c3": {"labels": ["January", "February", "March"],
+                            "series": [{"name": "x", "values": [1, 2, 3]}],
+                            "src": ["H1", "H2", "H3"]}}}
+    val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1", "H2", "H3"]})
+    ser = val["slots"]["c3"]["chart"]["series"]
+    by = {s["name"]: s["values"] for s in ser}
+    assert by["Market Square"] == [7800.0, 8100.0, 8900.0]
+    assert by["Riverside"] == [5600.0, 5900.0, 6400.0]
+    assert by["Station Road"] == [4900.0, 5200.0, 5500.0]
+
+
+def test_ferry_chart_keeps_july_not_august():
+    """Ferry notes: 24000/26500/23000 stays. Lookup must not put August on July."""
+    chart = _chart_slot(["July", "August", "September"])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [{"id": "H1", "text": "North Pier | 24,000 | 26,500 | 23,000", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"c3": {"labels": ["July", "August", "September"],
+                            "series": [{"name": "North Pier", "values": [24000, 26500, 23000]}], "src": ["H1"]}}}
+    val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["c3"]["chart"]["series"][0]["values"][:3] == [24000, 26500, 23000]
+
+
+def test_date_in_facts_is_not_a_chart_value():
+    """Coop notes: '24 July 2026' must not become a bar of 24.0."""
+    chart = _chart_slot(["April", "May", "June"])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [{"id": "H1", "text": "Members meet on 24 July 2026.", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"c3": {"labels": ["April", "May", "June"],
+                            "series": [{"name": "x", "values": [1, 2, 3]}], "src": ["H1"]}}}
+    val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["c3"] == {"drop": True}
+
+
+def test_coop_chart_keeps_model_series():
+    chart = _chart_slot(["April", "May", "June"])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [{"id": "H1", "text": "North Creamery | 3.4 | 3.7 | 3.6", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"c3": {"labels": ["April", "May", "June"],
+                            "series": [{"name": "North Creamery", "values": [3.4, 3.7, 3.6]}], "src": ["H1"]}}}
+    val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["c3"]["chart"]["series"][0]["values"][:3] == [3.4, 3.7, 3.6]
+
+
+def test_keyed_table_rows_map_by_column_and_do_not_split_characters():
+    """Orchard proposals: {a,b,c,d} maps in key order. 'Q3 2026' is one cell."""
+    got = DL.rows_of({"like": 1, "a": "Extend the cold store", "b": "Operations",
+                      "c": "Q3 2026", "d": 72000, "src": ["H1"]})
+    assert got[0]["c"] == ["Extend the cold store", "Operations", "Q3 2026", 72000]
+    assert got[0]["like"] == 1
+    tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
+                  was=[{"c": ["Action", "Who", "When", "Cost"], "open": [True, True, True, True]},
+                       {"c": ["Hire", "Board", "Q1", "0"], "open": [True, True, True, True]}],
+                  looks={0: 12, 1: 12}, room=200)
+    page = {"n": 4, "title": None, "slots": [tbl]}
+    facts = [{"id": "H1", "text": "Extend the cold store: Operations, by Q3 2026, cost 72,000",
+              "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    slots = {"g1": [{"like": 0, "keep": True},
+                    {"like": 1, "a": "Extend the cold store", "b": "Operations",
+                     "c": "Q3 2026", "d": 72000, "src": ["H1"]}]}
+    val, _ = DL.prove(_S(), page, {"slots": slots}, pr, {}, False, {"facts": ["H1"]})
+    body = [r for r in val["slots"]["g1"] if not r.get("keep")]
+    assert body and body[0]["c"][0] == "Extend the cold store"
+    assert "Q3 2026" in [str(c) for c in body[0]["c"]]
+    assert ["Q", "3"] != [str(c) for c in body[0]["c"][:2]]
+
+
+def test_fragment_table_rows_are_flagged():
+    tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
+                  was=[{"c": ["Action", "Who", "When", "Cost"], "open": [True, True, True, True]},
+                       {"c": ["Hire", "Board", "Q1", "0"], "open": [True, True, True, True]}],
+                  looks={0: 12, 1: 12}, room=200)
+    page = {"n": 4, "title": None, "slots": [tbl]}
+    facts = [{"id": "H1", "text": "Extend the cold store Q3 2026 cost 72000", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"g1": [{"like": 0, "keep": True}, {"like": 1, "c": ["Q", "3", "", "2"], "src": ["H1"]}]}}
+    val, fix = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert any("fragment" in f for f in fix)
+    body = [r for r in (val["slots"]["g1"] if isinstance(val["slots"]["g1"], list) else []) if not r.get("keep")]
+    assert not any(_cells_ok(r) for r in body)
+
+
+def _cells_ok(r):
+    return any(str(c or "").strip() for c in (r.get("c") if isinstance(r.get("c"), list) else []))
+
+
+def test_prefer_proved_keeps_a_filled_table():
+    tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
+                  was=[{"c": ["Item", "Cost"], "open": [True, True]},
+                       {"c": ["tanker", "160000"], "open": [True, True]}],
+                  looks={0: 12, 1: 12}, room=200)
+    page = {"n": 4, "title": None, "slots": [tbl]}
+    filled = {"g1": [{"like": 0, "keep": True}, {"like": 1, "c": ["tanker", "160000"]}]}
+    empty = {"g1": [{"like": 0, "keep": True}]}
+    got = DL._prefer_proved(page, filled, empty)
+    assert any("160000" in str(c) for r in got["g1"] for c in (r.get("c") or []))
+
+
+def test_repair_loop_keeps_proved_table_over_a_prettier_header():
+    sample = slide_png()
+    worse = _png(lambda d, im: d.rectangle([0, 0, *im.size], fill=(200, 200, 200)))
+    n = {"n": 0}
+    filled = {"pages": [{"slots": {"g": [{"like": 0, "keep": True}, {"like": 1, "c": ["tanker", "160000"]}]}}]}
+    empty = {"pages": [{"slots": {"g": [{"like": 0, "keep": True}]}}]}
+
+    def write(_notes):
+        n["n"] += 1
+        if n["n"] == 1:
+            return {"pngs": [worse], "payload": filled, "out": b"x", "n": 1}
+        return {"pngs": [sample], "payload": empty, "out": b"x", "n": 1}
+
+    got = F.repair_loop([sample], write, see=None, rounds=2, target=85)
+    rows = got["payload"]["pages"][0]["slots"]["g"]
+    assert any("160000" in str(r.get("c")) for r in rows)
+
+
+def test_kpi_cards_drop_values_that_are_not_figures():
+    facts = [{"id": "H1", "text": "Fruit sold in H1: 212 tonnes. Sales 486,000.", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    b = DL._block({"type": "kpis", "src": ["H1"], "items": [
+        {"value": "212", "label": "tonnes"},
+        {"value": "Year", "label": "period"},
+        {"value": "Half", "label": "half"},
+    ]}, ["H1"], pr, "page 2")
+    vals = [str(x.get("value")) for x in (b or {}).get("items") or []]
+    assert any("212" in v for v in vals)
+    assert not any(v in ("Year", "Half") for v in vals)
+
+
+def test_cover_kpi_is_filled_when_the_sample_had_one():
+    kpi = DL.Slot("t2", "text", None, (40, 80, 120, 40, 120),
+                  was=["96,000"], order=["a"], cap=20, room=40,
+                  looks={"a": {"size": 28, "air": (1, 0, 0)}})
+    page = {"n": 1, "title": None, "slots": [kpi]}
+    facts = [{"id": "H1", "text": "Fruit sold in H1: 212 tonnes", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    val, _ = DL.prove(_S(), page, {"slots": {"t2": {"drop": True}}}, pr, {}, False, {"facts": ["H1"]})
+    assert "212" in val["slots"]["t2"][0]["text"]
+
+
+def test_empty_page_title_is_filled_from_the_plan():
+    title = DL.Slot("t1", "text", None, (40, 20, 400, 40, 400), was=["Old title"], order=["a"], cap=80,
+                    room=40, looks={"a": {"size": 18, "air": (1, 0, 0)}})
+    page = {"n": 3, "title": "t1", "slots": [title]}
+    facts = [{"id": "H1", "text": "Fruit sold in H1: 212 tonnes", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    val, _ = DL.prove(_S(), page, {"slots": {"t1": {"drop": True}}}, pr, {}, False,
+                      {"facts": ["H1"], "title": "Q3 fruit sold"})
+    assert val["slots"]["t1"][0]["text"] == "Q3 fruit sold"

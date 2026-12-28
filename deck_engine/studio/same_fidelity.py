@@ -208,9 +208,27 @@ def judge(sample_png: bytes, render_png: bytes, see: Callable | None) -> dict:
         return fid
 
 
+def _proved_n(payload: dict) -> tuple:
+    """Filled table rows and charts in a write payload. Higher is a better proved deck."""
+    tables = charts = 0
+    for p in (payload or {}).get("pages") or []:
+        slots = p.get("slots") if isinstance(p.get("slots"), dict) else {}
+        for v in slots.values():
+            if isinstance(v, list):
+                tables += sum(
+                    1 for r in v if isinstance(r, dict) and not r.get("keep")
+                    and any(str(c or "").strip() for c in (r.get("c") if isinstance(r.get("c"), list) else []))
+                )
+            elif isinstance(v, dict):
+                ch = v.get("chart") if isinstance(v.get("chart"), dict) else v
+                if isinstance(ch, dict) and (ch.get("series") or ch.get("values")):
+                    charts += 1
+    return (tables, charts)
+
+
 def repair_loop(sample_pngs: list[bytes], write_and_render: Callable, see: Callable | None = None,
                 rounds: int = ROUNDS, target: float = TARGET, budget: int = 12) -> dict:
-    """Render, score every page, send gaps back, keep the better result.
+    """Render, score every page, send gaps back, keep the better proved result.
 
     `write_and_render(notes) -> {pngs, payload}`. `payload` is whatever the caller needs to keep (pptx, report).
     """
@@ -229,9 +247,13 @@ def repair_loop(sample_pngs: list[bytes], write_and_render: Callable, see: Calla
         row["fidelity"] = {"score": fid.get("score"), "vision": fid.get("vision"), "n": fid.get("n"), "worst": fid.get("worst")}
         history.append(row)
         sc = fid.get("score")
-        if best is None or (sc is not None and sc > (best["fidelity"].get("score") or -1)):
+        payload = got.get("payload") if isinstance(got.get("payload"), dict) else got
+        proved = _proved_n(payload if isinstance(payload, dict) else {})
+        old_p = _proved_n(best.get("payload") if best and isinstance(best.get("payload"), dict) else (best or {}))
+        old_sc = (best["fidelity"].get("score") or -1) if best else -1
+        if best is None or proved > old_p or (proved == old_p and sc is not None and sc > old_sc):
             best = {**got, "fidelity": fid, "round": rnd}
-        if sc is not None and sc >= target:
+        if sc is not None and sc >= target and proved >= old_p:
             break
         notes = repair_notes(fid)
         if not notes:

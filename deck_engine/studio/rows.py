@@ -16,19 +16,21 @@ def rows_of(raw: Any) -> list[dict]:
         if isinstance(raw.get("rows"), list):
             return rows_of(raw["rows"])
         c = raw.get("c")
+        meta = {k: raw[k] for k in ("like", "src", "keep") if k in raw}
         if isinstance(c, list) and c and all(isinstance(r, list) for r in c):
-            like = raw.get("like")
-            src = raw.get("src")
             out = []
             for i, row in enumerate(c):
-                item = {k: v for k, v in raw.items() if k != "c"}
+                item = dict(meta)
                 item["c"] = list(row)
-                item["like"] = like if isinstance(like, int) else i
-                if src is not None:
-                    item["src"] = src
+                item["like"] = meta["like"] if isinstance(meta.get("like"), int) else i
                 out.append(item)
             return out
-        if "c" in raw or raw.get("keep") or raw.get("like") is not None:
+        if isinstance(c, list):
+            return [{**raw}]
+        keys = [k for k in raw if k not in ("like", "src", "keep")]
+        if keys:
+            return [{**meta, "c": [raw[k] for k in keys]}]
+        if meta:
             return [raw]
         return []
     if isinstance(raw, list):
