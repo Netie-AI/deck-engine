@@ -5,8 +5,8 @@ native(name, blob, want) -> (name, blob, note). `want` is deck, sheet or doc whe
 - CSV and text tables: a workbook. Text, Markdown, web pages: a Word file with real headings.
 - PDF: lines, sizes, colours, tables, headers and pictures are measured from the page itself, no model. Landscape pages become
   slides, upright pages a Word file.
-- Pictures, screenshots, scans: a vision model reads them when one is set up; without it the reader on this computer (RapidOCR)
-  finds the lines and where they stand, which keeps words and places but not charts and tables.
+- Pictures, screenshots, scans: a vision model reads them when one is set up; without it local tools
+  (RapidOCR plus same_see) read words, places, palette, charts, tables and alignment.
 The rebuilt file is only the format. Its old words never reach the new file unless the writer takes a standing phrase over, so a
 misread word there does no harm. The note says what was rebuilt and what could not be."""
 from __future__ import annotations
@@ -29,7 +29,7 @@ PICTURE = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".
 SHEETS, SLIDES = {".csv", ".tsv", ".xls", ".xlsb", ".et", ".ods", ".xlsm", ".xltx", ".xltm"}, {".ppt", ".pps", ".dps", ".odp", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm"}
 LOOSE = PICTURE | {".pdf"}                      # what kind of file it is only shows when it is opened
 ANY = set(OFFICE) | {e for e in formats.ALL if e not in (".zip", ".eml", ".msg", ".vsd", ".vsdx", ".json", ".xml", ".log", ".yaml", ".yml", ".ini", ".sql", ".mermaid")}
-MAX_PAGES = 12
+MAX_PAGES = 80          # engine cap; was 12. A long sample is learned in full.
 BULLET = re.compile(r"^\s*([\uf000-\uf0ff•●▪■◆◇○‣➢➤✓√·])\s*|^\s*([-–—*])\s+")
 NUMBER = re.compile(r"^\s*(?:第[一二三四五六七八九十百\d]+[章节条部分]|[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十\d]+[)）]|\d+(?:\.\d+)*[、.．]?\s)")
 
@@ -993,8 +993,8 @@ def _read_book(pngs: list[bytes], see, name: str) -> bytes:
 
 # ------------------------------------------------------------------ PowerPoint
 
-CHART = """Find every drawing on this slide whose SHAPE shows data: columns, bars, lines, areas, pies, rings, and small trend lines inside cards. Icons, arrows, timelines, tables, photos and process drawings are not such drawings. JSON only:
-{"charts": [{"box": [x0, y0, x1, y1], "kind": "column|stacked|hbar|line|area|donut|spark", "unit": "", "categories": ["label"], "series": [{"name": "", "color": "#RRGGBB", "values": [1.0]}]}],
+CHART = """Find every drawing on this slide whose SHAPE shows data: columns, bars, lines, areas, pies, rings, waterfall (floating bars of a bridge), combination (bars plus a line), and small trend lines inside cards. Icons, arrows, timelines, tables, photos and process drawings are not such drawings. JSON only:
+{"charts": [{"box": [x0, y0, x1, y1], "kind": "column|stacked|hbar|line|area|donut|spark|waterfall|combo", "unit": "", "categories": ["label"], "series": [{"name": "", "color": "#RRGGBB", "values": [1.0], "type": "line"}]}],
 "diagrams": [{"box": [x0, y0, x1, y1]}]}
 "diagrams": one entry for each drawing of a relation with labels on or beside it, whose number of parts is fixed by the drawing: a ring, a funnel, a pyramid, a Venn picture, a flow with arrows, a tree. Its box takes in all its labels. Cards, tiles, tables, lists and rows are no diagrams.
 "box" in fractions of the picture (0 to 1, from the top left): the plot with its axis labels, value labels and legend, without the heading over it. "spark" is a small trend line or bar without labels: its box only. Read values off the labels, else estimate them. Every series has one value per category. {"charts": []} when there is none."""
@@ -1022,6 +1022,18 @@ def _drawn(page) -> list[dict]:
                 foot = [x for x in (across if kind == "column" else down) if abs(x[0] - g[0][lo]) < 3 and x[1] <= g[0][a] + 2 and x[2] >= g[-1][b] - 2]
                 if foot:                                # the axis goes with its bars
                     out[-1]["axis"] = (min(x[1] for x in foot), max(x[2] for x in foot))
+    rest = [f for f in fills if f not in used]
+    widths = {}
+    for f in rest:                                      # waterfall: even columns whose bottoms do not share a line
+        widths.setdefault(round((f[2] - f[0]) / 2), []).append(f)
+    for g in widths.values():
+        g.sort(key=lambda f: f[0])
+        step = [q[0] - p[0] for p, q in zip(g, g[1:])]
+        bottoms = [f[3] for f in g]
+        if len(g) >= 4 and step and max(step) - min(step) < max(3, .2 * max(step)) and max(bottoms) - min(bottoms) > 8:
+            used |= set(g)
+            out.append({"kind": "waterfall", "box": [min(f[0] for f in g), min(f[1] for f in g), max(f[2] for f in g), max(f[3] for f in g)],
+                        "bars": g, "values": [round(f[3] - f[1], 1) for f in g], "color": collections.Counter(tone[f] for f in g).most_common(1)[0][0]})
     for o in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH]):
         n = raw.FPDFPath_CountSegments(o.raw)
         if n < 5:
@@ -1058,10 +1070,54 @@ def _charts(p: dict, see) -> tuple[list[dict], bool]:
                         c["box"] = [min(c["box"][0], d["box"][0]), min(c["box"][1], d["box"][1]), max(c["box"][2], d["box"][2]), max(c["box"][3], d["box"][3])]
                         found.remove(d)
                 found.append(c)
+            found = _combo_merge(found)
             seen = True
         except (AnyError, TypeError, ValueError, KeyError):
             pass
+    if not see:
+        from . import same_see as V
+        extra = V.bar_groups_from_fills(_fills_of(p), p["size"][0], p["size"][1])
+        for g in extra:
+            if not any(_over(g["box"], c["box"]) > 0.4 for c in found):
+                found.append(g)
+        found = _combo_merge(found)
     return found, seen
+
+
+def _fills_of(p: dict) -> list:
+    out = []
+    for f in p.get("fills") or []:
+        if isinstance(f, dict):
+            b, c = f.get("box"), f.get("fill")
+        elif isinstance(f, (list, tuple)) and len(f) == 2:
+            b, c = f[0], f[1]
+        else:
+            continue
+        if b and len(b) == 4:
+            out.append((tuple(b), c))
+    return out
+
+
+def _combo_merge(found: list[dict]) -> list[dict]:
+    """A column chart and a line on the same plot become one combo chart."""
+    cols = [c for c in found if c.get("kind") in ("column", "stacked")]
+    lines = [c for c in found if c.get("kind") in ("line", "area")]
+    used = set()
+    out = []
+    for c in cols:
+        partner = next((ln for ln in lines if id(ln) not in used and _over(ln["box"], c["box"]) > 0.25), None)
+        if partner:
+            used.add(id(partner))
+            series = list(c.get("series") or [])
+            if partner.get("series"):
+                series += [{**s, "type": "line"} for s in partner["series"]]
+            out.append({**c, "kind": "combo", "series": series,
+                        "box": [min(c["box"][0], partner["box"][0]), min(c["box"][1], partner["box"][1]),
+                                max(c["box"][2], partner["box"][2]), max(c["box"][3], partner["box"][3])]})
+        else:
+            out.append(c)
+    out += [c for c in found if c not in cols and id(c) not in used]
+    return out
 
 
 def _over(a, b) -> float:
@@ -1072,6 +1128,7 @@ def _over(a, b) -> float:
 
 def _native(c: dict, lines: list[dict]) -> dict | None:
     """A chart block from what was seen or measured; None for a drawing that is only taken off."""
+    from . import same_see as V
     kind = c.get("kind")
     if kind in ("spark", "diagram", None):
         return None
@@ -1079,37 +1136,45 @@ def _native(c: dict, lines: list[dict]) -> dict | None:
     for x in c.get("series") or []:
         v = [float(q) if isinstance(q, (int, float)) and not isinstance(q, bool) else None for q in (x.get("values") or [])] if isinstance(x, dict) else []
         if cats and len(v) == len(cats) and any(q is not None for q in v):
-            series.append({"name": str(x.get("name") or "")[:30], "values": [q or 0 for q in v]})
+            row = {"name": str(x.get("name") or "")[:30], "values": [q or 0 for q in v]}
+            if x.get("type") == "line":
+                row["type"] = "line"
+            series.append(row)
     if not series and c.get("bars"):                    # measured only: heights as shares, labels from the words at the foot of each bar
-        across = kind == "column"
-        said = [next((v for x in lines if isinstance(v := _cell(x["text"])[0], (int, float)) and x["box"][0] - 6 <= (f[0] + f[2]) / 2 <= x["box"][2] + 6 and -4 < f[1] - x["box"][3] < 24), None) for f in c["bars"]] if across else [None]
-        c["values"] = said if None not in said else c["values"]
+        across = kind in ("column", "waterfall", "combo")
+        bars = c["bars"]
+        def _box(f):
+            return f["box"] if isinstance(f, dict) and "box" in f else f
+        said = [next((v for x in lines if isinstance(v := _cell(x["text"])[0], (int, float)) and x["box"][0] - 6 <= (_box(f)[0] + _box(f)[2]) / 2 <= x["box"][2] + 6 and -4 < _box(f)[1] - x["box"][3] < 24), None) for f in bars] if across else [None]
+        c["values"] = said if None not in said else c.get("values") or []
         cats = []
-        for n, f in enumerate(c["bars"], 1):
-            mid = (f[0] + f[2]) / 2 if across else (f[1] + f[3]) / 2
-            near = [x for x in lines if (x["box"][0] - 4 <= mid <= x["box"][2] + 4 and 0 <= x["box"][1] - f[3] < 30 if across else x["box"][1] - 4 <= mid <= x["box"][3] + 4 and 0 <= f[0] - x["box"][2] < 160)]
+        for n, f in enumerate(bars, 1):
+            b = _box(f)
+            mid = (b[0] + b[2]) / 2 if across else (b[1] + b[3]) / 2
+            near = [x for x in lines if (x["box"][0] - 4 <= mid <= x["box"][2] + 4 and 0 <= x["box"][1] - b[3] < 30 if across else x["box"][1] - 4 <= mid <= x["box"][3] + 4 and 0 <= b[0] - x["box"][2] < 160)]
             cats.append(near[0]["text"][:30] if near else str(n))
-        if sum(t == str(n) for n, t in enumerate(cats, 1)) > len(cats) / 2:             # bars without names are no chart anybody reads
+        unnamed = sum(t == str(n) for n, t in enumerate(cats, 1)) > len(cats) / 2
+        if unnamed and kind not in ("waterfall", "combo"):
             return None
-        series = [{"name": "", "values": c["values"]}]
+        if unnamed:
+            cats = [chr(65 + i) for i in range(len(bars))]
+        vals = c.get("values") or [round((_box(f)[3] - _box(f)[1]), 1) for f in bars]
+        series = [{"name": "", "values": vals}]
     if not series and kind == "line" and c.get("values"):
         v = c["values"][:24]
         cats, series = [str(i) for i in range(1, len(v) + 1)], [{"name": "", "values": [round(q - min(v) + 1, 1) for q in v]}]
-    if not series or kind not in ("column", "stacked", "hbar", "line", "area", "donut") or len(cats) < 2:
-        return None
-    if kind == "donut":
-        series = series[:1]
     tone = [_hex(x.get("color")) for x in c.get("series") or [] if isinstance(x, dict)] or [_hex(c.get("color"))]
     for x, t in zip(series, tone):
         if t:
             x["color"] = t
-    return {"chart": kind, "panel": False, "categories": cats, "series": series, "unit": str(c.get("unit") or "")[:12], **({"look": {"gridlines": False, "labels": True, "legend": "none" if len(series) == 1 else "top", "gap": 60}} if kind != "donut" else {})}
+    return V.native_chart({**c, "kind": kind, "categories": cats, "series": series})
 
 
 def _slide_of(page, lines: list[dict]) -> dict:
     """A page of a wide PDF: its picture, its lines, its photos, and the page without them as the background."""
     size, png = pdfread.page_size(page), pdfread.render_png(page, width=1920)
-    p = {"png": png, "size": size, "digital": sum(len(x["text"]) for x in lines) >= 12, "lines": lines, "photos": [], "drawn": _drawn(page)}
+    _across, _down, fills = _rules(page)
+    p = {"png": png, "size": size, "digital": sum(len(x["text"]) for x in lines) >= 12, "lines": lines, "photos": [], "drawn": _drawn(page), "fills": fills}
     if not p["digital"]:
         return p
     raw, H = pdfread.raw, size[1]
@@ -1156,7 +1221,21 @@ def _measured(p: dict, base: Path, n: int, see=None) -> tuple[dict, int, bool]:
     """The slide as it stands on the page: every line a text box in its place, photos as pictures, charts native, the rest one background.
     Old bars never stay behind new figures: a drawing of data is cut out of the background, rebuilt or not. (slide, charts, was it seen)"""
     W, H = p["size"]
-    lines = p.get("lines") if p["digital"] else _ocr_lines(p["png"], W)
+    if p["digital"]:
+        lines = p.get("lines") or []
+    else:
+        try:
+            lines = _ocr_lines(p["png"], W)
+        except AnyError:
+            lines = p.get("lines") or []
+    if not p.get("fills"):
+        try:
+            from . import same_see as V
+            st = V.page(p["png"], p["size"], lines=lines, photos=p.get("photos"))
+            p["fills"] = [(tuple(r["box"]), r.get("fill") or "#EEEEEE") for r in st.get("regions") or []]
+            p["local"] = st
+        except Exception:
+            p["local"] = None
     ground = p.get("ground") or _wipe(p["png"], lines, W)
     charts, seen = _charts(p, see)
     charts = [c for c in charts if c.get("series") or c["kind"] == "spark" or not c.get("bars") or _native(dict(c), lines)]        # measured bars without names: a drawing, it stays
@@ -1168,7 +1247,15 @@ def _measured(p: dict, base: Path, n: int, see=None) -> tuple[dict, int, bool]:
             b = [min(b[0], x[0]) - 4, b[1] - 16, max(b[2], x[1]) + 4, b[3] + 24] if c["kind"] == "column" else [b[0] - 4, b[1] - 4, b[2] + 40, b[3] + 4]
         c["box"] = [max(0, b[0]), max(0, b[1]), min(W, b[2]), min(H, b[3])]
         natives.append((c["box"], _native(c, lines)))
-    cut = []
+    cut, leftover_photos = [], []
+    from . import same_see as V
+    for q in p.get("photos") or []:
+        drawn = V.chart_from_crop(q["png"]) if q.get("png") else None
+        ch = V.native_chart({**drawn, "box": q["box"]}) if drawn else None
+        if ch:
+            natives.append((q["box"], ch))
+        else:
+            leftover_photos.append(q)
     if any(c["kind"] == "diagram" for c in charts):     # a place for a drawing: the new matter gets its own, with as many parts as it has
         from PIL import Image
         full = Image.open(io.BytesIO(p["png"])).convert("RGB")
@@ -1178,16 +1265,24 @@ def _measured(p: dict, base: Path, n: int, see=None) -> tuple[dict, int, bool]:
                 b, o = c["box"], io.BytesIO()
                 full.crop((int(b[0] * k), int(b[1] * k), int(b[2] * k), int(b[3] * k))).save(o, "PNG")
                 cut.append({"png": o.getvalue(), "box": b})
-    if charts:
-        ground = _wipe(ground, [{"runs": [{"box": [c["box"][0] - 2, c["box"][1] - 2, c["box"][2] + 2, c["box"][3] + 2]} for c in charts]}], W)
-        big = [b for b, x in natives if x] + [c["box"] for c in cut]
-        lines = [x for x in lines if not any(_over(x["box"], b) > .6 for b in big)]
+                leftover_photos = [q for q in leftover_photos if _over(q["box"], b) <= .6]
+    wipe = [b for b, x in natives if x] + [c["box"] for c in cut]
+    if wipe:
+        ground = _wipe(ground, [{"runs": [{"box": [b[0] - 2, b[1] - 2, b[2] + 2, b[3] + 2]} for b in wipe]}], W)
+        lines = [x for x in lines if not any(_over(x["box"], b) > .6 for b in wipe)]
     (base / f"g{n}.png").write_bytes(ground)
     boxes = []
-    for i, q in enumerate([*(q for q in p.get("photos") or [] if not any(_over(q["box"], c["box"]) > .6 for c in cut)), *cut]):
+    for i, q in enumerate([*leftover_photos, *cut]):
         (base / f"g{n}-{i}.png").write_bytes(q["png"])
         a, b, c, d = q["box"]
         boxes.append({"x": a / W, "y": b / H, "w": (c - a) / W, "h": (d - b) / H, "image": {"src": f"g{n}-{i}.png", "licence": "own"}})
+    for f, col in p.get("fills") or []:                 # native cards instead of one flattened ground, where the fill is a rectangle
+        if (f[2] - f[0]) * (f[3] - f[1]) < W * H * .012 or (f[2] - f[0]) * (f[3] - f[1]) > W * H * .55:
+            continue
+        if any(_over(f, b) > .4 for b, x in natives if x) or any(_over(f, q["box"]) > .4 for q in leftover_photos):
+            continue
+        boxes.append({"x": _in(f[0] / W), "y": _in(f[1] / H), "w": _in((f[2] - f[0]) / W), "h": _in((f[3] - f[1]) / H),
+                      "shape": {"kind": "rect", "fill": col}})
     for b, x in natives:
         if x:
             boxes.append({"x": _in(b[0] / W), "y": _in(b[1] / H), "w": _in((b[2] - b[0]) / W), "h": _in((b[3] - b[1]) / H), "chart": x})
@@ -1316,7 +1411,7 @@ def _deck(pages: list[dict], log, see) -> tuple[bytes, str]:
                 return got
             if charts:
                 drawn.append(i + 1)
-            if not seen and not p["digital"]:            # nobody could tell a chart from a picture here
+            if not seen:                                 # local tools still rebuilt the page; the vision-model check did not run
                 flat.append(i + 1)
             return got
         slides = together(one, list(range(len(pages))))
@@ -1332,7 +1427,7 @@ def _deck(pages: list[dict], log, see) -> tuple[bytes, str]:
     if drawn:
         how += f"。第 {'、'.join(map(str, sorted(drawn)))} 页的图表重做成了能改数字的图表"
     if flat:
-        how += "。没有能看图的模型，如果样例里有图表，它还留在底图里，请检查"
+        how += "。没有能看图的模型，观感核对已跳过（本地已读出文字、色板、图表区和对齐）"
     return out, how
 
 
@@ -1344,6 +1439,12 @@ def _by_eye(p: dict, base: Path, n: int, see, log) -> dict | None:
     f.write_bytes(p["png"])
 
     def ask(text: str, img: Path) -> str:
+        from . import same_see as V
+        try:
+            extra = V.prompt_of(V.page(p["png"], p["size"]))
+            text = extra + "\n\n" + text
+        except Exception:
+            pass
         return see(text, [img.read_bytes()], 16000)
     ask.reads_files, ask.label = False, "see"
     try:

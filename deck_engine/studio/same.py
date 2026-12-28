@@ -97,7 +97,13 @@ def projects(store: Path) -> list[dict]:
 
 
 def samples(store: Path) -> list[dict]:
-    got = [{**_read(d / "sample.json", {}), "id": d.name} for d in (store / "same" / "samples").glob("*") if (d / "sample.json").is_file()]
+    got = []
+    for d in (store / "same" / "samples").glob("*"):
+        m = _read(d / "sample.json")
+        if not m:
+            continue
+        m.pop("struct", None)
+        got.append({**m, "id": d.name})
     return sorted(got, key=lambda s: -(s.get("used") or s.get("at") or 0))
 
 
@@ -242,7 +248,15 @@ def mark(store: Path, pid: str, ids: list[str], **more) -> None:
 
 def add_sample(store: Path, name: str, blob: bytes, want: str = "", log=lambda t: None) -> dict:
     """Any file. What is not .pptx, .xlsx or .docx is rebuilt as one first (any_sample); `note` says so."""
-    given, note = name, ""
+    given, note, struct, page_png = name, "", [], None
+    ext0 = Path(name).suffix.lower()
+    if ext0 in any_sample.PICTURE:
+        try:
+            page_png, size = any_sample._png(blob)
+            from . import same_see as V
+            struct = [_plain_struct(V.page(page_png, size))]
+        except Exception:
+            struct = []
     if Path(name).suffix.lower() not in KIND:
         try:
             name, blob, note = any_sample.native(name, blob, want, log)
@@ -269,9 +283,14 @@ def add_sample(store: Path, name: str, blob: bytes, want: str = "", log=lambda t
         say = f"{got['counts']['sections']} 节，{got['counts']['fields']} 个填写项，{got['counts']['tables']} 张表"
     d = _new(store, "samples")
     (d / f"sample{Path(name).suffix.lower()}").write_bytes(blob)
-    m = {"name": got.get("name") or Path(name).stem, "file": given, "note": note, "kind": kind, "say": say, "at": time.time(), "rules": [], "requests": [], "doc": {k: got.get(k) for k in ("kind", "lang")} if kind == "doc" else None}
+    if page_png:
+        (d / "page.png").write_bytes(page_png)
+    m = {"name": got.get("name") or Path(name).stem, "file": given, "note": note, "kind": kind, "say": say, "at": time.time(), "rules": [], "requests": [], "doc": {k: got.get(k) for k in ("kind", "lang")} if kind == "doc" else None,
+         "struct": struct, "has_struct": bool(struct or page_png), "pages_n": got.get("pages") if kind == "deck" else None}
     _write(d / "sample.json", m)
-    return {**m, "id": d.name}
+    out = {**m, "id": d.name}
+    out.pop("struct", None)
+    return out
 
 
 # ------------------------------------------------------------------ work
@@ -365,6 +384,9 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     if s["kind"] != "sheet":
         mine = [q for q in p["pictures"] if q["use"] and not any(f["id"] == q["file"] and f.get("role") == "sample" for f in p["files"])][:40]
         pics = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in mine]
+    if s.get("struct"):
+        from . import same_see as V
+        want += "\nLocal reading of the sample (places, palette, charts, tables, alignment). Rebuild native parts in these places:\n" + "\n---\n".join(V.prompt_of(q) for q in s["struct"][:8])
     if s["kind"] == "deck":
         if s.get("note") and Path(s["file"]).suffix.lower() in any_sample.LOOSE:
             want += "\nThe drawings of this sample (rings, funnels, flows) are fixed pictures with text boxes over them. When one is left on a page, use that page only when the new matter has as many parts as the drawing, and fill every text box on it."
@@ -384,11 +406,22 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         _write(rd / "pages.json", {"same": x.sample, "pages": r["pages"], "frame": r["frame"], "drawn": r["drawn"], "lang": x.lang, "pictures": [q["id"] for q in mine]})
     log("画预览图")
     n = _previews(rd, ext, out)
+    fid = _fidelity_of(sd, rd, n, s)
+    r["report"]["fidelity"] = fid
+    if fid.get("vision") == "skipped":
+        r["report"]["visual_check"] = "skipped"
     if s.get("note"):
         r["report"]["rebuilt"] = s["note"]
         if "底图里" in s["note"]:                       # an old drawing may still stand behind new figures: that is never "checked"
             r["report"]["ok"] = False
     run = {"at": time.time(), "sample": s["name"], "kind": s["kind"], "ext": ext, "request": x.request, "seconds": round(time.time() - t0), "calls": len(record), "previews": n, "report": r["report"], "how": "same", "sample_id": x.sample, "lang": x.lang, **(more or {})}
+    try:
+        from . import same_learn as L
+        pages = [{"role": "chart" if q.get("charts") else "table" if q.get("tables") else "cover" if i == 0 else "page",
+                  "charts": q.get("charts"), "tables": q.get("tables")} for i, q in enumerate(s.get("struct") or [])]
+        run["learned"] = L.remember(store, pid, run, s, pages, s.get("struct") or [])
+    except Exception:
+        run["learned"] = None
     _write(rd / "run.json", run)
     read = _read(d / "read.json", [])
     (rd / "record.md").write_text(_record(p, s, x, run, record if record[:len(read)] == read else read + record), "utf-8")
@@ -396,6 +429,61 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     s["used"] = time.time()
     _write(sd / "sample.json", s)
     return {**run, "id": rd.name}
+
+
+def _plain_struct(s: dict) -> dict:
+    """Structure without picture bytes: safe to keep in sample.json."""
+    if not s:
+        return {}
+    pics = [{k: v for k, v in p.items() if k != "png"} for p in s.get("pictures") or []]
+    charts = [{k: v for k, v in c.items() if k != "bars"} for c in s.get("charts") or []]
+    return {**{k: v for k, v in s.items() if k not in ("pictures", "charts")}, "pictures": pics, "charts": charts}
+
+
+def _fidelity_of(sd: Path, rd: Path, n: int, s: dict) -> dict:
+    """Local similarity of the first sample page to the first rebuild. Vision model is optional."""
+    from . import same_fidelity as F
+    sample_png = (sd / "page.png").read_bytes() if (sd / "page.png").is_file() else None
+    render = next((rd / f"p{i:02d}.jpg" for i in range(1, n + 1) if (rd / f"p{i:02d}.jpg").is_file()), None)
+    if not sample_png or render is None:
+        return F.skipped("no sample page picture to compare")
+    see = any_sample._see()
+    return F.judge(sample_png, render.read_bytes(), see)
+
+
+def vary_sample(store: Path, sid: str, n: int = 3, seed: int = 1, log=lambda t: None) -> dict:
+    """Several distinct looks from one sample. Exact-same stays the faithful option."""
+    from . import same_see as V
+    from . import same_vary as Y
+    d = _dir(store, "samples", sid)
+    s = _read(d / "sample.json", {})
+    struct = (s.get("struct") or [None])[0]
+    if not struct and (d / "page.png").is_file():
+        struct = V.page((d / "page.png").read_bytes())
+    if not struct:
+        raise SameError("这份样例还没有本地读出的结构。请先用图片或 PDF 上传")
+    ok, _why = ai.ready()
+    ask = None
+    if ok:
+        rec = []
+        asker = _asker(rec, log)
+        ask = lambda prompt, pics=None: asker("You write distinct canvas slides from a local reading.", prompt, "vary")
+    rows = Y.make(struct, n, ask, seed)
+    out = d / "vary"
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir()
+    items = []
+    for i, r in enumerate(rows, 1):
+        row = {"i": i, "ok": r.get("ok"), "quality": r.get("quality"), "error": r.get("error")}
+        if r.get("png"):
+            (out / f"{i:02d}.png").write_bytes(r["png"])
+            row["png"] = True
+        _write(out / f"{i:02d}.json", r.get("spec") or {})
+        items.append(row)
+    rec = {"n": n, "seed": seed, "items": items, "faithful": "exact-same stays the sample itself"}
+    _write(out / "vary.json", rec)
+    return {**rec, "id": sid}
 
 
 def _drawable(blob: bytes) -> bytes:
@@ -492,8 +580,10 @@ def build(store, pool, render, static: Path) -> APIRouter:
 
     @r.get("/api/same")
     def home():
+        from . import same_learn as L
         ok, why = ai.ready()
-        return {"projects": projects(store()), "samples": samples(store()), "ai": {"ready": ok, "why": why}}
+        return {"projects": projects(store()), "samples": samples(store()), "ai": {"ready": ok, "why": why},
+                "kinds": L.kinds(store()), "topics": L.topics(store())}
 
     @r.get("/api/same/jobs/{jid}")
     def job_state(jid: str):
@@ -609,4 +699,61 @@ def build(store, pool, render, static: Path) -> APIRouter:
             m["rules"].pop(n)
             _write(d / "sample.json", m)
         return {**m, "id": sid}
+
+    class Vary(BaseModel):
+        n: int = Field(3, ge=1, le=8)
+        seed: int = Field(1, ge=0, le=9999)
+
+    @r.post("/api/same/samples/{sid}/vary")
+    def vary(sid: str, x: Vary):
+        run(lambda s: _dir(s, "samples", sid))
+        return run(vary_sample, sid, x.n, x.seed)
+
+    @r.get("/api/same/samples/{sid}/vary/{name}")
+    def vary_pic(sid: str, name: str):
+        d = run(lambda s: _dir(s, "samples", sid)) / "vary"
+        f = d / name if re.fullmatch(r"\d{2}\.png", name) else None
+        if not f or not f.is_file():
+            raise HTTPException(404, {"error": "not found"})
+        return FileResponse(f)
+
+    @r.get("/api/same/kinds")
+    def kinds(which: str = ""):
+        from . import same_learn as L
+        return {"kinds": L.kinds(store(), which)}
+
+    @r.get("/api/same/kinds/{kid}/needs")
+    def kind_needs(kid: str):
+        from . import same_learn as L
+        try:
+            return run(L.needs_of, kid)
+        except Exception as e:
+            raise HTTPException(404, {"error": str(e)}) from None
+
+    @r.get("/api/same/kinds/{kid}/pack.zip")
+    def kind_export(kid: str):
+        from . import same_learn as L
+        t = store() / "same" / "incoming"
+        t.mkdir(parents=True, exist_ok=True)
+        f = t / f"{kid}-pack.zip"
+        try:
+            run(L.export_kind, kid, f)
+        except Exception as e:
+            raise HTTPException(422, {"error": str(e)}) from None
+        return FileResponse(f, media_type="application/zip",
+                            headers={"Content-Disposition": f"attachment; filename=\"{kid}-pack.zip\""})
+
+    @r.post("/api/same/kinds/install")
+    async def kind_install(request: Request):
+        from . import same_learn as L
+        f = await to_disk(request, 20_000_000)
+        try:
+            return run(lambda s, p: L.install_kind(s, Path(p).read_bytes()), str(f))
+        finally:
+            f.unlink(missing_ok=True)
+
+    @r.get("/api/same/topics")
+    def topics():
+        from . import same_learn as L
+        return {"topics": L.topics(store())}
     return r

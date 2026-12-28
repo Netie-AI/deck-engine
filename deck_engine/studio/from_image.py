@@ -54,7 +54,7 @@ RULES = (
     "Rules:\n"
     "- Copy every word on the slide as written, in its own place. Never summarise, translate or invent words.\n"
     "- A table is a table block: every row and every cell as written; cell values are strings.\n"
-    "- A chart is a native chart block (column, hbar, stacked, line, area, combo, donut, scatter). Read the "
+    "- A chart is a native chart block (column, hbar, stacked, line, area, combo, waterfall, donut, scatter). Read the "
     "categories and the values off the axis and the data labels; when a value has a label, use the label. "
     "Values you read are estimates: never round them to look exact, and add no series that is not drawn.\n"
     "- Pictures (photos, product shots, logos, icons) become image boxes with a crop of the picture. Never crop "
@@ -88,9 +88,11 @@ ENGINE_HELP = ("Use the engine's own layouts (auto, split, columns, panels, tabl
 
 
 def prompt(img: Path, pack_file: Path | None, prev_file: Path | None, feedback: list[str], inline_pack: str = "",
-           layout: str = "canvas") -> str:
+           layout: str = "canvas", local: str = "") -> str:
     lines = ["You rebuild ONE slide from a picture as an editable deck-engine slide: real text, native tables, native "
              "charts with their data points. The result becomes a PPTX someone will edit."]
+    if local:
+        lines += ["Local tools already read the picture (places, palette, charts, tables, alignment). Use this, then the picture:", local]
     if pack_file:
         lines += [f"1. Read the picture: {img}", f"2. Read the deck-engine skill pack (field names, layouts, chart kinds): {pack_file}"]
     else:
@@ -327,12 +329,25 @@ def convert(img, out, rounds: int = 3, ask=None, lang: str | None = None, log=No
         pack_file = parts / "skill-pack.md"
         pack_file.write_text(skill_text(), encoding="utf-8")
     inline = "" if reads else skill_text(full=False)
+    local = ""
+    try:
+        from . import same_see as V
+        local = V.prompt_of(V.page(img.read_bytes()))
+    except Exception:
+        local = ""
+    if reads and local:
+        parts.mkdir(parents=True, exist_ok=True)
+        locf = parts / "local-read.md"
+        locf.write_text(local, encoding="utf-8")
+        local = f"Also Read {locf} (local tools already read places, palette, charts, tables, alignment)."
+    elif len(local) > 1800:
+        local = local[:1800] + "\n..."
     history, best, feedback = [], None, []
     for r in range(1, max(1, rounds) + 1):
         row = {"round": r}
         t0 = time.time()
         try:
-            text = ask(prompt(img, pack_file, prev_file if feedback else None, feedback, inline, layout), img)
+            text = ask(prompt(img, pack_file, prev_file if feedback else None, feedback, inline, layout, local), img)
             spec, notes = normalise(parse(text), img, parts, base, lang)
         except Exception as e:  # noqa: BLE001  (a failed call or a broken reply is one round; the next one tries again)
             row["error"] = f"{type(e).__name__}: {str(e)[:200]}"

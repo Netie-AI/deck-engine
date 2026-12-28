@@ -59,7 +59,9 @@ def home(store: Path) -> dict:
     for p in projects:
         q = names[p["id"]]
         p.update(files=len(q.get("files") or []), chats=sum(t["pid"] == p["id"] for t in talks), runs=len(list((store / "same" / "projects" / p["id"] / "runs").glob("*"))), last=max([t["at"] for t in talks if t["pid"] == p["id"]] + [p.get("at") or 0]))
-    return {"projects": sorted(projects, key=lambda p: -p["last"]), "chats": sorted(talks, key=lambda t: -t["at"])[:200], "samples": same.samples(store), "ai": {"ready": ok, "why": why}}
+    from .. import same_learn as L
+    return {"projects": sorted(projects, key=lambda p: -p["last"]), "chats": sorted(talks, key=lambda t: -t["at"])[:200], "samples": same.samples(store), "ai": {"ready": ok, "why": why},
+            "kinds": L.kinds(store), "topics": L.topics(store)}
 
 
 def new_project(store: Path, name: str, about: str = "", loose: bool = False) -> str:
