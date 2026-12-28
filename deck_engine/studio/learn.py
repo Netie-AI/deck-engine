@@ -203,9 +203,12 @@ def _walk(shapes, tf, out: list, px_per_pt: float, depth: int = 0, gid=None, ctx
                 el.update(fill=_fill(sh, ctx), **_outline(sh, ctx))
         else:
             fill = _fill(sh, ctx) if ctx else _fill(sh)
-            if not fill:
+            wash = _overlay(sh)
+            if not fill and not wash:
                 continue
             el.update(kind="shape", fill=fill, text="", **(_outline(sh, ctx) if ctx else {}))
+            if wash:
+                el["overlay"] = True
             rot = _rotation(sh)
             if rot:
                 el["rotate"] = rot
@@ -439,6 +442,26 @@ def _has_alpha(clr) -> bool:
         if m.tag.replace(A_, "") == "alpha" and int(m.get("val", "100000")) < 100000:
             return True
     return False
+
+
+def _overlay(sh) -> bool:
+    """A see-through wash (alpha solid or a gradient) that stays on the picture, not flattened to opaque."""
+    try:
+        spPr = sh._element.find(f"{P_}spPr")
+    except Exception:  # noqa: BLE001
+        return False
+    if spPr is None:
+        return False
+    sf = spPr.find(f"{A_}solidFill")
+    if sf is not None:
+        return _has_alpha(_clr_of(sf))
+    gf = spPr.find(f"{A_}gradFill")
+    if gf is None:
+        return False
+    for gs in gf.findall(f"{A_}gsLst/{A_}gs"):
+        if _has_alpha(_clr_of(gs)):
+            return True
+    return True
 
 
 def _fill(sh, ctx=None) -> str | None:

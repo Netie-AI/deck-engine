@@ -326,6 +326,12 @@ def soffice() -> str | None:
     return None
 
 
+def lo_timeout(src: Path, n: int = 1) -> int:
+    """Seconds LibreOffice may take. A light chunk fits in 100 s; a heavy deck needs longer."""
+    mb = src.stat().st_size / 1e6 if src.exists() else 0.0
+    return int(min(600, max(100, 80 + 5 * max(1, n) + 3 * mb)))
+
+
 def to_pdf(src: Path, work: Path, timeout: int = 100) -> Path | None:
     exe = soffice()
     if not exe:
@@ -646,7 +652,7 @@ def _render_chunks(src, named, out, item, item_dir, decks, specs, todo, W, H, ch
             if kind == "blank":
                 shutil.copy2(f, decks / f.name)
             if render:
-                pdf = to_pdf(f, work)
+                pdf = to_pdf(f, work, timeout=lo_timeout(f, len(part)))
                 dest = [item_dir / f"p{j:03d}.{kind}.jpg" for j in part]
                 got = pdf_pages(pdf, dest) if pdf else 0
                 if got < len(part):

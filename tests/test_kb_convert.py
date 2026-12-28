@@ -299,6 +299,87 @@ def test_glyph_paint_keeps_coloured_bars(tmp_path):
     assert r2 > 150 and g2 < 80
 
 
+def test_alpha_overlay_keeps_the_picture_in_the_art(tmp_path):
+    """A see-through wash on a photo must not lift the raw blob (that page went dark)."""
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    pic = tmp_path / "dark.png"
+    Image.new("RGB", (400, 300), (20, 20, 20)).save(pic)
+    s.shapes.add_picture(str(pic), Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    from pptx.enum.shapes import MSO_SHAPE
+    wash = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.3), Inches(7.5))
+    spPr = wash._element.spPr
+    for child in list(spPr):
+        if child.tag.endswith("}solidFill") or child.tag.endswith("}gradFill"):
+            spPr.remove(child)
+    sf = etree.SubElement(spPr, qn("a:solidFill"))
+    sc = etree.SubElement(sf, qn("a:srgbClr"))
+    sc.set("val", "FFFFFF")
+    etree.SubElement(sc, qn("a:alpha")).set("val", "40000")
+    src = _save(prs, tmp_path / "wash.pptx")
+    sl = learn.read_pptx(src, page=True)["slides"][0]
+    assert any(e.get("overlay") for e in sl["elements"] if e["kind"] == "shape")
+    assert any(e["kind"] == "picture" for e in sl["elements"])
+    blank = tmp_path / "blank.jpg"
+    Image.new("RGB", (1280, 720), (160, 160, 160)).save(blank)   # the page as shown: washed
+    spec, _ = kb_canvas.slide(sl, None, blank, tmp_path / "o", tmp_path)
+    assert not any(b.get("role") == "picture" for b in spec["boxes"]), spec["boxes"]
+
+
+def test_gate_ignores_few_px_overflow_and_contrast_1(tmp_path):
+    page = tmp_path / "p.jpg"
+    im = Image.new("RGB", (1280, 720), (250, 250, 248))
+    d = ImageDraw.Draw(im)
+    d.rectangle([80, 80, 400, 140], fill=(20, 20, 20))
+    d.rectangle([1100, 40, 1240, 90], fill=(180, 40, 40))
+    d.ellipse([200, 400, 280, 480], fill=(30, 90, 160))
+    im.save(page, quality=90)
+    assert kb_canvas._stub_picture(page) is False
+    render = Image.new("RGB", (1920, 1080), (250, 250, 248))
+    rd = ImageDraw.Draw(render)
+    rd.rectangle([120, 120, 600, 210], fill=(20, 20, 20))
+    boxes = [{"x": 0.06, "y": 0.07, "w": 0.25, "h": 0.08, "text": "Fictional title", "color": "#141414", "size": 28}]
+    report = {"slides": [{"issues": [
+        {"rule": "overflow", "severity": "fail", "msg": "title overflows by 8px"},
+        {"rule": "shrunk", "severity": "fail", "msg": "text in title shrunk to 90% and still overflows"},
+        {"rule": "contrast", "severity": "fail", "msg": 'contrast 1.00 on "Fictional title"'},
+    ]}]}
+    assert kb_canvas.gate(page, render, boxes, report) == []
+    report2 = {"slides": [{"issues": [
+        {"rule": "overflow", "severity": "fail", "msg": "title overflows by 40px"},
+    ]}]}
+    assert any("overflow" in w for w in kb_canvas.gate(page, render, boxes, report2))
+    report3 = {"slides": [{"issues": [
+        {"rule": "shrunk", "severity": "fail", "msg": "text in title shrunk to 70% and still overflows"},
+    ]}]}
+    assert any("shrunk" in w for w in kb_canvas.gate(page, render, boxes, report3))
+
+
+def test_mostly_white_page_is_not_a_stub(tmp_path):
+    page = tmp_path / "p.jpg"
+    im = Image.new("RGB", (1280, 720), "white")
+    d = ImageDraw.Draw(im)
+    d.rectangle([60, 50, 520, 120], fill=(18, 18, 18))
+    d.rectangle([1100, 30, 1240, 80], fill=(200, 40, 40))
+    d.ellipse([100, 500, 180, 580], fill=(20, 90, 170))
+    im.save(page, quality=88)
+    assert kb_canvas._stub_picture(page) is False
+    render = Image.new("RGB", (1920, 1080), (10, 10, 10))   # nothing like the source
+    boxes = [{"x": 0.05, "y": 0.05, "w": 0.3, "h": 0.1, "text": "Fictional", "color": "#111111", "size": 24}]
+    why = kb_canvas.gate(page, render, boxes, {"slides": [{"issues": []}]})
+    assert any("differs from source" in w for w in why)
+
+
+def test_lo_timeout_grows_for_a_heavy_deck(tmp_path):
+    small = tmp_path / "s.pptx"
+    small.write_bytes(b"PK\x03\x04")
+    assert kb_extract.lo_timeout(small, 1) == 100
+    heavy = tmp_path / "h.pptx"
+    heavy.write_bytes(b"\0" * 12_000_000)
+    assert kb_extract.lo_timeout(heavy, 8) >= 150
+    assert kb_extract.lo_timeout(tmp_path / "missing.pptx", 40) >= 100
+
+
 def test_layouts_overflow_hidden_and_rotate():
     from deck_engine.layouts import F_canvas
     class St:

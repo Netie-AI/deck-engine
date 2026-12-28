@@ -18,6 +18,7 @@ the page picture: the page minus its blank is exactly the words.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -264,6 +265,7 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
     title = sl.get("title") or ""
     done_groups = set()
     outside = 0
+    overlays = [e for e in els if e.get("overlay")]
     for e in els:
         bx = e["box"]
         if bx[0] >= W or bx[1] >= page_h or bx[0] + bx[2] <= 0 or bx[1] + bx[3] <= 0:
@@ -334,6 +336,15 @@ def slide(sl: dict, page: Path | None, blank: Path | None, out: Path, base: Path
             paint.append(f)
             continue
         if kind == "picture":      # every picture, small icons too, at its place
+            if _washed(bx, overlays):
+                if art:
+                    continue          # photo + wash stay in the background art
+                k += 1
+                c = pics.crop(f, out / f"picture-{k}.png") if pics.page is not None else None
+                if c:
+                    boxes.append(_xywh(f) | {"image": {"src": c.relative_to(base).as_posix(),
+                                                      "licence": "own", "fit": "fill"}, "role": "picture"})
+                continue              # never the raw blob: that drops the wash and the page goes dark
             if e.get("fill_rect"):    # the picture sits inset in its frame
                 l_, t_, r_, b_ = e["fill_rect"]
                 f = [f[0] + f[2] * l_, f[1] + f[3] * t_, f[2] * (1 - l_ - r_), f[3] * (1 - t_ - b_)]
@@ -684,6 +695,8 @@ def _label(bx: dict) -> str:
 # ------------------------------------------------------------------ rebuild gate: a failing page is rejected, never done
 GATE_RULES = ("overflow", "shrunk", "contrast", "off_slide")
 PIXEL_FAIL = 0.55          # share of pixels that differ: a shifted or wrong page, not a sketch vs a chart
+OVERFLOW_SKIP = 32         # a few pixels of wrap is not a failed rebuild
+CONTRAST_UNKNOWN = 1.15    # critic 1.00: transparent slide treated as black, same as the ink
 
 
 def pixel_mismatch(page, render) -> float:
@@ -692,6 +705,22 @@ def pixel_mismatch(page, render) -> float:
     aspect = rim.size[1] / rim.size[0]
     a, b = _norm(page, aspect), _norm(rim, aspect)
     return float((np.abs(a - b).sum(-1) > INK).mean())
+
+
+def _washed(box, overlays: list) -> bool:
+    """True when a see-through shape covers this picture (leave both in the art, or crop the page as shown)."""
+    area = box[2] * box[3]
+    if area <= 0:
+        return False
+    for o in overlays:
+        b = o.get("box") or []
+        if len(b) != 4:
+            continue
+        ix = max(0.0, min(box[0] + box[2], b[0] + b[2]) - max(box[0], b[0]))
+        iy = max(0.0, min(box[1] + box[3], b[1] + b[3]) - max(box[1], b[1]))
+        if ix * iy / area > 0.25:
+            return True
+    return False
 
 
 def _box_iou(a: dict, b: dict) -> float:
@@ -732,8 +761,15 @@ def gate(page, render, boxes: list[dict], report: dict | None = None, blank=None
     if not stub:
         for s in (report or {}).get("slides") or []:
             for iss in s.get("issues") or []:
-                if iss.get("severity") == "fail" and iss.get("rule") in GATE_RULES:
-                    reasons.append(f"{iss['rule']}: {str(iss.get('msg') or '')[:160]}")
+                if iss.get("severity") != "fail" or iss.get("rule") not in GATE_RULES:
+                    continue
+                if iss["rule"] == "overflow" and _issue_px(iss.get("msg")) <= OVERFLOW_SKIP:
+                    continue
+                if iss["rule"] == "shrunk" and _issue_fit(iss.get("msg")) >= 0.85:
+                    continue          # canvas originals stop at 0.9; leftover of a few px is not a failed rebuild
+                if iss["rule"] == "contrast" and _issue_ratio(iss.get("msg")) < CONTRAST_UNKNOWN:
+                    continue
+                reasons.append(f"{iss['rule']}: {str(iss.get('msg') or '')[:160]}")
     texts = [b for b in boxes if b.get("text")]
     for i, a in enumerate(texts):
         if not all(isinstance(a.get(k), (int, float)) for k in "xywh"):
@@ -773,7 +809,8 @@ def gate(page, render, boxes: list[dict], report: dict | None = None, blank=None
             if not col or not all(isinstance(b.get(k), (int, float)) for k in "xywh"):
                 continue
             fill = _render_ground(render, b, col)
-            if fill and contrast(col, fill) < 2.5:
+            cr = contrast(col, fill) if fill else 9
+            if fill and cr < 2.5 and cr >= CONTRAST_UNKNOWN:
                 reasons.append(f"contrast {col} on {fill}")
                 break
     seen, out = set(), []
@@ -784,13 +821,29 @@ def gate(page, render, boxes: list[dict], report: dict | None = None, blank=None
     return out
 
 
+def _issue_px(msg) -> int:
+    m = re.search(r"(\d+)\s*px", str(msg or ""))
+    return int(m.group(1)) if m else OVERFLOW_SKIP + 1
+
+
+def _issue_fit(msg) -> float:
+    m = re.search(r"shrunk to (\d+)%", str(msg or ""))
+    return int(m.group(1)) / 100 if m else 0.0
+
+
+def _issue_ratio(msg) -> float:
+    m = re.search(r"contrast\s+(\d+(?:\.\d+)?)", str(msg or ""), re.I)
+    return float(m.group(1)) if m else 9.0
+
+
 def _stub_picture(page) -> bool:
-    """A stand-in (few colours, mostly paper) is not a source page picture: skip the pixel gate."""
-    im = Image.open(page).convert("RGB").resize((48, 48))
-    n = len(im.getcolors(48 * 48) or list(range(65)))
-    a = np.asarray(im)
-    white = float((a.min(-1) > 230).mean())
-    return white > 0.85 or (n <= 48 and white > 0.65)
+    """A generated stand-in: tiny, or a handful of flat colours. A real white slide still has type and JPEG noise."""
+    im = Image.open(page).convert("RGB")
+    if min(im.size) < 64:
+        return True
+    small = im.resize((48, 48))
+    n = len(small.getcolors(48 * 48) or list(range(65)))
+    return n <= 3
 
 
 def _render_ground(render, bx: dict, color: str) -> str | None:

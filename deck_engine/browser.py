@@ -124,7 +124,7 @@ MEASURE_JS = r"""
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
       const c = parse(cs.backgroundColor);
       if (c && c.a > 0.5) return c;
-      if (e.classList && e.classList.contains('slide')) return c;
+      if (e.classList && e.classList.contains('slide')) return (c && c.a > 0.5) ? c : null;
       // something painted behind (image, svg) -> unknown
       e = e.parentElement;
     }
