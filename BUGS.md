@@ -102,3 +102,4 @@ No security holes, keys or customer data here.
 - 2026-12-29 | open | unit-not-proved | the same guard gap in kpis, text and chart units: a proved number with a wrong unit passes | studio/trace.py
 - 2026-12-29 | fixed | page-choice-by-first-fit | the front page drew four forms and showed four, also when one was weak; it now draws up to ten and shows the best four | studio/work/front.py best_of
 - 2026-12-29 | fixed | judge-blind-to-dull | the taste judge skipped free pages, so four pages with one sentence cut in pieces and said twice scored 100 | studio/taste.py FREE_VOICE and echo; probe tests/probes/taste/echo-2026-12-29.json
+- 2026-12-29 | fixed | web-for-own-figures | with the web on by default, "this month's staffing, for the boss" could start with no papers, and the web cannot know those figures | static/work.js ownFigures; tests/test_playbook.py

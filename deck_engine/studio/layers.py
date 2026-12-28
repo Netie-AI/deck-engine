@@ -111,7 +111,7 @@ def _behind(c, rng):
         x, y = 1090 + i * 40, 270 + i * h
         on = INK if i % 2 == 0 else "#FFFFFF"
         ink = "#FFFFFF" if on == INK else INK
-        out += [rect(x, y, 680, h - 20, on, radius=8) | {"shadow": True}, text(x + 40, y + 12, 600, h * .41, p["value"] or p["title"], fit(p["value"] or p["title"], min(110, h * .42), 590), ink, True, font="arial", wrap=False, valign="middle", on=on),
+        out += [rect(x, y, 680, h - 20, on, radius=8) | {"shadow": True}, text(x + 40, y + 12, 600, h * .41, p["value"] or p["title"], fit(p["value"] or p["title"], min(110, h * .34), 590), ink, True, font="arial", wrap=False, valign="middle", on=on),
                 text(x + 40, y + 8 + h * .41, 610, h * .59 - 40, (f"{p['title']}  " if p["value"] else "") + p["text"], 32 if h > 250 else 28, "#D5D8DE" if on == INK else GREY, on=on, valign="middle", line=1.22)]
     return _slide(c, out + [_foot(c, "#FFE3E4", x=110, on=RED)])
 
