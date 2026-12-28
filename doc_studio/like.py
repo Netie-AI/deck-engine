@@ -388,18 +388,23 @@ def _pic_role(el, cover: bool = False) -> str:
 
 
 def _swap_chrome(text: str, was: str, title: str, extra: str = "") -> str:
-    """Replace sample names, and years that belong to the sample title, case-insensitive."""
+    """Replace sample names, and nearby report years in chrome, case-insensitive.
+
+    Years within 3 of the new title/content year move (header 2025 -> 2026). Distant
+    years such as Founded 1998 stay.
+    """
     out = text or ""
     year = r"\b(?:19|20)\d{2}\b"
-    may = set(re.findall(year, was or ""))
     if was and title and was.lower() != title.lower():
         out = re.sub(re.escape(was), title, out, flags=re.I)
     new_y = re.findall(year, " ".join((title, extra)))
-    if may and new_y:
-        ny = new_y[-1]
-        for y in may:
-            if y != ny:
-                out = re.sub(rf"\b{y}\b", ny, out)
+    if not new_y:
+        return out
+    ny = new_y[-1]
+    ni = int(ny)
+    for y in set(re.findall(year, " ".join((was or "", out)))):
+        if y != ny and abs(int(y) - ni) <= 3:
+            out = re.sub(rf"\b{y}\b", ny, out)
     return out
 
 
@@ -718,7 +723,7 @@ def _fill_table(u: dict, vals: dict, st: Styles, was: str = "", title: str = "",
             model = max(trs, key=lambda r: sum(bool(words(c)) for c in r))
             proto = [copy.deepcopy(x) for x in (model, trs[1] if len(trs) > 1 else model)]
             serial = next((n for n, c in enumerate(slot["cols"]) if SERIAL.match(c)), None)
-            rows = rows_of(vals.get(slot["id"]))
+            rows = rows_of(vals.get(slot["id"]), slot.get("cols"))
             where = list(tbl).index(trs[0])
             for x in trs:
                 tbl.remove(x)
@@ -745,7 +750,10 @@ def build(s: Sample, secs: list[dict], pics: dict[str, bytes] | None = None) -> 
     by, new, count, heads, toc = {x["id"]: x for x in s.sections}, [], {}, [], []
     title = next((v for x in secs for sid, v in x["slots"].items() if s.slots[sid].get("title") and isinstance(v, str)), "")
     was = next((str(x.get("was") or "") for x in s.slots.values() if x.get("title")), "")
-    extra = " ".join(str(v) for x in secs for v in x["slots"].values() if isinstance(v, str))
+    extra = " ".join(
+        [*(str(x.get("heading") or "") for x in secs),
+         *(str(v) for x in secs for v in x["slots"].values() if isinstance(v, str))]
+    )
     for x in secs:
         old = by[x["like"]]
         if old["head"] is not None:

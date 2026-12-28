@@ -354,12 +354,15 @@ def layout_faults(sample: dict, render: dict) -> list[str]:
     rt = [t for t in (render.get("texts") or []) if str(t.get("text") or "").strip()]
     size = sample.get("size") or render.get("size") or [1920, 1080]
     W, H = float(size[0] or 1920), float(size[1] or 1080)
-    titles = [t for t in st if float(t.get("size") or 0) >= 18 and (t.get("box") or [0, 0, 0, 0])[1] < 0.32 * H]
+    sw = float((sample.get("size") or [W, H])[0] or W)
+    sh = float((sample.get("size") or [W, H])[1] or H)
+    rw = float((render.get("size") or [W, H])[0] or W)
+    rh = float((render.get("size") or [W, H])[1] or H)
+    titles = [t for t in st if float(t.get("size") or 0) >= 18 and (t.get("box") or [0, 0, 0, 0])[1] < 0.32 * sh]
     if not titles and st:
         titles = sorted(st, key=lambda t: -float(t.get("size") or 0))[:1]
     for t in titles[:3]:
-        box = t.get("box") or [0, 0, 0, 0]
-        if not any(_frac_over(box, r.get("box") or [0, 0, 0, 0]) > 0.12 for r in rt):
+        if not _title_on_page(t, rt, sw, sh, rw, rh):
             out.append("missing_title")
             out.append("empty_region")
             break
@@ -390,6 +393,30 @@ def _geom_diff(a: dict, b: dict) -> list[str]:
     if len(a.get("tables") or []) != len(b.get("tables") or []):
         out.append(f"tables {len(a.get('tables') or [])} vs {len(b.get('tables') or [])}")
     return out
+
+
+def _title_on_page(t: dict, rt: list, sw: float, sh: float, rw: float, rh: float) -> bool:
+    """True when the rebuild still has this title: the words, or a box on the same share of the page.
+
+    OCR often splits a heading into small boxes that never cover 12% of the sample title band.
+    """
+    want = " ".join(str(t.get("text") or "").lower().split())
+    blob = " ".join(str(r.get("text") or "").lower() for r in rt)
+    if want and want in blob:
+        return True
+    parts = [p for p in want.split() if len(p) > 2]
+    if parts and all(p in blob for p in parts):
+        return True
+    sb = _norm_box(t.get("box") or [0, 0, 0, 0], sw, sh)
+    for r in rt:
+        if _frac_over(sb, _norm_box(r.get("box") or [0, 0, 0, 0], rw, rh)) > 0.12:
+            return True
+    return False
+
+
+def _norm_box(box, w: float, h: float) -> list[float]:
+    w, h = max(w, 1e-6), max(h, 1e-6)
+    return [box[0] / w, box[1] / h, box[2] / w, box[3] / h]
 
 
 def _frac_over(a, b) -> float:

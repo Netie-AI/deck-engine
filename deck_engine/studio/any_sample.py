@@ -103,7 +103,13 @@ def _see():
             return None
     except Exception:
         return None
-    return lambda text, pics, n=12000: model.see(text, ["data:image/png;base64," + base64.b64encode(p).decode() for p in pics], max_tokens=n)[0]
+    return lambda text, pics, n=12000: model.see(text, [_image_uri(p) for p in pics], max_tokens=n)[0]
+
+
+def _image_uri(b: bytes) -> str:
+    """A data URI whose media type matches the bytes. JPEG labelled as PNG is rejected by some shims."""
+    mime = "image/jpeg" if b[:3] == b"\xff\xd8\xff" else "image/png" if b[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+    return f"data:{mime};base64," + base64.b64encode(b).decode()
 
 
 # ------------------------------------------------------------------ what stands on a page

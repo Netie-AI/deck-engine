@@ -210,6 +210,13 @@ def test_background_drawing_note_when_chart_stays_in_ground(monkeypatch):
         assert "底图里" in note
 
 
+def test_image_uri_labels_jpeg_and_png():
+    jpeg = b"\xff\xd8\xff" + b"xxxx"
+    png = b"\x89PNG\r\n\x1a\n" + b"xxxx"
+    assert A._image_uri(jpeg).startswith("data:image/jpeg;base64,")
+    assert A._image_uri(png).startswith("data:image/png;base64,")
+
+
 def test_vision_budget_caps_see_calls(monkeypatch):
     calls = []
 
@@ -713,6 +720,14 @@ def test_fidelity_flags_empty_title_region_and_overlap():
         {"text": "On top of it", "box": [20, 12, 410, 52], "size": 24}],
         "size": [960, 540]}
     assert "overlap" in F.layout_faults(sa, overlap)
+    words_elsewhere = {"texts": [{"text": "Visitors rose every quarter", "box": [20, 400, 200, 430], "size": 16}],
+                       "size": [960, 540]}
+    assert "missing_title" not in F.layout_faults(sa, words_elsewhere)
+    split = {"texts": [
+        {"text": "Visitors", "box": [40, 30, 120, 50], "size": 28},
+        {"text": "rose every quarter", "box": [130, 30, 400, 50], "size": 28}],
+        "size": [1920, 1080]}
+    assert "missing_title" not in F.layout_faults(sa, split)
 
 
 def test_quality_no_text_even_when_ocr_is_none():
@@ -1220,6 +1235,19 @@ def test_date_in_facts_is_not_a_chart_value():
     assert val["slots"]["c3"] == {"drop": True}
 
 
+def test_shifted_chart_series_is_not_held():
+    """8100/8900/8900 uses real numbers but not Market Square's months. Do not keep it."""
+    names = ["Market Square"]
+    chart = _chart_slot(["January", "February", "March"], [{"name": n} for n in names])
+    page = {"n": 2, "title": None, "slots": [chart]}
+    facts = [{"id": "H1", "text": "Market Square | 7800 | 8100 | 8900", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    got = {"slots": {"c3": {"labels": ["January", "February", "March"],
+                            "series": [{"name": "Market Square", "values": [8100, 8900, 8900]}], "src": ["H1"]}}}
+    val, _ = DL.prove(_S(), page, got, pr, {}, False, {"facts": ["H1"]})
+    assert val["slots"]["c3"]["chart"]["series"][0]["values"][:3] == [7800, 8100, 8900]
+
+
 def test_coop_chart_keeps_model_series():
     chart = _chart_slot(["April", "May", "June"])
     page = {"n": 2, "title": None, "slots": [chart]}
@@ -1232,10 +1260,13 @@ def test_coop_chart_keeps_model_series():
 
 
 def test_keyed_table_rows_map_by_column_and_do_not_split_characters():
-    """Orchard proposals: {a,b,c,d} maps in key order. 'Q3 2026' is one cell."""
-    got = DL.rows_of({"like": 1, "a": "Extend the cold store", "b": "Operations",
-                      "c": "Q3 2026", "d": 72000, "src": ["H1"]})
+    """Orchard proposals: {a,b,c,d} maps in letter order even when keys arrive mixed. 'Q3 2026' is one cell."""
+    got = DL.rows_of({"like": 1, "d": 72000, "a": "Extend the cold store", "type": "row",
+                      "c": "Q3 2026", "b": "Operations", "src": ["H1"]})
     assert got[0]["c"] == ["Extend the cold store", "Operations", "Q3 2026", 72000]
+    named = DL.rows_of({"Cost": 72000, "Action": "Extend the cold store", "When": "Q3 2026", "Who": "Operations"},
+                       cols=["Action", "Who", "When", "Cost"])
+    assert named[0]["c"] == ["Extend the cold store", "Operations", "Q3 2026", 72000]
     assert got[0]["like"] == 1
     tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
                   was=[{"c": ["Action", "Who", "When", "Cost"], "open": [True, True, True, True]},

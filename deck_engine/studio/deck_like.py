@@ -879,34 +879,50 @@ def _as_float(n) -> float | None:
         return None
 
 
-def _cited_nums(pr: Proof, src: list) -> set[float]:
-    out = set()
+def _num_seqs(pr: Proof, src: list) -> list[list[float]]:
+    """Number sequences from cited facts: one list per table row or prose line, in order."""
+    out = []
     for t in _cited_texts(pr, src):
+        cells = _split_row(t)
+        if cells:
+            nums = _row_nums(cells)
+            if nums:
+                out.append(nums)
+                continue
+        nums = []
         for _s, raw in _shown_nums(t):
             if _yearish(raw):
                 continue
             try:
-                out.add(float(raw))
+                nums.append(float(raw))
             except ValueError:
                 pass
+        if len(nums) >= 2:
+            out.append(nums)
     return out
 
 
+def _seq_match(got: list[float], seq: list[float]) -> bool:
+    return len(got) == len(seq) and all(abs(a - b) < 1e-6 for a, b in zip(got, seq))
+
+
 def _series_held(pr: Proof, src: list, series: list) -> bool:
-    """True when every series value stands in the cited facts."""
-    held = _cited_nums(pr, src)
-    if not held or not series:
+    """True when each series is the number sequence of a cited fact, in that order.
+
+    A bag of the same numbers in another month is not enough (8100/8900/8900 is not
+    Market Square's 7800/8100/8900).
+    """
+    seqs = _num_seqs(pr, src)
+    if not seqs or not series:
         return False
     for s in series:
         if not isinstance(s, dict):
             return False
-        vals = s.get("values") or []
-        if len(vals) < 2:
+        vals = [_as_float(n) for n in (s.get("values") or [])]
+        if len(vals) < 2 or any(v is None for v in vals):
             return False
-        for n in vals:
-            x = _as_float(n)
-            if x is None or not any(abs(x - h) < 1e-6 for h in held):
-                return False
+        if not any(_seq_match(vals, seq) for seq in seqs):
+            return False
     return True
 
 
@@ -1184,9 +1200,9 @@ def _items(v) -> list[dict]:
     return out
 
 
-def _table_items(v) -> list[dict]:
+def _table_items(v, cols: list | None = None) -> list[dict]:
     """Table rows. Lists of lists, row objects and nested c are the same shape."""
-    got = rows_of(v)
+    got = rows_of(v, cols)
     return got if got else [y for y in _items(v) if isinstance(y, dict)]
 
 
@@ -1252,7 +1268,8 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
         elif x.kind == "table":
             rows, n0, saw_frag = [], len(pr.off), False
             srcs = []
-            for y in _table_items(v):
+            cols = list((x.was[0].get("c") or []) if x.was else [])
+            for y in _table_items(v, cols):
                 k = y.get("like")
                 k = k if isinstance(k, int) and 0 <= k < len(x.was) else None
                 if (k is None or (k == 0 and y.get("c") and not y.get("keep"))) and y.get("c"):

@@ -7,14 +7,17 @@ from __future__ import annotations
 
 from typing import Any
 
+META = ("like", "src", "keep", "type")
 
-def rows_of(raw: Any) -> list[dict]:
-    """Normalise every accepted row shape. Unknown values become []."""
+
+def rows_of(raw: Any, cols: list | None = None) -> list[dict]:
+    """Normalise every accepted row shape. Unknown values become []. Keyed rows map by
+    the column list, then by a, b, c... not by the order the keys arrived."""
     if raw is None or raw is False:
         return []
     if isinstance(raw, dict):
         if isinstance(raw.get("rows"), list):
-            return rows_of(raw["rows"])
+            return rows_of(raw["rows"], cols)
         c = raw.get("c")
         meta = {k: raw[k] for k in ("like", "src", "keep") if k in raw}
         if isinstance(c, list) and c and all(isinstance(r, list) for r in c):
@@ -27,9 +30,9 @@ def rows_of(raw: Any) -> list[dict]:
             return out
         if isinstance(c, list):
             return [{**raw}]
-        keys = [k for k in raw if k not in ("like", "src", "keep")]
-        if keys:
-            return [{**meta, "c": [raw[k] for k in keys]}]
+        cells = _keyed_cells(raw, cols)
+        if cells is not None:
+            return [{**meta, "c": cells}]
         if meta:
             return [raw]
         return []
@@ -39,8 +42,32 @@ def rows_of(raw: Any) -> list[dict]:
             if isinstance(y, list):
                 out.append({"c": list(y), "like": i})
             elif isinstance(y, dict):
-                out.extend(rows_of(y))
+                out.extend(rows_of(y, cols))
             elif y is not None and str(y).strip():
                 out.append({"c": [str(y)], "like": i})
         return out
     return []
+
+
+def _keyed_cells(raw: dict, cols: list | None) -> list | None:
+    keys = [k for k in raw if k not in META and k not in ("rows", "c")]
+    if not keys:
+        return None
+    letters = [k for k in keys if isinstance(k, str) and len(k) == 1 and k.isalpha()]
+    names = [str(c) for c in (cols or [])]
+    n = len(names) if names else (max((ord(k.lower()) - 97 for k in letters), default=-1) + 1)
+    if n <= 0:
+        return [raw[k] for k in keys]
+    cells = []
+    for i in range(n):
+        letter = chr(97 + i)
+        name = names[i] if i < len(names) else None
+        if name is not None and name in raw:
+            cells.append(raw[name])
+        elif letter in raw:
+            cells.append(raw[letter])
+        elif letter.upper() in raw:
+            cells.append(raw[letter.upper()])
+        else:
+            cells.append("")
+    return cells
