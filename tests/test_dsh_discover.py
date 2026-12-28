@@ -30,10 +30,9 @@ def test_refs_ignore_records():
 
 
 def test_apply_keys_only_for_live_matching_provider(monkeypatch):
-    monkeypatch.delenv("DECK_STUDIO_PROVIDER", raising=False)
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
-    monkeypatch.delenv("LAB_API_KEY", raising=False)
+    for n in ("DECK_STUDIO_PROVIDER", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "LAB_API_KEY"):
+        monkeypatch.setenv(n, "x")
+        monkeypatch.delenv(n)
     refs = {"DEEPSEEK_API_KEY": "test-not-a-real-key-aaaa",
             "DASHSCOPE_API_KEY": "test-not-a-real-key-bbbb",
             "LAB_API_KEY": "test-not-a-real-key-cccc"}
@@ -46,7 +45,6 @@ def test_apply_keys_only_for_live_matching_provider(monkeypatch):
     assert names == ["DEEPSEEK_API_KEY"]
     assert os.environ.get("DEEPSEEK_API_KEY") == "test-not-a-real-key-aaaa"
     assert not os.environ.get("DASHSCOPE_API_KEY")
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
 
 
 def test_apply_studio_sets_model_when_key_matches(monkeypatch):
@@ -62,9 +60,9 @@ def test_apply_studio_sets_model_when_key_matches(monkeypatch):
 
 
 def test_apply_keys_adopt_loads_default_only(monkeypatch):
-    monkeypatch.delenv("DECK_STUDIO_PROVIDER", raising=False)
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    for n in ("DECK_STUDIO_PROVIDER", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY"):
+        monkeypatch.setenv(n, "x")
+        monkeypatch.delenv(n)
     refs = {"DEEPSEEK_API_KEY": "test-not-a-real-key-aaaa",
             "DASHSCOPE_API_KEY": "test-not-a-real-key-bbbb"}
     rows = D.parse_providers(OVERLAY)
@@ -73,7 +71,6 @@ def test_apply_keys_adopt_loads_default_only(monkeypatch):
     assert names == ["DEEPSEEK_API_KEY"]
     assert os.environ.get("DEEPSEEK_API_KEY") == "test-not-a-real-key-aaaa"
     assert not os.environ.get("DASHSCOPE_API_KEY")
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
 
 
 def test_pick_sets_active_provider(tmp_path, monkeypatch):
@@ -82,6 +79,9 @@ def test_pick_sets_active_provider(tmp_path, monkeypatch):
     (home / "profiles" / "desktop" / "cordis.patch.yml").write_text(OVERLAY, encoding="utf-8")
     monkeypatch.setenv("DSH_HOME", str(home))
     monkeypatch.setenv("DECK_STUDIO_ENV", "off")
+    for n in ("DECK_STUDIO_PROVIDER", "DECK_STUDIO_LLM_MODEL", "DEEPSEEK_API_KEY"):
+        monkeypatch.setenv(n, "x")
+        monkeypatch.delenv(n)
     rec = D.pick(tmp_path / "store", "deepseek", "deepseek-chat")
     from deck_engine.studio import connections
     cfg = connections.load(tmp_path / "store")
@@ -89,6 +89,22 @@ def test_pick_sets_active_provider(tmp_path, monkeypatch):
     ds = next(p for p in cfg["providers"] if p["kind"] == "deepseek")
     assert ds["model"] == "deepseek-chat"
     assert any(p["id"] == "deepseek" for p in rec["providers"])
+    assert not os.environ.get("DEEPSEEK_API_KEY")
+
+
+def test_pick_env_off_does_not_copy_credentials(tmp_path, monkeypatch):
+    home = tmp_path / "dsh"
+    (home / "profiles" / "desktop").mkdir(parents=True)
+    (home / "profiles" / "desktop" / "cordis.patch.yml").write_text(OVERLAY, encoding="utf-8")
+    (home / ".credentials.yaml").write_text(CREDS, encoding="utf-8")
+    monkeypatch.setenv("DSH_HOME", str(home))
+    monkeypatch.setenv("DECK_STUDIO_ENV", "off")
+    for n in ("DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY"):
+        monkeypatch.setenv(n, "x")
+        monkeypatch.delenv(n)
+    D.pick(tmp_path / "store", "deepseek", "deepseek-chat")
+    assert not os.environ.get("DEEPSEEK_API_KEY")
+    assert not os.environ.get("DASHSCOPE_API_KEY")
 
 
 def test_apply_studio_does_not_switch_provider(monkeypatch):

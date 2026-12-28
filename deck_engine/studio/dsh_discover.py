@@ -345,7 +345,8 @@ def pick(store: Path, provider_id: str, model_id: str = "") -> dict:
         else:
             rows.append(row)
     connections.save(store, kind, [r for r in rows if r["kind"] == kind])
-    snapshot(load_keys=True)
+    env_off = (os.environ.get("DECK_STUDIO_ENV") or "").strip().lower() == "off"
+    snapshot(load_keys=not env_off)
     return public(snapshot(load_keys=False))
 
 

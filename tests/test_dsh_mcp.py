@@ -103,7 +103,9 @@ def test_api_dsh_use_picks_provider(tmp_path, monkeypatch):
     (home / "profiles" / "desktop" / "cordis.patch.yml").write_text(OVERLAY, encoding="utf-8")
     monkeypatch.setenv("DECK_STUDIO_ENV", "off")
     monkeypatch.setenv("DSH_HOME", str(home))
-    monkeypatch.delenv("DECK_STUDIO_PROVIDER", raising=False)
+    for n in ("DECK_STUDIO_PROVIDER", "DECK_STUDIO_LLM_MODEL", "DEEPSEEK_API_KEY"):
+        monkeypatch.setenv(n, "x")
+        monkeypatch.delenv(n)
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     app = FastAPI()
