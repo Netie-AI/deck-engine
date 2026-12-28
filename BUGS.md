@@ -45,3 +45,7 @@ No security holes, keys or customer data here.
 - 2026-12-28 | fixed | taste-dead | taste learning was never used and recipes were claimed to shape layout without setting form | dense_mode.assign_recipes
 - 2026-12-28 | fixed | clip-label-midword | KPI and base labels were cut mid-word | dense_mode.clip_label
 - 2026-12-28 | fixed | series-first-last | a two-year series compared the first point to the last instead of the same period a year earlier | dense_mode.series_from
+- 2026-12-28 | fixed | cut-page-only | prove_faults used the page's lines so a split section cut real figures and left blank KPIs | dense_mode.cut
+- 2026-12-28 | fixed | keep_label-garble | keep_label still inserted labels into titles | dense_mode.assemble
+- 2026-12-28 | fixed | csv-1020 | 1,020 split a CSV row, and plan lines with commas became a table | dense_mode.read
+- 2026-12-28 | fixed | print-L16 | KPI feet printed internal line ids; clip cut 1,020 and hanging per | dense_mode.clip

@@ -87,16 +87,23 @@ def _len(s) -> int:
     return len(str(s).replace("==", "").replace("**", ""))
 
 
+HANG = re.compile(r"(?:^|[\s(\-])(at|to|from|of|the|a|an|and|or|for|with|while|than|by|as|in|on|vs|per|next|into|onto)\s*$", re.I)
+LINE_ID = re.compile(r"\bL\d+\b")
+
+
 def clip_label(s: str, n: int) -> str:
-    """Cut a label at a word boundary. Never leave a hanging fragment of a word."""
+    """Cut a label at a word boundary. Never leave a hanging phrase; if it cannot fit, keep the original."""
     s = str(s or "").strip()
     if len(s) <= n:
         return s
     cut = s[:n]
-    sp = max(cut.rfind(" "), cut.rfind("-"))
-    if sp >= max(4, n // 3):
-        return cut[:sp].rstrip(" -")
-    return cut
+    while True:
+        sp = max(cut.rfind(" "), cut.rfind("-"))
+        if sp < max(4, n // 3):
+            return s
+        cut = cut[:sp].rstrip(" -(")
+        if not HANG.search(cut) and not cut.endswith("("):
+            return cut
 
 
 _PAT: dict = {}
@@ -234,6 +241,39 @@ def _cells(line: str) -> list[str]:
     return [c.strip() for c in s.split("|")]
 
 
+def _thousands(parts: list[str]) -> list[str]:
+    """Join 1,020 and 1,234,567 so a thousands comma is not a column."""
+    out, i = [], 0
+    while i < len(parts):
+        if re.fullmatch(r"\d{1,3}", parts[i] or ""):
+            j = i + 1
+            while j < len(parts) and re.fullmatch(r"\d{3}(\.\d+)?", parts[j] or ""):
+                j += 1
+            if j > i + 1:
+                out.append(",".join(parts[i:j]))
+                i = j
+                continue
+        out.append(parts[i])
+        i += 1
+    return out
+
+
+def _header(cells: list[str]) -> bool:
+    """A header is labels, not a data row and not comma-separated prose."""
+    if not cells or len(cells) < 2:
+        return False
+    if any(re.search(r"[:：]", c or "") for c in cells):
+        return False
+    vals = 0
+    for c in cells:
+        c = (c or "").strip()
+        if re.fullmatch(r"(19|20)\d{2}", c):
+            continue
+        if CELL.match(c) or re.fullmatch(NUM, c):
+            vals += 1
+    return vals < 2
+
+
 def _row(ln: str, sep: str) -> list[str] | None:
     """One table row. Thousands commas stay one cell. Data rows are never headings."""
     ln = ln.strip()
@@ -245,15 +285,7 @@ def _row(ln: str, sep: str) -> list[str] | None:
         return _cells(ln)
     parts = [p.strip() for p in ln.split(sep)]
     if sep == ",":
-        cells, i = [], 0
-        while i < len(parts):
-            if i + 1 < len(parts) and re.fullmatch(r"\d{1,3}", parts[i] or "") and re.fullmatch(r"\d{3}(\.\d+)?", parts[i + 1] or ""):
-                cells.append(f"{parts[i]},{parts[i + 1]}")
-                i += 2
-                continue
-            cells.append(parts[i])
-            i += 1
-        parts = cells
+        parts = _thousands(parts)
     return parts if len(parts) >= 3 else None
 
 
@@ -292,7 +324,7 @@ def read(files: list[tuple[str, str]]) -> dict:
                     j += 1
                 w = len(rows[0]) if rows else 0
                 body = [r for r in rows[1:] if len(r) == w]
-                if w >= 2 and len(body) >= 2:
+                if w >= 2 and len(body) >= 2 and _header(rows[0]):
                     tid = f"T{len(tables) + 1}"
                     tables[tid] = {"id": tid, "cols": rows[0], "rows": body, "text": "\n".join(" | ".join(r) for r in [rows[0]] + body)}
                     cur["tables"].append(tid)
@@ -333,6 +365,11 @@ def read(files: list[tuple[str, str]]) -> dict:
 
 def sec_text(inv: dict, s: dict) -> str:
     return "\n".join([s["head"]] + [inv["tables"][t]["text"] for t in s["tables"]] + [inv["lines"][l] for l in s["lines"]])
+
+
+def all_text(inv: dict) -> str:
+    """Every line and table in the notes, so a split page can still prove a figure."""
+    return "\n".join([inv.get("title") or ""] + list(inv["lines"].values()) + [t["text"] for t in inv["tables"].values()])
 
 
 # ------------------------------------------------------------------ metrics
@@ -835,24 +872,6 @@ def bind_writer_fields(block: dict, writer: dict) -> dict:
     return block
 
 
-def keep_label(title: str, ms: list) -> str:
-    """A title that cites a figure keeps that measure's own label, but never repeats one it already has."""
-    for m in ms:
-        if not m.get("label") or m.get("value") is None:
-            continue
-        if not _on(m["value"], title):
-            continue
-        if m["label"].lower() in title.lower() or grounded(m["label"], title):
-            continue
-        words = [w for w in re.split(r"[\s\-]+", m["label"]) if len(w) > 2]
-        if words and sum(w.lower() in title.lower() for w in words) >= max(1, 0.5 * len(words)):
-            continue
-        fig = re.escape(fmt(m["value"], m["d"]))
-        u = re.escape(m["unit"]) if m.get("unit") else ""
-        repl, n = re.subn(rf"(==)?{fig}(==)?\s*{u}", lambda mm: f"{m['label']} {mm.group(0)}", title, count=1)
-        title = repl if n else f"{m['label']} {title}"
-        break
-    return title
 
 
 def box_faults(sl: dict, recipe: str | None, lang: str) -> list[str]:
@@ -914,7 +933,7 @@ CUT_SKIP = {"layout", "tab", "col", "col_weight", "style", "format", "icon", "ch
 
 
 def prove_faults(sl: dict, text: str) -> list[str]:
-    """Figures on the slide that do not stand in the page notes. Paths match cut()."""
+    """Figures on the slide that do not stand in the notes. Paths match cut()."""
     figs = K.Figures(text)
     bad = []
 
@@ -971,7 +990,10 @@ def cut(slide: dict, faults: list[str]) -> list[str]:
                     at["_cut"] = True
                     break
             else:
-                at[steps[-1]] = None if isinstance(at, list) else ""
+                if isinstance(at, dict) and at.get("type") in (None, "callout"):
+                    at["_cut"] = True
+                else:
+                    at[steps[-1]] = None if isinstance(at, list) else ""
         except (KeyError, IndexError, TypeError):
             continue
         gone.append(f"taken out, not in the data: {path} {why.split(' ')[0]}")
@@ -982,7 +1004,15 @@ def cut(slide: dict, faults: list[str]) -> list[str]:
         if isinstance(o, dict):
             if o.get("_cut"):
                 return None
-            return {k: y for k, y in ((k, tidy(v)) for k, v in o.items()) if y not in (None, "")}
+            o = {k: y for k, y in ((k, tidy(v)) for k, v in o.items()) if y not in (None, "")}
+            t = o.get("type")
+            if t in ("kpis", "cards", "bullets") and not o.get("items"):
+                return None
+            if t == "table" and not o.get("rows"):
+                return None
+            if t == "callout" and not o.get("text"):
+                return None
+            return o
         return o
 
     if gone:
@@ -1168,6 +1198,7 @@ The engine has already built the charts and tables from the notes. You choose wh
 RULES
 - Use only what the notes of this page say. Every number you write stands in the notes or in the computed figures listed. Do not calculate new numbers.
 - Restate the notes; do not add advice, causes, plans, tools or praise the notes do not contain. Keep the year and subject the notes give.
+- State a cause (because, as, after, 导致, 造成, 后) only when the notes state that cause.
 - Do not rename a measure: copy the label the notes use for each figure.
 - Every card and note carries at least one figure from the notes. Do not repeat a figure already used in the kpis. Do not repeat the same sentence on two cards.
 - No filler words such as 显著提升, 助力, 行业领先, 全面, 赋能.
@@ -1202,6 +1233,7 @@ class Guard:
 
     def __call__(self, s, limit: int, alt: str = "") -> str:
         s = re.sub(r"\s+", " ", str(s or "")).strip() if not isinstance(s, (dict, list)) else ""
+        s = LINE_ID.sub("", s).strip(" ·,;:")
         if not s:
             return alt
         if not self.ok(s):
@@ -1214,7 +1246,15 @@ class Guard:
         return s
 
 
-HANG = re.compile(r"(?:^|\s)(at|to|from|of|the|a|an|and|or|for|with|while|than|by|as|in|on|vs)\s*$", re.I)
+def _clause(s: str) -> int:
+    """Last clause mark that is not a thousands comma in 1,020."""
+    best = max((s.rfind(c) for c in "，；;。、.!?？！"), default=-1)
+    for m in re.finditer(r",", s):
+        i = m.start()
+        if i and s[i - 1].isdigit() and re.match(r"\d{3}", s[i + 1:]):
+            continue
+        best = max(best, i)
+    return best
 
 
 def clip(s: str, n: int, keep_fig: bool = False) -> str:
@@ -1224,12 +1264,17 @@ def clip(s: str, n: int, keep_fig: bool = False) -> str:
     if len(s) <= n:
         return s
     cut = s[:n]
-    marks = "，,；;。、.!?？！"
-    k = max((cut.rfind(c) for c in marks), default=-1)
+    k = _clause(cut)
     if k > n * 0.4:
         out = cut[:k].rstrip("，,；;、 ")
     else:
-        extra = re.search(r"[，,；;。、.!?？！]", s[n:])
+        extra = None
+        for m in re.finditer(r"[，,；;。、.!?？！]", s[n:]):
+            i = n + m.start()
+            if m[0] == "," and i and s[i - 1].isdigit() and re.match(r"\d{3}", s[i + 1:]):
+                continue
+            extra = m
+            break
         if extra and n + extra.start() <= int(n * 1.6):
             out = s[:n + extra.start()].rstrip("，,；;、 ")
         else:
@@ -1276,7 +1321,9 @@ def kpi_item(m: dict, x: dict, g: Guard, lang: str, used: set, text: str = "") -
         if m["better"] == "down":
             it["good"] = False
     if foot:
-        it["foot"] = foot
+        foot = LINE_ID.sub("", str(foot)).strip()
+        if foot:
+            it["foot"] = foot
     return it
 
 
@@ -1311,9 +1358,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
     L = lambda k: [x for x in (a.get(k) or []) if isinstance(x, dict)] if isinstance(a.get(k), list) else []
     mids = p["_mids"]
     src_lines = [inv["lines"][l] for l in p["lines"]]
-    title = g(a.get("title"), C("title") + 80, g(p["title"], C("title") + 80, secs[p["secs"][0]]["head"] or w["metric"]))
-    title = keep_label(title, [M[k] for k in mids if k in M])
-    title = clip(title, C("title"), keep_fig=True)
+    title = LINE_ID.sub("", g(a.get("title"), C("title") + 80, g(p["title"], C("title") + 80, secs[p["secs"][0]]["head"] or w["metric"]))).strip()
     sub = g(a.get("subtitle"), C("subtitle"), secs[p["secs"][0]]["head"])
     msg = g(a.get("message"), C("message"))
     source = clip(f"{inv['title'] or w['source']} · {secs[p['secs'][0]]['head']}".strip(" ·"), 60 if lang == "zh" else 120)
@@ -1641,7 +1686,7 @@ def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str
                 sl = sl2
         except Exception:
             pass
-    cut(sl, prove_faults(sl, p["_text"]))
+    cut(sl, prove_faults(sl, all_text(inv)))
     return sl
 
 
@@ -1727,7 +1772,7 @@ def trim(sl: dict, level: int) -> dict:
         if t == "chart" and level >= 2:
             b.pop("takeaway", None)
     if level >= 2 and sl.get("message"):
-        sl["message"] = clip(sl["message"], 40 if re.search(r"[\u4e00-\u9fff]", sl["message"]) else 90)
+        sl["message"] = clip(sl["message"], 40 if re.search(r"[\u4e00-\u9fff]", sl["message"]) else 90, keep_fig=True)
     if level >= 3:
         sl["blocks"] = [b for b in sl["blocks"] if b.get("type") != "bullets"] or sl["blocks"]
     return sl

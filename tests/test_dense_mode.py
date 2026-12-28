@@ -256,22 +256,20 @@ def test_clip_does_not_tear_a_sentence():
     assert not out.endswith("电")
 
 
-def test_title_keeps_the_metric_label():
-    ms = [{"label": "合同额", "value": 8600, "unit": "万元", "d": 0}]
-    got = D.keep_label("该客户带来收入==8,600==万元", ms)
-    assert "合同额" in got
-
-
-def test_keep_label_does_not_repeat_a_label_the_title_already_has():
-    ms = [{"label": "晚点与温控占比", "value": 66, "unit": "%", "d": 0}]
-    title = "2025 年客户投诉 186 起，晚点与温控合计占==66==%"
-    assert D.keep_label(title, ms) == title
-    ms2 = [{"label": "Passengers carried", "value": 2.36, "unit": "million", "d": 2}]
-    t2 = "2.36 million passengers beat target"
-    assert D.keep_label(t2, ms2) == t2
-    ms3 = [{"label": "营业收入目标", "value": 14.6, "unit": "亿元", "d": 1}]
-    t3 = "2027 年目标营业收入 ==14.6== 亿元，增长 14%"
-    assert D.keep_label(t3, ms3) == t3
+def test_assemble_keeps_the_model_title():
+    inv = _inv(EN, "en.md")
+    ms = _ms(inv)
+    ex = _ex(inv, ms, "en")
+    M = {m["id"]: m for m in ms}
+    s = inv["secs"][0]
+    p = {"chapter": "x", "title": "ignore", "secs": [s["id"]], "lines": list(s["lines"]),
+         "exhibits": [], "form": "evidence", "recipe": None}
+    a = {"title": "Wait fell to 8 minutes, not a relabel"}
+    p["_mids"], p["_allow"], p["_text"] = [], set(), D.sec_text(inv, s)
+    p["_g"] = D.Guard(p["_text"] + " 8", ["8"])
+    sl = D.assemble(p, a, inv, ex, M, "en", 0)
+    assert sl["title"] == "Wait fell to 8 minutes, not a relabel"
+    assert not hasattr(D, "keep_label")
 
 
 def test_clip_keeps_a_figure_and_does_not_hang():
@@ -285,11 +283,15 @@ def test_clip_keeps_a_figure_and_does_not_hang():
     out3 = D.clip(s3, 52, keep_fig=True)
     assert out3 == s3 or not D.HANG.search(out3)
     assert "22" in out3 and "9" in out3
+    s4 = "export climbed to 1,020 tonnes in August."
+    assert "1,020" in D.clip(s4, 24, keep_fig=True)
 
 
 def test_clip_label_cuts_at_a_word():
-    assert D.clip_label("Operating cost per passenger", 24) == "Operating cost per"
+    assert D.clip_label("Operating cost per passenger", 24) == "Operating cost"
     assert D.clip_label("North vehicle utilisation", 22) == "North vehicle"
+    assert D.clip_label("Overtime hours per worker", 20) == "Overtime hours"
+    assert D.clip_label("Packed volume (next year)", 20) == "Packed volume"
     assert D.clip_label("before September", 12) == "before"
 
 
@@ -352,6 +354,7 @@ def test_writer_is_told_the_dense_budget_and_writer_fields():
     assert "497 to 711" in D.WRITE
     for field in ("icon", "delta", "highlight", "target", "notes", "tones", "y_min", "y_max"):
         assert field in D.WRITE
+    assert "only when the notes state that cause" in D.WRITE
 
 
 # ------------------------------------------------------------------ cut unproved figures; no leftover-note padding
@@ -495,3 +498,74 @@ def test_a_card_shows_the_current_value_not_the_baseline():
     cards = [it for b in sl.get("blocks") or [] if b.get("type") == "cards" for it in b.get("items") or []]
     blob = json.dumps(cards, ensure_ascii=False)
     assert str(int(m["value"])) in blob or D.fmt(m["value"], m["d"]) in blob
+
+
+def test_a_figure_in_the_notes_is_not_cut_when_the_page_is_split():
+    sl = {"title": "Wait 27", "blocks": [
+        {"type": "kpis", "items": [{"label": "wait", "value": "27", "unit": "min"},
+                                   {"label": "fake", "value": "777.7", "unit": ""}]},
+    ]}
+    page = "visits 1,200 and satisfaction 91"
+    notes = D.all_text({"title": "Clinic", "lines": {"L1": page, "L8": "wait 27 minutes, same-day 88.5"}, "tables": {}})
+    D.cut(sl, D.prove_faults(sl, page))
+    assert "27" not in json.dumps(sl.get("blocks"))
+    sl2 = {"title": "Wait 27", "blocks": [
+        {"type": "kpis", "items": [{"label": "wait", "value": "27", "unit": "min"},
+                                   {"label": "fake", "value": "777.7", "unit": ""}]},
+    ]}
+    D.cut(sl2, D.prove_faults(sl2, notes))
+    blob = json.dumps(sl2, ensure_ascii=False)
+    assert "27" in blob and "777.7" not in blob
+    kpis = next(b for b in sl2["blocks"] if b["type"] == "kpis")
+    assert all(str(it.get("value") or "").strip() for it in kpis["items"])
+
+
+def test_cut_drops_the_whole_kpi_card_row_or_callout():
+    sl = {"title": "A 12", "blocks": [
+        {"type": "kpis", "items": [
+            {"label": "ok", "value": "12", "unit": "%"},
+            {"label": "gone", "value": "99", "unit": "%"},
+        ]},
+        {"type": "cards", "items": [{"title": "H", "value": "99", "text": "nope 99", "icon": "flag"}]},
+        {"type": "table", "columns": [{"key": "k", "label": "k"}, {"key": "a", "label": "a"}],
+         "rows": [{"k": "keep", "a": "12"}, {"k": "drop", "a": "99"}]},
+        {"type": "callout", "label": "Takeaway", "text": "99 is made up"},
+        {"type": "bullets", "items": [{"title": "投诉变化", "text": ""}]},
+    ]}
+    D.cut(sl, D.prove_faults(sl, "A is 12 percent"))
+    blob = json.dumps(sl, ensure_ascii=False)
+    assert "99" not in blob
+    kpis = next(b for b in sl["blocks"] if b["type"] == "kpis")
+    assert [it["value"] for it in kpis["items"]] == ["12"]
+    assert not any(b.get("type") == "callout" for b in sl["blocks"])
+    tabs = [b for b in sl["blocks"] if b.get("type") == "table"]
+    assert tabs and all(r.get("a") not in ("", None) for r in tabs[0]["rows"])
+    assert not any(b.get("type") == "cards" for b in sl["blocks"])
+
+
+def test_internal_line_ids_are_not_printed():
+    g = D.Guard("wait 8 minutes, 2025 14", ["8", "14"])
+    assert "L16" not in g("basis L16 from the notes", 40)
+    assert g("basis L16 from the notes", 40)
+
+
+def test_csv_keeps_thousands_and_needs_a_header():
+    csv = """# Harbour lights (fictional example data, not real)
+
+Route,Sailings,Passengers,On-time %,Wait
+North island,3,1,020,95.2,14
+East island,2,1980,88.1,19
+South island,4,2500,91.6,16
+
+## Next
+Q3: hire 2 agents, owner: desk lead, due 2026-09-30.
+Q4: open a third window, owner: ops, due 2026-12-15.
+Q1: train staff, owner: hr, due 2026-10-01.
+"""
+    inv = _inv(csv)
+    routes = next(t for t in inv["tables"].values() if any("North" in r[0] for r in t["rows"]))
+    north = next(r for r in routes["rows"] if "North" in r[0])
+    assert any(c.replace(",", "") == "1020" for c in north)
+    blob = "\n".join(inv["lines"].values())
+    assert "hire 2 agents" in blob
+    assert not any("desk lead" in " ".join(r) for t in inv["tables"].values() for r in t["rows"])
