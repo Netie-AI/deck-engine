@@ -1,0 +1,57 @@
+{
+  "orphan-pack": [
+    "bento-grid",
+    "cinematic-blue",
+    "cn-dashboard",
+    "consult",
+    "consulting-light",
+    "dark-minimal-photo",
+    "dark-ops",
+    "editorial",
+    "editorial-data",
+    "huawei-dense",
+    "light-executive-insight",
+    "minimal-light",
+    "mixed-slate",
+    "netie-dark",
+    "pitch-light",
+    "research",
+    "swiss-grid",
+    "zukai-diagram"
+  ],
+  "zh-only-skill": [
+    "acceptance",
+    "boq",
+    "data-analysis",
+    "delivery-plan",
+    "design-brief",
+    "dtrb",
+    "minutes",
+    "newcomer-promo",
+    "part-3d",
+    "po-pack",
+    "probation",
+    "risk-register",
+    "sow",
+    "project-review",
+    "site-survey",
+    "solution-proposal",
+    "training-deck",
+    "weekly-report",
+    "work-log"
+  ],
+  "preview-skips-craft": [
+    "deck_engine/engine.py"
+  ],
+  "photos-not-front": true,
+  "lessons-not-front": true,
+  "library-not-front": true,
+  "variation-not-front": true,
+  "repair-worse-files": [
+    "deck_engine/studio/same_fidelity.py",
+    "deck_engine/studio/same_vary.py"
+  ],
+  "fixture-tuned-files": [
+    "tests/test_same_mode.py"
+  ]
+}

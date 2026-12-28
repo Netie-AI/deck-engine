@@ -1,0 +1,13 @@
+# Basic ruff. Existing hits live in scripts/ruff-baseline.json and can only shrink.
+# New files and new hits fail CI (scripts/ruff_gate.py).
+
+target-version = "py313"
+line-length = 140
+src = ["deck_engine", "app_studio", "doc_studio", "gates", "intake", "scripts"]
+
+[lint]
+select = ["E", "F"]
+ignore = ["E501", "E701", "E702", "E731"]
+
+[lint.per-file-ignores]
+"tests/lint_past/**" = ["ALL"]
