@@ -278,6 +278,8 @@ def test_explicit_search_uses_every_source(monkeypatch):
     joined = " ".join(seen)
     assert "bing.com" in joined and "wikipedia.org" in joined
     assert "duckduckgo" in joined and "wikidata.org" in joined
+    assert "openalex.org" in joined and "crossref.org" in joined
+    assert "gdeltproject.org" in joined and "news.google.com" in joined
 
 
 def test_wikidata_http_urls_are_https(monkeypatch):
@@ -581,6 +583,219 @@ def test_hostname_title_official_page_is_saved(tmp_path):
                        True, "en", None, get=get)
     urls = [p["url"] for p in r["pages"]]
     assert "https://www.ico.org/prices/p.htm" in urls
+
+
+def test_fits_needs_topic_words_beyond_the_entity():
+    q = "马来西亚电动车补贴"
+    assert look_up.fits("马来西亚旅游攻略 十一日全国游 国家概况", q) is False
+    assert look_up.fits("马来西亚电动车补贴政策 申请条件 与额度", q) is True
+    q2 = "offshore wind projects in Vietnam"
+    assert look_up.fits("Classroom acronyms and offshore homework", q2) is False
+    assert look_up.fits("Vietnam offshore wind projects under construction", q2) is True
+
+
+def test_wiki_official_about_does_not_contain_the_query(monkeypatch):
+    look_up._CACHE.clear()
+    wiki = json.dumps({"query": {"search": [
+        {"title": "马来西亚", "snippet": "东南亚国家"}]}})
+    parse = json.dumps({"parse": {"externallinks": [
+        "https://www.malaysia.travel/guide", "https://www.iso.org/iso-9001-quality-management.html"]}})
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", b'<?xml version="1.0"?><rss><channel></channel></rss>'
+        if "list=search" in url:
+            return url, "application/json", wiki.encode()
+        if "action=parse" in url:
+            return url, "application/json", parse.encode()
+        if "wikipedia.org" in url or "wikidata" in url or "duckduckgo" in url:
+            return url, "application/json", b'{"query": {"search": []}, "search": [], "RelatedTopics": []}'
+        raise connectors.ConnectorError(url[:80])
+
+    monkeypatch.setattr(look_up.connectors, "fetch_public", get)
+    hits = look_up.search("马来西亚电动车补贴", get=look_up.connectors.fetch_public)
+    for x in hits:
+        assert "电动车补贴" not in (x.get("about") or "")
+    assert not any("malaysia.travel" in (x.get("url") or "") for x in hits)
+
+
+def test_country_only_page_is_not_saved(tmp_path):
+    tour = ("<html><title>马来西亚旅游</title><body>" +
+            ("马来西亚是一个东南亚国家，旅游指南和美食介绍。 " * 20) + "</body></html>")
+    ev = ("<html><title>EV subsidy</title><body>" +
+          ("马来西亚电动车补贴申请条件和额度。 Malaysia EV subsidy. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>马来西亚旅游</title><link>https://travel.example.org/my</link>'
+           '<description>马来西亚国家旅游</description></item>'
+           '<item><title>EV subsidy</title><link>https://policy.example.org/ev</link>'
+           '<description>马来西亚电动车补贴</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "travel.example.org" in url:
+            return url, "text/html; charset=utf-8", tour.encode()
+        if "policy.example.org" in url:
+            return url, "text/html; charset=utf-8", ev.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "ev", "")["id"]
+    r = look_up.gather(tmp_path, pid, "上网查一下马来西亚电动车补贴，做一份短PPT", True, "zh", None, get=get)
+    urls = [p["url"] for p in r["pages"]]
+    assert "https://policy.example.org/ev" in urls
+    assert "https://travel.example.org/my" not in urls
+
+
+def test_unreadable_page_is_not_saved_as_about(tmp_path):
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>ISO 9001</title><link>https://www.iso.org/iso-9001-quality-management.html</link>'
+           '<description>ISO 9001 quality management systems</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "iso.org" in url:
+            raise connectors.ConnectorError("对方返回 403", status_code=403)
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "iso", "")["id"]
+    r = look_up.gather(tmp_path, pid, "Search the web for ISO 9001 and make a short deck",
+                       True, "en", None, get=get)
+    assert r["pages"] == []
+    assert any("No relevant" in x or "没有找到" in x for x in r["failed"])
+    for p in r["pages"]:
+        assert "official or external reference" not in p.get("title", "")
+
+
+def test_warn_follows_saved_pages_not_search_warn(tmp_path):
+    iso = ("<html><title>ISO 9001</title><body>" +
+           ("ISO 9001 quality management systems standard. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>ISO 9001</title><link>https://iso.example.org/9001</link>'
+           '<description>ISO 9001 quality management systems</description></item>'
+           '</channel></rss>')
+    wiki = json.dumps({"query": {"search": [
+        {"title": "ISO 9001", "snippet": "ISO 9001 quality management systems"}]}})
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "iso.example.org" in url:
+            return url, "text/html; charset=utf-8", iso.encode()
+        if "wikipedia.org/wiki" in url:
+            return url, "text/html; charset=utf-8", iso.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", wiki.encode()
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "iso2", "")["id"]
+    r = look_up.gather(tmp_path, pid, "Search the web for ISO 9001 and make a short deck",
+                       True, "en", None, get=get)
+    assert any("iso.example.org" in p["url"] for p in r["pages"])
+    assert not any("Wikipedia" in x or "维基百科" in x for x in r["failed"])
+
+
+def test_model_judges_fetched_page(tmp_path):
+    desk = ("<html><title>AnyDesk</title><body>" +
+            ("Remote desktop software download. Remote work from home. " * 16) + "</body></html>")
+    pew = ("<html><title>Pew remote work</title><body>" +
+           ("Remote work productivity research from Pew. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>AnyDesk</title><link>https://anydesk.example.org/</link>'
+           '<description>remote work productivity research</description></item>'
+           '<item><title>Pew remote work</title><link>https://pew.example.org/remote</link>'
+           '<description>remote work productivity research</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "anydesk" in url:
+            return url, "text/html; charset=utf-8", desk.encode()
+        if "pew.example.org" in url:
+            return url, "text/html; charset=utf-8", pew.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    def ask(system, prompt, need):
+        if need == "ok":
+            return {"ok": "AnyDesk" not in prompt}
+        if need == "queries":
+            return {"queries": ["remote work productivity research"]}
+        if need == "keep":
+            return {"keep": [0, 1]}
+        return {"urls": []}
+
+    pid = same.new_project(tmp_path, "remote", "")["id"]
+    r = look_up.gather(tmp_path, pid,
+                       "Search the web for remote work productivity research and make a report",
+                       True, "en", ask, get=get)
+    urls = [p["url"] for p in r["pages"]]
+    assert "https://pew.example.org/remote" in urls
+    assert not any("anydesk" in u for u in urls)
+
+
+def test_429_is_http_status_not_a_number_in_text():
+    assert look_up._is_429(connectors.ConnectorError("对方返回 429", status_code=429))
+    assert look_up._is_429(connectors.ConnectorError("ISO 429 standard")) is False
+    e = connectors.ConnectorError("page about 429.html")
+    assert look_up._is_429(e) is False
+
+
+def test_gemini_key_goes_in_header_not_url(monkeypatch):
+    seen = {}
+
+    def post(url, headers, body):
+        seen["url"] = url
+        seen["headers"] = headers
+        return {"candidates": [{"groundingMetadata": {"groundingChunks": [
+            {"web": {"uri": "https://www.iso.org/iso-9001-quality-management.html", "title": "ISO"}}]}}]}
+
+    monkeypatch.setattr(look_up, "_env_off", lambda: False)
+    monkeypatch.setattr(look_up, "_deepseek_ready", lambda: False)
+    monkeypatch.setattr(look_up, "_gemini_ready", lambda: True)
+    monkeypatch.setenv("DECK_STUDIO_LLM_KEY", "secret-key-value")
+    monkeypatch.setenv("DECK_STUDIO_LLM_MODEL", "gemini-2.0-flash")
+    monkeypatch.setattr(look_up, "_post_public", post)
+    got = look_up.backed_hits("ISO 9001")
+    assert got and "iso.org" in got[0]["url"]
+    assert "secret-key-value" not in seen["url"]
+    assert "key=" not in seen["url"]
+    assert seen["headers"].get("x-goog-api-key") == "secret-key-value"
+
+
+def test_openalex_and_crossref_are_hits():
+    oa = json.dumps({"results": [{
+        "display_name": "Climate change effects on rice yields",
+        "primary_location": {"landing_page_url": "https://example.org/rice-yields"},
+    }]})
+    cr = json.dumps({"message": {"items": [{
+        "title": ["Climate change effects on rice yields"],
+        "URL": "https://doi.org/10.1234/rice",
+        "link": [{"URL": "https://journals.example.org/rice"}],
+    }]}})
+    gd = json.dumps({"articles": [{
+        "title": "Climate change effects on rice yields in Asia",
+        "url": "https://news.example.org/rice"}]})
+    assert look_up._parse_hits(oa.encode(), "en")[0]["url"] == "https://example.org/rice-yields"
+    assert look_up._parse_hits(cr.encode(), "en")[0]["url"] == "https://journals.example.org/rice"
+    assert look_up._parse_hits(gd.encode(), "en")[0]["url"].endswith("/rice")
+
+
+def test_chinese_topic_adds_english_query(monkeypatch):
+    monkeypatch.setattr(look_up, "_wiki_en_title", lambda tok, get: {
+        "日本": "Japan", "半导体": "Semiconductor", "出口管制": "Export control",
+    }.get(tok, ""))
+    qs = look_up.queries("上网查一下日本 半导体 出口管制，做一份短PPT", get=lambda *a, **k: b"")
+    assert qs[0] == "日本 半导体 出口管制"
+    assert "Japan" in qs[1] and "Semiconductor" in qs[1] and "Export control" in qs[1]
 
 
 def test_snippet_keeps_a_page_whose_title_lacks_query_words():

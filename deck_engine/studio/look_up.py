@@ -44,7 +44,15 @@ WIKIDATA = "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=js
 PARSE = ("https://LANG.wikipedia.org/w/api.php?action=parse&page={page}"
          "&prop=externallinks&redirects=1&format=json")
 ENTITY = "https://www.wikidata.org/w/api.php?action=wbgetentities&ids={id}&props=claims&format=json"
+LANGLINKS = ("https://LANG.wikipedia.org/w/api.php?action=query&prop=langlinks"
+             "&lllang=en&lllimit=1&format=json&titles={page}")
+OPENALEX = "https://api.openalex.org/works?search={q}&per_page=8"
+CROSSREF = "https://api.crossref.org/works?query={q}&rows=8"
+GDELT = "https://api.gdeltproject.org/api/v2/doc/doc?query={q}&mode=ArtList&format=json&maxrecords=8"
+NEWS = "https://news.google.com/rss/search?q={q}&hl=HL&gl=GL&ceid=CEID"
+GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEEPSEEK_MSG = "https://api.deepseek.com/anthropic/v1/messages"
+SYN = re.compile(r"official or external reference|proposed official site|Wikidata official website for", re.I)
 CHALLENGE = re.compile(r"bots use duckduckgo|enable javascript|access denied|captcha|unusual traffic", re.I)
 WIKI_HOST = re.compile(r"(?:^|\.)(?:wikipedia|wikimedia|wikidata)\.org$", re.I)
 DDG_HOST = re.compile(r"(?:^|\.)duckduckgo\.com$", re.I)
@@ -61,6 +69,10 @@ WARN_WIKI = {
     "zh": "搜索引擎被拦或答非所问，结果只有维基百科。把网址贴进要求，或设置 DECK_STUDIO_SEARCH_URL。",
     "en": "Search engines were blocked or off-topic; only Wikipedia remains. Paste URLs into the request, or set DECK_STUDIO_SEARCH_URL.",
 }
+WARN_NONE = {
+    "zh": "上网查了，没有找到合适的内容。把网址贴在要求里，就会直接读那几页",
+    "en": "No relevant pages were found. Paste URLs into the request.",
+}
 STOP = set("the and for with from that this what how are was into about new latest best".split())
 MAX_LINKS, MAX_PAGES, MAX_CHARS = 8, 6, 9000
 
@@ -75,6 +87,8 @@ JSON only: {"keep": [0]}  (0-based indexes, at least one if any row fits)"""
 OFFICIAL = """Name 2 to 6 official public https homepages for this subject: the standards body, the agency, the documentation site.
 Not Wikipedia, not a search engine, not a news article, not a paper paywall.
 JSON only: {"urls": ["https://..."]}"""
+PAGE = """Is this page a source for the query? Yes only if it discusses the topic, not merely the country, a homonym, or a shared word.
+JSON only: {"ok": true}"""
 CACHE_TTL = 600.0
 _CACHE: dict[str, tuple[float, bytes]] = {}
 _wait = time.sleep
@@ -114,34 +128,73 @@ def _topic(said: str) -> str:
     return stripped[:80]
 
 
-def queries(said: str, ask=None) -> list[str]:
-    """1 to 4 search queries for the topic of the request. Model when available, else the topic itself."""
+def queries(said: str, ask=None, get=None) -> list[str]:
+    """1 to 4 search queries for the topic of the request. Model when available, else the topic itself.
+    A Chinese topic also gets its English Wikipedia labels so English catalogs can match."""
     t = _safe(said)[:1500]
+    got = []
     if ask:
         try:
             raw = ask(ASK, f"Their words:\n{t}", "queries").get("queries") or []
-            got = []
             for q in raw:
                 s = _topic(str(q)) or _safe(str(q))[:120]
                 if s and s not in got:
                     got.append(s[:120])
-            if got:
-                return got[:4]
         except Exception:                               # no answer: the topic of the words
             pass
-    t = _topic(said)
-    return [t] if t else []
+    if not got:
+        t = _topic(said)
+        if t:
+            got.append(t)
+    if got and get is not None and re.search(r"[\u3400-\u9fff]", got[0]):
+        en = _english_form(got[0], get)
+        if en and en.lower() not in {x.lower() for x in got}:
+            got.append(en)
+    return got[:4]
+
+
+def _parts(q: str) -> list[str]:
+    """Topic pieces. A long CJK run splits so a country name is not the whole query."""
+    out, seen = [], set()
+    for tok in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}|\d{3,}[A-Za-z]?|[\u3400-\u9fff]{2,}", q or ""):
+        if re.match(r"[A-Za-z]", tok):
+            w = tok.lower()
+            if w in STOP:
+                continue
+            chunks = [w]
+        elif len(tok) >= 6:
+            mid = max(2, len(tok) // 2)
+            chunks = [tok[:mid], tok[mid:]]
+        else:
+            chunks = [tok]
+        for p in chunks:
+            if p and p not in seen:
+                seen.add(p)
+                out.append(p)
+    return out
 
 
 def _words(q: str) -> set[str]:
-    return {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}|\d{3,}[A-Za-z]?", q)} - STOP | {r[i:i + 2] for r in re.findall(r"[\u3400-\u9fff]{2,}", q) for i in range(len(r) - 1)}
+    return set(_parts(q))
 
 
 def fits(text: str, q: str, share: float = .4) -> bool:
-    """Does a page speak about the query? A free feed often answers a program with pages about something else."""
-    w, t = _words(q), text.lower()
-    hit = sum(x in t for x in w)
-    return bool(w) and hit >= max(min(2, len(w)), share * len(w))
+    """Does a page speak about the query? Matching only the longest piece (often a country) is not enough."""
+    parts = _parts(q)
+    if not parts:
+        return False
+    t = (text or "").lower()
+    hit = [p for p in parts if p.lower() in t]
+    if not hit:
+        return False
+    if len(parts) == 1:
+        return True
+    longest = max(parts, key=len)
+    rest = [p for p in parts if p != longest]
+    if rest and not any(p.lower() in t for p in rest):
+        return False
+    need = max(min(2, len(parts)), int(share * len(parts) + 0.999))
+    return len(hit) >= need
 
 
 def _off_code(title: str, q: str) -> bool:
@@ -187,7 +240,13 @@ def _bing_url(q: str) -> str:
 
 
 def _is_429(e: BaseException) -> bool:
-    return " 429" in f" {e}" or str(e).endswith("429") or "429" in str(e)
+    """HTTP 429 from the status, not from a number that happens to appear in the message."""
+    if getattr(e, "status_code", None) == 429:
+        return True
+    resp = getattr(e, "response", None)
+    if resp is not None and getattr(resp, "status_code", None) == 429:
+        return True
+    return bool(re.search(r"(?:对方返回 |HTTP/[\d.]+ )\s*429\b", str(e)))
 
 
 def _cached_get(get, url: str, cap: int = 3_000_000) -> bytes:
@@ -230,12 +289,10 @@ def _blob(x: dict) -> str:
 
 
 def relevant(x: dict, q: str, page: str = "") -> bool:
-    """Title plus snippet, or the fetched page. A title that lacks the query words can still count."""
+    """The same check on title+snippet or on the fetched page. Never uses a stuffed query string."""
     if _off_code(x.get("title") or "", q):
         return False
-    if fits(_blob(x), q, .34):
-        return True
-    return bool(page) and fits(page, q, .25)
+    return fits(page or _blob(x), q)
 
 
 def _maybe_fetch(x: dict, q: str) -> bool:
@@ -268,8 +325,48 @@ def _qid(url: str) -> str:
     return (m.group(1) or m.group(2)) if m else ""
 
 
+def _wiki_en_title(token: str, get) -> str:
+    """English Wikipedia title for a Chinese token, via search + langlinks. No extra key."""
+    wiki = WIKI.replace("LANG", "zh").replace("{q}", quote(token))
+    try:
+        blob = _cached_get(get, wiki)
+        rows = (json.loads(blob).get("query") or {}).get("search") or []
+        title = str((rows[0] or {}).get("title") or "") if rows else ""
+    except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
+        return ""
+    if not title:
+        return ""
+    url = LANGLINKS.replace("LANG", "zh").replace("{page}", quote(title))
+    try:
+        blob = _cached_get(get, url)
+        pages = (json.loads(blob).get("query") or {}).get("pages") or {}
+        for p in pages.values() if isinstance(pages, dict) else []:
+            for ll in p.get("langlinks") or []:
+                en = str((ll or {}).get("title") or (ll or {}).get("*") or "")
+                if en:
+                    return en
+    except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
+        return ""
+    return ""
+
+
+def _english_form(q: str, get) -> str:
+    """English labels for a Chinese topic, token by token. Used so OpenAlex/Crossref can match."""
+    labels = []
+    for tok in re.findall(r"[\u3400-\u9fff]{2,}", q or ""):
+        chunks = [tok[:len(tok) // 2], tok[len(tok) // 2:]] if len(tok) >= 6 else [tok]
+        for ch in chunks:
+            en = _wiki_en_title(ch, get)
+            if en:
+                labels.append(en)
+    latin = " ".join(re.findall(r"[A-Za-z][A-Za-z0-9]{2,}", q or ""))
+    text = " ".join(dict.fromkeys(labels + ([latin] if latin else [])))
+    return text.strip() if labels else ""
+
+
 def _wiki_official(q: str, get, lang: str, rows: list[dict]) -> list[dict]:
-    """Official website (Wikidata P856) and Wikipedia external refs of matching entries."""
+    """Official website (Wikidata P856) and Wikipedia external refs of matching entries.
+    Does not write the query into about. Drops refs that only mention the entity name."""
     titles, qids, out, seen = [], [], [], set()
     for x in rows:
         u = x.get("url") or ""
@@ -305,7 +402,7 @@ def _wiki_official(q: str, get, lang: str, rows: list[dict]) -> list[dict]:
             seen.add(u)
             host = urlsplit(u).hostname or u
             out.append({"title": str(host), "url": u,
-                        "about": f"{title} official or external reference ({host}) {q}"})
+                        "about": f"{title} official site ({host})"})
     for qid in qids[:4]:
         url = ENTITY.replace("{id}", quote(qid))
         try:
@@ -322,19 +419,23 @@ def _wiki_official(q: str, get, lang: str, rows: list[dict]) -> list[dict]:
             seen.add(u)
             host = urlsplit(u).hostname or u
             out.append({"title": str(host), "url": u,
-                        "about": f"Wikidata official website for {qid} ({host}) {q}"})
-    w = _words(q)
+                        "about": f"Wikidata P856 ({host})"})
+    parts = _parts(q)
+    longest = max(parts, key=len) if parts else ""
+    rest = [p for p in parts if p != longest]
     scored = []
     for x in out:
         blob = (x["url"] + " " + (x.get("about") or "")).lower()
-        score = sum(t in blob for t in w)
+        if rest and not any(p.lower() in blob for p in rest):
+            continue
+        score = sum(p.lower() in blob for p in parts)
         host = (urlsplit(x["url"]).hostname or "").lower()
         if host.endswith((".gov", ".int", ".org", ".edu")):
             score += 1
-        scored.append((score, x))
+        if score > 0:
+            scored.append((score, x))
     scored.sort(key=lambda t: -t[0])
-    picked = [x for s, x in scored if s > 0][:8]
-    return picked or [x for _, x in scored[:4]]
+    return [x for _, x in scored[:8]]
 
 
 def _parse_native(obj) -> list[dict]:
@@ -381,7 +482,7 @@ def _post_public(url: str, headers: dict, body: dict) -> dict:
     with httpx.Client(timeout=30, trust_env=True, follow_redirects=False) as c:
         r = c.post(url, headers=headers, json=body)
         if r.status_code != 200:
-            raise connectors.ConnectorError(f"对方返回 {r.status_code}")
+            raise connectors.ConnectorError(f"对方返回 {r.status_code}", status_code=r.status_code)
         return r.json()
 
 
@@ -447,12 +548,12 @@ def backed_hits(q: str, *, native=None) -> list[dict]:
         model = (os.environ.get("DECK_STUDIO_LLM_MODEL") or cfg.get("model") or "gemini-2.0-flash").split("/")[-1]
         if not key:
             return []
-        url = (f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-               f"?key={quote(key)}")
+        url = GEMINI.format(model=model)
+        headers = {"content-type": "application/json", "x-goog-api-key": key}
         body = {"contents": [{"role": "user", "parts": [{"text": f"Search the web for: {q}"}]}],
                 "tools": [{"google_search": {}}]}
         try:
-            return [x for x in _parse_native(_post_public(url, {"content-type": "application/json"}, body))
+            return [x for x in _parse_native(_post_public(url, headers, body))
                     if is_source(x.get("url") or "")]
         except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
             return []
@@ -546,9 +647,37 @@ def _parse_hits(blob: bytes, lang: str) -> list[dict]:
 
         topics(o.get("RelatedTopics"))
         return rows
+    if isinstance(o, dict) and isinstance(o.get("articles"), list):
+        return [{"title": str(x.get("title") or ""), "url": _as_https(str(x.get("url") or "")),
+                 "about": str(x.get("title") or "")} for x in o["articles"] if isinstance(x, dict)]
+    msg = o.get("message") if isinstance(o, dict) else None
+    if isinstance(msg, dict) and isinstance(msg.get("items"), list):
+        rows = []
+        for x in msg["items"]:
+            if not isinstance(x, dict):
+                continue
+            titles = x.get("title") or []
+            title = titles[0] if isinstance(titles, list) and titles else str(titles or "")
+            links = x.get("link") or []
+            u = ""
+            if isinstance(links, list) and links and isinstance(links[0], dict):
+                u = str(links[0].get("URL") or "")
+            u = u or str(x.get("URL") or "")
+            rows.append({"title": str(title), "url": _as_https(u), "about": str(title)})
+        return rows
     if isinstance(o, dict):
-        got = [{"title": str(x.get("title") or ""), "url": str(x.get("url") or ""), "about": str(x.get("content") or "")}
-               for x in o.get("results") or [] if isinstance(x, dict)]
+        got = []
+        for x in o.get("results") or []:
+            if not isinstance(x, dict):
+                continue
+            if x.get("display_name") or x.get("doi"):
+                loc = x.get("primary_location") or {}
+                u = (loc.get("landing_page_url") if isinstance(loc, dict) else None) or x.get("doi") or x.get("id") or ""
+                got.append({"title": str(x.get("display_name") or ""), "url": _as_https(str(u)),
+                            "about": str(x.get("display_name") or "")})
+            elif x.get("url"):
+                got.append({"title": str(x.get("title") or ""), "url": str(x.get("url") or ""),
+                            "about": str(x.get("content") or "")})
         if got:
             return got
         return [{"title": x["title"],
@@ -590,21 +719,25 @@ def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: s
     own = os.environ.get("DECK_STUDIO_SEARCH_URL") or ""
     wiki_lang = "zh" if re.search(r"[\u3400-\u9fff]", q) else "en"
     last, out, seen = None, [], set()
-    blocked = junk = False
+    blocked = junk = got_any = False
     skip_ddg = skip_wiki = False
     extra = get is connectors.fetch_public and "{q}" not in own
     urls = [own] if "{q}" in own else [_bing_url(q), WIKI.replace("LANG", wiki_lang).replace("{q}", quote(q))]
     if extra:
+        hl, gl, ce = ("zh-CN", "CN", "CN:zh-Hans") if wiki_lang == "zh" else ("en-US", "US", "US:en")
+        urls += [OPENALEX.replace("{q}", quote(q)), CROSSREF.replace("{q}", quote(q)),
+                 GDELT.replace("{q}", quote(q)),
+                 NEWS.replace("{q}", quote(q)).replace("HL", hl).replace("GL", gl).replace("CEID", ce)]
         urls += [u.replace("{q}", quote(q)).replace("LANG", wiki_lang)
                  for u in (DDG, DDG_LITE, DDG_API, OPEN, WIKIDATA)]
 
-    def add(rows: list[dict], loose: bool) -> int:
+    def add(rows: list[dict], *, fetch: bool = False) -> int:
         n = 0
         for x in rows:
             x = {**x, "url": _https(x.get("url") or ""),
                  "about": html.unescape(re.sub(r"<[^>]+>", "", x.get("about") or "")).strip()}
             u = x["url"]
-            ok = loose or relevant(x, q) or _maybe_fetch(x, q)
+            ok = fetch or relevant(x, q) or _maybe_fetch(x, q)
             if is_source(u) and u not in seen and not _off_code(x.get("title") or "", q) and ok:
                 seen.add(u)
                 out.append(x)
@@ -612,7 +745,7 @@ def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: s
         return n
 
     if extra or native is not None:
-        add(backed_hits(q, native=native), loose=False)
+        add(backed_hits(q, native=native))
 
     for u in urls:
         if skip_ddg and "duckduckgo" in u:
@@ -630,7 +763,8 @@ def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: s
                     skip_ddg = True
                 continue
             rows = _parse_hits(blob, wiki_lang)
-            kept = add(rows, loose=(u == own))
+            got_any = True
+            kept = add(rows, fetch=(u == own))
             raw_web = [r for r in rows if is_source(_as_https(r.get("url") or ""))
                        and not _wiki(_https(r.get("url") or ""))]
             if raw_web and not kept:
@@ -639,14 +773,14 @@ def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: s
             last = e
             if _is_429(e) and "wikipedia.org" in u:
                 skip_wiki = True
-            elif not _is_429(e):
+            elif not _is_429(e) and any(s in u for s in ("bing.com", "duckduckgo", "wikipedia")):
                 blocked = True
     if extra:
-        add(_wiki_official(q, get, wiki_lang, out), loose=True)
+        add(_wiki_official(q, get, wiki_lang, out), fetch=True)
         for href in _model_sites(q, ask):
             add([{"title": urlsplit(href).hostname or href, "url": href,
-                  "about": f"proposed official site for {q}"}], loose=True)
-    if not out and last and not _is_429(last):
+                  "about": "proposed official site"}], fetch=True)
+    if not out and last and not _is_429(last) and not got_any:
         raise connectors.ConnectorError(str(last)[:160])
     wiki_only = bool(out) and all(_wiki(x["url"]) for x in out)
     warn = WARN_WIKI[_ui_lang(lang, q)] if wiki_only and (blocked or junk) else ""
@@ -675,6 +809,30 @@ def page(url: str, get=connectors.fetch_public) -> tuple[str, bytes]:
     text = connectors.html_to_md(t)
     lines = [x for x in text.split("\n") if len(x.strip(" |-#")) > 1]
     return connectors._safe_name(name[:70], "page") + ".md", "\n".join(lines)[:120_000].encode()
+
+
+def _synthetic(text: str) -> bool:
+    """Generated about-lines and empty fetches are not papers."""
+    t = (text or "").strip()
+    if len(t) < 200:
+        return True
+    return bool(SYN.search(t)) and len(t) < 400
+
+
+def _page_ok(text: str, q: str, ask) -> bool:
+    """Same fits() check, then the model when one is passed."""
+    if not fits(text, q):
+        return False
+    if not ask:
+        return True
+    try:
+        got = ask(PAGE, f"Query:\n{q}\n\nPage:\n{text[:1500]}", "ok")
+        v = got.get("ok") if isinstance(got, dict) else got
+        if v is False or str(v).lower() in ("false", "0", "no"):
+            return False
+        return True
+    except Exception:
+        return True
 
 
 def _best(text: str, words: set[str]) -> str:
@@ -740,7 +898,8 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
         except Exception as e:                          # the plain search is still there
             log(f"模型没查成：{str(e)[:100]}")
     found: dict[str, dict] = {}
-    qs = queries(said, ask)
+    qs = queries(said, ask, get=get)
+    ui = _ui_lang(lang, qs[0] if qs else said)
     if find and get is connectors.fetch_public:
         from . import web_facts as WF
         ok, _ = WF.allow_web()
@@ -755,15 +914,13 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
                 for h in sess.hits:
                     row = {"title": h.get("title") or "", "url": h["url"],
                            "about": h.get("snippet") or "", "q": q}
-                    if is_source(h["url"]) and _maybe_fetch(row, q):
+                    if is_source(h["url"]) and (relevant(row, q) or _maybe_fetch(row, q)):
                         found.setdefault(h["url"], row)
     for q in qs:
         log(f"上网查：{q}")
         out["queries"].append(q)
         try:
-            hits, warn = search(q, get, report=True, lang=lang, ask=ask)
-            if warn and warn not in out["failed"]:
-                out["failed"].append(warn)
+            hits, _warn = search(q, get, report=True, lang=lang, ask=ask)
             ranked = _rank(hits, q, ask)
             for x in ranked[:8]:
                 found.setdefault(x["url"], {**x, "q": q})
@@ -787,21 +944,20 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
         log(f"读网页 {urlsplit(x['url']).netloc}")
         try:
             name, blob = page(x["url"], get)
-            text = _best(blob.decode("utf-8", "replace"), words) if name.endswith(".md") else None
-            if text is not None and (len(text) < 200 or not fits(text, x["q"], .25)):
+            raw = blob.decode("utf-8", "replace")
+            text = _best(raw, words) if name.endswith(".md") else raw
+            if _synthetic(text) or not _page_ok(text, x["q"], ask):
                 continue
-            if keep(name, _stamp(name, blob if text is None else text.encode(), x["url"], day), x["url"]):
+            if keep(name, _stamp(name, text.encode() if name.endswith(".md") else blob, x["url"], day), x["url"]):
                 hosts.add(host)
                 n += 1
         except (connectors.ConnectorError, OSError):
-            about = x.get("about") or ""
-            if about and relevant(x, x["q"]):
-                name = connectors._safe_name(x["title"][:70], "result") + ".md"
-                if keep(name, _stamp(name, about.encode(), x["url"], day), x["url"]):
-                    hosts.add(host)
-                    n += 1
-    if not n and not out["failed"]:
-        out["failed"].append("上网查了，没有找到合适的内容。把网址贴在要求里，就会直接读那几页")
+            continue
+    out["failed"] = [w for w in out["failed"] if w not in WARN_WIKI.values() and w not in WARN_NONE.values()]
+    if not out["pages"]:
+        out["failed"].append(WARN_NONE[ui])
+    elif all(_wiki(p["url"]) for p in out["pages"]):
+        out["failed"].append(WARN_WIKI[ui])
     return out
 
 
