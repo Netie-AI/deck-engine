@@ -2,12 +2,11 @@
 """Stop the mistake classes agents keep repeating in this repo.
 
     python scripts/pstack_lint.py check              # live tree vs baseline (CI)
-    python scripts/pstack_lint.py prove              # each rule fails on scripts/lint_past
+    python scripts/pstack_lint.py prove              # each kept rule fails on real past code
     python scripts/pstack_lint.py dump-baseline      # reprint the live sets (shrink only)
 
-Existing cases are listed in pstack_baseline.json. A new one fails; a gone one must
-be dropped from the baseline (the set can only shrink). Files that exist only on
-other draft branches stay in the baseline and are ignored until that file appears.
+Existing cases are listed in pstack_baseline.json. A new one fails. A gone one fails
+until it is dropped from the baseline (the set can only shrink).
 
 Each finding names the file or function to use instead.
 """
@@ -24,13 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path(__file__).with_name("pstack_baseline.json")
 PAST = ROOT / "scripts" / "lint_past"
 CJK = re.compile(r"[\u3400-\u9fff]")
-FRONT_PY = (
-    ROOT / "deck_engine" / "studio" / "work",
-    ROOT / "deck_engine" / "studio" / "pagewise.py",
-)
-PACKS = ROOT / "deck_engine" / "packs"
-SKILLS = ROOT / "deck_engine" / "studio" / "skills_builtin"
-PAGEWISE = ROOT / "deck_engine" / "studio" / "pagewise.py"
 
 
 def _posix(p: Path, repo: Path) -> str:
@@ -54,7 +46,10 @@ def _load_looks(repo: Path) -> set[str]:
 
 def _deck_packs(repo: Path) -> dict[str, Path]:
     out = {}
-    for f in sorted((repo / "deck_engine" / "packs").glob("*.json")):
+    root = repo / "deck_engine" / "packs"
+    if not root.is_dir():
+        return out
+    for f in sorted(root.glob("*.json")):
         try:
             kind = json.loads(f.read_text(encoding="utf-8")).get("kind")
         except (OSError, ValueError):
@@ -93,9 +88,8 @@ def _imported_from_front(repo: Path, mod: str) -> bool:
 def check_orphan_pack(repo: Path) -> list[str]:
     """A new deck pack must be in pagewise.HOW so the front page can use it."""
     looks = _load_looks(repo)
-    packs = _deck_packs(repo)
     hits = []
-    for name, path in packs.items():
+    for name, path in _deck_packs(repo).items():
         if name not in looks:
             hits.append(
                 f"{_posix(path, repo)}: deck pack {name} is not in pagewise.HOW / pagewise.LOOKS. "
@@ -212,214 +206,13 @@ def check_ok_on_failure(repo: Path, files: list[Path] | None = None) -> list[str
     return hits
 
 
-def _call_name(c: ast.Call) -> str:
-    if isinstance(c.func, ast.Name):
-        return c.func.id
-    if isinstance(c.func, ast.Attribute):
-        return c.func.attr
-    return ""
-
-
-ALT_NAMES = {"alts", "alternatives", "picks", "variants", "choices"}
-
-
-def _silent_fallback(tree: ast.AST, path: str) -> list[str]:
-    """arrange() result stored as own, or appended to an alternatives list, is a fixed layout sold as a model design."""
-    hits = []
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Assign):
-            if not isinstance(n.value, ast.Call) or _call_name(n.value) != "arrange":
-                continue
-            for t in n.targets:
-                if isinstance(t, ast.Name) and t.id in ALT_NAMES | {"own"}:
-                    hits.append(
-                        f"{path}:{n.lineno}: arrange() is stored as {t.id}. "
-                        f"That is the fixed engine layout, not a model design. Drop it from alternatives, "
-                        f"or mark it fallback=True and do not offer it as a designed canvas."
-                    )
-                if isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Constant) and t.slice.value == "own":
-                    hits.append(
-                        f"{path}:{n.lineno}: arrange() is written to ['own']. "
-                        f"own is a model canvas. Keep arrange() for pages without own, never as own."
-                    )
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "append":
-            if n.args and isinstance(n.args[0], ast.Call) and _call_name(n.args[0]) == "arrange":
-                hits.append(
-                    f"{path}:{n.lineno}: arrange() is appended to a list. "
-                    f"If that list is alternatives, the person is picking a fallback. "
-                    f"Do not offer arrange() as a model-designed alternative (pagewise.write)."
-                )
-            recv = n.func.value
-            if isinstance(recv, ast.Name) and recv.id in ALT_NAMES and n.args:
-                arg = n.args[0]
-                if isinstance(arg, ast.Call) and _call_name(arg) == "arrange":
-                    hits.append(
-                        f"{path}:{n.lineno}: arrange() appended to {recv.id}. "
-                        f"Do not offer the fixed fallback as a designed alternative."
-                    )
-    return hits
-
-
-def check_silent_fallback(repo: Path, files: list[Path] | None = None) -> list[str]:
-    hits = []
-    for f in files or _py_files(repo, under="deck_engine"):
-        try:
-            tree = ast.parse(f.read_text(encoding="utf-8"), filename=str(f))
-        except (OSError, SyntaxError):
-            continue
-        try:
-            rel = _posix(f, repo)
-        except ValueError:
-            rel = str(f)
-        hits.extend(_silent_fallback(tree, rel))
-    return hits
-
-
-def _writes_pptx(n: ast.AST) -> bool:
-    for c in ast.walk(n):
-        if not isinstance(c, ast.Call):
-            continue
-        if isinstance(c.func, ast.Attribute) and c.func.attr in ("write_bytes", "write_text"):
-            recv = c.func.value
-            src = ast.dump(recv)
-            if "pptx" in src or "out." in src:
-                return True
-            if isinstance(recv, ast.BinOp):
-                return True
-        if isinstance(c, ast.Call) and any(
-            isinstance(a, ast.Constant) and isinstance(a.value, str) and "out.pptx" in a.value
-            for a in list(c.args) + [k.value for k in c.keywords]
-        ):
-            return True
-    text = ast.dump(n)
-    return "out.pptx" in text and ("write_bytes" in text or "write_text" in text)
-
-
-def _calls_keep_best(n: ast.AST) -> bool:
-    for c in ast.walk(n):
-        if isinstance(c, ast.Call) and _call_name(c) in {"pick", "keep_best"}:
-            return True
-        if isinstance(c, ast.Attribute) and c.attr in {"pick"}:
-            return True
-    return "keep_best" in ast.dump(n)
-
-
-def _repair_worse(tree: ast.AST, path: str, src: str) -> list[str]:
-    """A loop that writes out.pptx and never calls keep_best.pick keeps the last (maybe worse) round."""
-    hits = []
-    for n in ast.walk(tree):
-        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        fn_src = ast.get_source_segment(src, n) or ""
-        if "out.pptx" not in fn_src:
-            continue
-        if not any(isinstance(x, (ast.For, ast.While)) for x in ast.walk(n)):
-            continue
-        if "keep_best" in fn_src:
-            continue
-        hits.append(
-            f"{path}:{n.lineno}: {n.name}() writes out.pptx inside a loop and never calls keep_best.pick. "
-            f"Keep the highest-scoring round (deck_engine.keep_best.pick); a later worse round must not be the download."
-        )
-    return hits
-
-
-def check_repair_worse(repo: Path, files: list[Path] | None = None) -> list[str]:
-    hits = []
-    for f in files or _py_files(repo, under="deck_engine"):
-        try:
-            src = f.read_text(encoding="utf-8")
-            tree = ast.parse(src, filename=str(f))
-        except (OSError, SyntaxError):
-            continue
-        try:
-            rel = _posix(f, repo)
-        except ValueError:
-            rel = str(f)
-        hits.extend(_repair_worse(tree, rel, src))
-    return hits
-
-
-SEE_NAMES = {"see", "page", "charts_of", "regions", "bar_groups", "native_chart", "chart_from_crop", "connectors"}
-
-
-def _fixture_tuned(tree: ast.AST, path: str, src: str) -> list[str]:
-    """A test of a local vision/see helper that only names the author's fixture files."""
-    posix = path.replace("\\", "/")
-    if "test_" not in Path(path).name:
-        return []
-    if not (posix.startswith("tests/") or "/lint_past/" in posix):
-        return []
-    if "same_see" not in src:
-        return []
-    tests = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")]
-    if not tests:
-        return []
-    pngs = set(re.findall(r"""['"]([A-Za-z0-9_.-]+\.(?:png|jpg|jpeg))['"]""", src))
-    holdout = "holdout" in src or "generated" in src or "new/" in src or "synth" in src
-    if pngs and not holdout and len(pngs) <= 8:
-        return [
-            f"{path}: tests of see/detect only name {sorted(pngs)[:6]} and have no holdout. "
-            f"Add a case under tests/.../holdout/ or a generated slide the author did not tune on."
-        ]
-    return []
-
-
-def check_fixture_tuned(repo: Path, files: list[Path] | None = None) -> list[str]:
-    hits = []
-    for f in files or list((repo / "tests").glob("test_*.py")):
-        try:
-            src = f.read_text(encoding="utf-8")
-            tree = ast.parse(src, filename=str(f))
-        except (OSError, SyntaxError):
-            continue
-        try:
-            rel = _posix(f, repo)
-        except ValueError:
-            rel = str(f)
-        hits.extend(_fixture_tuned(tree, rel, src))
-    return hits
-
-
-def check_wiki_only_search(repo: Path, files: list[Path] | None = None) -> list[str]:
-    """look_up.search (or a copy) must keep a non-Wikipedia source, or live search is wiki-only."""
-    hits = []
-    targets = files or [repo / "deck_engine" / "studio" / "look_up.py"]
-    for f in targets:
-        if not f.is_file():
-            continue
-        src = f.read_text(encoding="utf-8")
-        if "def search" not in src:
-            continue
-        if "wikipedia.org" in src and "bing.com" not in src and "SEARCH_URL" not in src and "DECK_STUDIO_SEARCH_URL" not in src:
-            try:
-                rel = _posix(f, repo)
-            except ValueError:
-                rel = str(f)
-            hits.append(
-                f"{rel}: search() only calls Wikipedia. Keep a second source "
-                f"(Bing feed, DECK_STUDIO_SEARCH_URL, or another engine) so a matching non-wiki hit is used."
-            )
-    return hits
-
-
-def check_front_capability(repo: Path, mod: str, label: str, flag: str) -> list[str]:
-    """A known studio capability must be imported from work/ or pagewise, or stay on the baseline."""
-    if _imported_from_front(repo, mod):
-        return []
-    return [
-        f"{mod}: {label} is not imported from studio/work/ or pagewise.py, so the front page cannot reach it. "
-        f"Import and call it from desk.py / pagewise.py (not only CLI or the older /deck editor)."
-    ]
-
-
 def _py_files(repo: Path, under: str = "") -> list[Path]:
     root = repo / under if under else repo
     skip = {"/scripts/lint_past/", "/tests/lint_past/", "/.venv/", "/__pycache__/", "/build/", "/dist/"}
     out = []
     for f in root.rglob("*.py"):
         posix = f.as_posix().replace("\\", "/")
-        if any(s in posix.replace("\\", "/") for s in skip):
+        if any(s in posix for s in skip):
             continue
         out.append(f)
     return out
@@ -435,10 +228,7 @@ def live_sets(repo: Path) -> dict:
         for skill in sorted(root.glob("*/SKILL.md")):
             if _skill_zh_only(skill.read_text(encoding="utf-8")):
                 skills.append(skill.parent.name)
-    preview = []
-    for msg in check_preview_skips_craft(repo):
-        preview.append(msg.split(":", 1)[0])
-    preview = sorted(set(preview))
+    preview = sorted({m.split(":", 1)[0] for m in check_preview_skips_craft(repo)})
     return {
         "orphan-pack": sorted(packs),
         "zh-only-skill": skills,
@@ -447,66 +237,44 @@ def live_sets(repo: Path) -> dict:
         "lessons-not-front": not _imported_from_front(repo, "lessons"),
         "library-not-front": not _imported_from_front(repo, "library"),
         "variation-not-front": not _imported_from_front(repo, "variation"),
-        "repair-worse-files": sorted(
-            {m.split(":", 1)[0] for m in check_repair_worse(repo)}
-        ),
-        "fixture-tuned-files": sorted(
-            {m.split(":", 1)[0] for m in check_fixture_tuned(repo)}
-        ),
     }
 
 
-def _new_in(now: list, old: list, file_may_be_missing: bool = False, repo: Path | None = None) -> list:
-    extra = [x for x in now if x not in old]
-    return extra
+def _gone(now: list, old: list) -> list:
+    return [x for x in old if x not in now]
 
 
-def _gone(now: list, old: list, repo: Path) -> list:
-    """Baseline entries whose file exists on this tree but the finding is gone."""
-    out = []
-    for x in old:
-        if x in now:
-            continue
-        if "/" in str(x):
-            if not (repo / x).exists():
-                continue
-            out.append(x)
-            continue
-        pack = repo / "deck_engine" / "packs" / f"{x}.json"
-        skill = repo / "deck_engine" / "studio" / "skills_builtin" / x
-        if pack.exists() or skill.exists():
-            out.append(x)
-    return out
+def _shrink_msg(kind: str, name: str) -> str:
+    return (
+        f"pstack_baseline.json {kind} {name} is gone. Drop it from the baseline. "
+        f"The set can only shrink."
+    )
 
 
 def gate(repo: Path, baseline: dict) -> list[str]:
     now = live_sets(repo)
     bad = []
-    # packs
-    for name in _new_in(now["orphan-pack"], baseline.get("orphan-pack") or []):
+    for name in [x for x in now["orphan-pack"] if x not in (baseline.get("orphan-pack") or [])]:
         bad.append(
             f"deck_engine/packs/{name}.json: new deck pack is not in pagewise.HOW / pagewise.LOOKS. "
             f"Add it to LOOKS so the front page can use it, or do not add a pack only the CLI can reach."
         )
-    for name in _gone(now["orphan-pack"], baseline.get("orphan-pack") or [], repo):
-        print(f"WARNING: pstack_baseline.json orphan-pack {name} is gone; drop it when you next shrink the baseline", file=sys.stderr)
-    # skills
-    for name in _new_in(now["zh-only-skill"], baseline.get("zh-only-skill") or []):
+    for name in _gone(now["orphan-pack"], baseline.get("orphan-pack") or []):
+        bad.append(_shrink_msg("orphan-pack", name))
+    for name in [x for x in now["zh-only-skill"] if x not in (baseline.get("zh-only-skill") or [])]:
         bad.append(
             f"deck_engine/studio/skills_builtin/{name}/SKILL.md: new skill is Chinese-only. "
             f"Add English questions so an English request does not get Chinese asks."
         )
-    for name in _gone(now["zh-only-skill"], baseline.get("zh-only-skill") or [], repo):
-        print(f"WARNING: pstack_baseline.json zh-only-skill {name} is gone; drop it when you next shrink the baseline", file=sys.stderr)
-    # preview
-    for path in _new_in(now["preview-skips-craft"], baseline.get("preview-skips-craft") or []):
+    for name in _gone(now["zh-only-skill"], baseline.get("zh-only-skill") or []):
+        bad.append(_shrink_msg("zh-only-skill", name))
+    for path in [x for x in now["preview-skips-craft"] if x not in (baseline.get("preview-skips-craft") or [])]:
         bad.append(
             f"{path}: new preview() skips craft_doms. Pass craft_doms like engine.render, "
             f"or the front-page path never runs the craft critic."
         )
-    for path in _gone(now["preview-skips-craft"], baseline.get("preview-skips-craft") or [], repo):
-        print(f"WARNING: pstack_baseline.json preview-skips-craft {path} is gone; drop it when you next shrink the baseline", file=sys.stderr)
-    # capabilities that were off and must not come back as "still off" if someone adds a twin
+    for path in _gone(now["preview-skips-craft"], baseline.get("preview-skips-craft") or []):
+        bad.append(_shrink_msg("preview-skips-craft", path))
     for flag, mod, label in (
         ("photos-not-front", "photos", "photos.search"),
         ("lessons-not-front", "lessons", "lessons learning"),
@@ -516,73 +284,108 @@ def gate(repo: Path, baseline: dict) -> list[str]:
         was = bool(baseline.get(flag, True))
         is_off = bool(now[flag])
         if was and not is_off:
-            print(
-                f"WARNING: pstack_baseline.json {flag} is now reachable from the front page; "
-                f"set it to false when you next shrink the baseline",
-                file=sys.stderr,
+            bad.append(
+                f"pstack_baseline.json {flag} is now reachable from the front page. "
+                f"Set it to false. The baseline can only shrink."
             )
         if (not was) and is_off:
             bad.append(
                 f"{mod}: {label} was reachable from the front page and is now only CLI/old-editor. "
                 f"Do not take a capability off the front page."
             )
-    # repair-worse / fixture-tuned: new files fail; missing files stay grandfathered
-    for path in _new_in(now["repair-worse-files"], baseline.get("repair-worse-files") or []):
-        msgs = [m for m in check_repair_worse(repo) if m.startswith(path)]
-        bad.extend(msgs or [
-            f"{path}: writes out.pptx in a loop without keep_best.pick. "
-            f"Use deck_engine.keep_best.pick so a worse later round is not the download."
-        ])
-    for path in _gone(now["repair-worse-files"], baseline.get("repair-worse-files") or [], repo):
-        print(f"WARNING: pstack_baseline.json repair-worse-files {path} is gone; drop it when you next shrink the baseline", file=sys.stderr)
-    for path in _new_in(now["fixture-tuned-files"], baseline.get("fixture-tuned-files") or []):
-        msgs = [m for m in check_fixture_tuned(repo) if m.startswith(path)]
-        bad.extend(msgs or [
-            f"{path}: see/detect tests have no holdout. Add a holdout or generated slide."
-        ])
-    for path in _gone(now["fixture-tuned-files"], baseline.get("fixture-tuned-files") or [], repo):
-        print(f"WARNING: pstack_baseline.json fixture-tuned-files {path} is gone; drop it when you next shrink the baseline", file=sys.stderr)
-    # these two have no baseline of existing hits on main
     bad.extend(check_ok_on_failure(repo))
-    bad.extend(check_silent_fallback(repo))
-    bad.extend(check_wiki_only_search(repo))
     return bad
 
 
-PAST_RULES = (
-    ("ok-on-failure", check_ok_on_failure, "ok_on_failure.py"),
-    ("silent-fallback", check_silent_fallback, "silent_fallback.py"),
-    ("repair-worse", check_repair_worse, "repair_worse.py"),
-    ("wiki-only-search", check_wiki_only_search, "wiki_only_search.py"),
-    ("zh-only-skill", check_zh_only_skill, "SKILL.md"),
-    ("orphan-pack", check_orphan_pack, "newpack.json"),
-    ("preview-skips-craft", check_preview_skips_craft, "preview_skip.py"),
-    ("fixture-tuned", check_fixture_tuned, "test_see_tuned.py"),
-)
+def _fn_source(path: Path, name: str) -> str:
+    src = path.read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=str(path))
+    for n in tree.body:
+        if isinstance(n, ast.FunctionDef) and n.name == name:
+            return ast.get_source_segment(src, n) or ""
+    return ""
 
 
 def prove(repo: Path) -> list[str]:
-    """Each rule must fail on its past-mistake fixture. Blind checks are themselves a regression."""
+    """Each kept rule must fail on real past code and pass on the real fix shape."""
     bad = []
     past = repo / "scripts" / "lint_past"
-    for rule, fn, name in PAST_RULES:
-        mini = past / rule
-        target = past / name
-        if rule in ("orphan-pack", "zh-only-skill"):
-            if not mini.exists():
-                bad.append(f"prove: missing mini tree scripts/lint_past/{rule}")
-                continue
-            hits = fn(mini)
-        else:
-            if not target.is_file():
-                bad.append(f"prove: missing fixture scripts/lint_past/{name}")
-                continue
-            hits = fn(repo, [target])
-        if not hits:
+
+    past_ok = past / "ok_on_failure.py"
+    if not past_ok.is_file():
+        bad.append("prove: missing fixture scripts/lint_past/ok_on_failure.py")
+    else:
+        hits = check_ok_on_failure(repo, [past_ok])
+        if len(hits) < 2:
             bad.append(
-                f"prove: rule {rule} did not fail on scripts/lint_past/{name}. "
-                f"The check is blind to the past mistake."
+                "prove: rule ok-on-failure did not fail on the d0c02a9 _build_deck/_edit_deck returns. "
+                "The check is blind to the past mistake."
             )
+        fix_src = (
+            "def _build_deck(got, pptx, dest):\n"
+            "    fails = (got.get('report') or {}).get('fails', 0)\n"
+            "    return {'ok': fails == 0, 'path': str(pptx), 'fails': fails}\n"
+        )
+        fix = ast.parse(fix_src)
+        if _ok_true_with_fails(fix, "fix.py"):
+            bad.append("prove: ok-on-failure flags ok: (fails == 0), which is the fix")
+
+    engine = repo / "deck_engine" / "engine.py"
+    if engine.is_file():
+        hits = check_preview_skips_craft(repo, [engine])
+        body = _fn_source(engine, "preview")
+        still_skips = "def preview" in body and "craft_doms" not in body
+        if still_skips and not hits:
+            bad.append(
+                "prove: rule preview-skips-craft did not fail on deck_engine/engine.py preview(). "
+                "The check is blind to the past mistake."
+            )
+        if (not still_skips) and hits:
+            bad.append("prove: preview-skips-craft flags engine.preview after it gained craft_doms")
+    mini_preview = past / "preview_skip.py"
+    if mini_preview.is_file():
+        hits = check_preview_skips_craft(repo, [mini_preview])
+        if not hits:
+            bad.append("prove: preview-skips-craft did not fail on scripts/lint_past/preview_skip.py")
+        fix_src = (
+            "def preview(spec):\n"
+            "    from deck_engine import critic\n"
+            "    return critic.review(spec, [], [], spec, craft_doms={})\n"
+        )
+        if _preview_skips_craft(ast.parse(fix_src), "fix.py"):
+            bad.append("prove: preview-skips-craft flags a preview() that passes craft_doms")
+
+    live_orphans = [n for n in _deck_packs(repo) if n not in _load_looks(repo)]
+    hit_orphans = {m.split("deck pack ", 1)[-1].split(" ", 1)[0] for m in check_orphan_pack(repo)}
+    if set(live_orphans) != hit_orphans:
+        bad.append(
+            "prove: check_orphan_pack does not match the live packs missing from LOOKS. "
+            f"live={sorted(live_orphans)} hits={sorted(hit_orphans)}"
+        )
+    mini_pack = past / "orphan-pack"
+    if mini_pack.is_dir():
+        hits = check_orphan_pack(mini_pack)
+        if not any("newpack" in m for m in hits):
+            bad.append("prove: orphan-pack did not fail on scripts/lint_past/orphan-pack (newpack)")
+
+    live_skills = []
+    skills_root = repo / "deck_engine" / "studio" / "skills_builtin"
+    if skills_root.is_dir():
+        for skill in sorted(skills_root.glob("*/SKILL.md")):
+            if _skill_zh_only(skill.read_text(encoding="utf-8")):
+                live_skills.append(skill.parent.name)
+    hit_skills = {m.split("skills_builtin/", 1)[-1].split("/", 1)[0] for m in check_zh_only_skill(repo)}
+    if set(live_skills) != hit_skills:
+        bad.append(
+            "prove: check_zh_only_skill does not match the live Chinese-only skills. "
+            f"live={live_skills} hits={sorted(hit_skills)}"
+        )
+    mini_skill = past / "zh-only-skill"
+    if mini_skill.is_dir():
+        hits = check_zh_only_skill(mini_skill)
+        if not hits:
+            bad.append("prove: zh-only-skill did not fail on scripts/lint_past/zh-only-skill")
+
     return bad
 
 

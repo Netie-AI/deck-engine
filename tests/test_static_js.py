@@ -1,27 +1,33 @@
-"""Every studio static JS file must parse. A SyntaxError on the front page is a ship fail.
-
-Past mistake: work.js on PR 143 failed `node --check` (missing paren) so the front page did not load.
-"""
+"""Every static JS file must parse. work.js at e5c3b72 shipped a missing ')' on the picks row."""
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
+ROOT = Path(__file__).resolve().parents[1]
 
-STATIC = Path(__file__).resolve().parents[1] / "deck_engine" / "studio" / "static"
+
+def _static_js() -> list[Path]:
+    skip = {"node_modules", ".venv", "out", "dist"}
+    return sorted(
+        p for p in ROOT.rglob("static/*.js")
+        if p.is_file() and not skip.intersection(p.parts)
+    )
+
+
+def test_every_static_js_file_parses():
+    node = shutil.which("node")
+    assert node, "node is required so CI catches a SyntaxError in static JS"
+    files = _static_js()
+    assert files, "no static/*.js files found"
+    bad = []
+    for p in files:
+        r = subprocess.run([node, "--check", str(p)], capture_output=True, text=True)
+        if r.returncode:
+            bad.append(f"{p.relative_to(ROOT).as_posix()}: {(r.stderr or r.stdout).strip()}")
+    assert not bad, "static JS failed to parse:\n" + "\n".join(bad)
 
 
 def test_static_js_parses():
-    node = shutil.which("node")
-    if not node:
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            pytest.fail("node is not installed on CI (needed to parse studio static JS)")
-        pytest.skip("node is not installed")
-    files = sorted(STATIC.glob("*.js"))
-    assert files, "no static JS files"
-    for f in files:
-        r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
-        assert r.returncode == 0, f"{f.name} failed node --check\n{r.stderr or r.stdout}"
+    test_every_static_js_file_parses()

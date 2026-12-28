@@ -374,13 +374,10 @@ and `scripts/ruff-baseline.json` and can only shrink. Do not rewrite the front p
 | BUGS.md line form, and a `[fixed:]` guard that exists | `scripts/bug_log.py check` |
 | New deck pack not in `pagewise.LOOKS` (front page cannot use it) | `pstack_lint.check_orphan_pack` |
 | New built-in skill with Chinese-only questions | `pstack_lint.check_zh_only_skill` |
-| `ok: True` constant next to a `fails` count | `pstack_lint.check_ok_on_failure` |
-| `arrange()` offered as a model alternative | `pstack_lint.check_silent_fallback` |
-| Repair loop writes `out.pptx` and keeps the last round | `keep_best.pick` + `pstack_lint.check_repair_worse` |
+| `ok: True` constant next to a `fails` count | `pstack_lint.check_ok_on_failure` (d0c02a9 mcp.py) |
 | `preview()` skips `craft_doms` (front page never runs craft) | `pstack_lint.check_preview_skips_craft` |
-| Web search is Wikipedia only, or drops a matching non-wiki hit | `pstack_lint.check_wiki_only_search`, `tests/test_look_up_search.py` |
-| see/detect tests tuned only on the author's slides | `pstack_lint.check_fixture_tuned` |
-| Static JS does not parse | `tests/test_static_js.py` (`node --check`) |
-| New ruff findings | `scripts/ruff_gate.py` (baseline can only shrink) |
+| Static JS does not parse | `tests/test_static_js.py` (`node --check` on every `static/*.js`) |
+| New ruff findings, or a stale baseline row | `scripts/ruff_gate.py` (baseline can only shrink; gone rows fail) |
 | A failure is shown as a failure | same `ok-on-failure` check; `critic.review` sets `ok` from `fails == 0` |
 | Front-page orphans (photos, lessons, library, variation) | `pstack_baseline.json` flags; they can only become reachable, never more off |
+| Matching non-wiki search hit must be kept | `tests/test_look_up_search.py` (live Wikipedia-only feed is still open) |

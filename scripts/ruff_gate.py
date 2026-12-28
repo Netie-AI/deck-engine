@@ -5,7 +5,7 @@
     python scripts/ruff_gate.py --write      # rewrite ruff-baseline.json from the live tree
 
 Counts are (file, code) so a line-number shift on an open PR is not a new finding.
-A file that exists only on another branch is ignored until it appears.
+A gone file or a lower count fails until the baseline row is dropped. The set can only shrink.
 """
 from __future__ import annotations
 
@@ -51,28 +51,28 @@ def _key(path: str, code: str) -> str:
     return f"{path} {code}"
 
 
-def gate(repo: Path, baseline: dict[str, int]) -> list[str]:
-    now = _run(repo)
+def gate(repo: Path, baseline: dict[str, int], now: Counter[tuple[str, str]] | None = None) -> list[str]:
+    now = _run(repo) if now is None else now
     now_map = {_key(p, c): n for (p, c), n in now.items()}
     bad = []
     for k, n in sorted(now_map.items()):
         old = int(baseline.get(k, 0))
-        path = k.rsplit(" ", 1)[0]
         if n > old:
             bad.append(
                 f"{k}: {n} finding(s), baseline {old}. Fix the new ruff hit, or if this file "
                 f"is new, make it clean. Do not raise the baseline."
             )
-        del path
     for k, old in sorted(baseline.items()):
         path = k.rsplit(" ", 1)[0]
-        if not (repo / path).is_file():
-            continue
         n = now_map.get(k, 0)
+        if not (repo / path).is_file():
+            bad.append(
+                f"{k}: file is gone; drop this row from ruff-baseline.json. The baseline can only shrink."
+            )
+            continue
         if n < old:
-            print(
-                f"WARNING: ruff-baseline.json {k} is {n}, baseline {old}; shrink the baseline when you next edit it",
-                file=sys.stderr,
+            bad.append(
+                f"{k}: {n} finding(s), baseline {old}. Shrink ruff-baseline.json. The baseline can only shrink."
             )
     return bad
 
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {len(now_map)} rows to {BASE.name}")
         return 0
     baseline = json.loads(BASE.read_text(encoding="utf-8")) if BASE.is_file() else {}
-    bad = gate(repo, baseline)
+    bad = gate(repo, baseline, now)
     print("\n".join(bad) if bad else f"ok ruff {sum(now_map.values())} findings, {len(now_map)} keys")
     return 1 if bad else 0
 

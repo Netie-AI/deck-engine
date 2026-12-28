@@ -1,6 +1,15 @@
-"""Past mistake: MCP deck_build returned ok true for a junk deck with fails 4 (PR 144)."""
+"""Past mistake: d0c02a9 deck_engine/studio/dsh_plugin/mcp.py _build_deck and _edit_deck (PR 144).
+
+Copied from that commit: ok is the constant True next to a fails count, so a junk deck
+is labelled success. The fix is ok: (fails == 0).
+"""
 
 
-def _build_deck(spec, report):
-    # the file is written even when the floor produced a junk deck
-    return {"ok": True, "fails": report.get("fails", 4), "path": "build_out/deck.pptx"}
+def _build_deck(got, pptx, dest):
+    return {"ok": True, "path": str(pptx), "spec": str(dest / "spec.json"),
+            "fails": (got.get("report") or {}).get("fails", 0), "notes": got.get("notes") or []}
+
+
+def _edit_deck(got, pptx, dest):
+    return {"ok": True, "path": str(pptx), "spec": str(dest / "spec.json"),
+            "fails": (got.get("report") or {}).get("fails", 0), "notes": got.get("notes") or []}
