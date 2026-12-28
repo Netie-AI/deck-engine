@@ -444,12 +444,14 @@ def _fill_apart(a: str, b: str) -> bool:
 
 
 def _series_count(ch: dict) -> int:
-    if ch.get("n"):
-        return int(ch["n"])
+    n = ch.get("n")
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        return n
     cols = _chart_colours(ch)
     if cols:
         return len(cols)
-    return len(ch.get("series") or [])
+    ser = ch.get("series")
+    return len(ser) if isinstance(ser, list) else 0
 
 
 def style_faults(sample: dict, render: dict) -> list[str]:
