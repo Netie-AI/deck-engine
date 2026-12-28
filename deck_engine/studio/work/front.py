@@ -331,7 +331,7 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
             r = {"picks": []}
         if r["picks"]:
             return packed(r, b.get("title") or want[:40], b.get("lang") or "zh", seed)
-    if many or len(re.sub(r"\s+", "", notes)) >= 12:
+    if many:
         log("一句话多种页面")
         try:
             r = from_notes(notes, sets, ask, 4, seed, "zh" if (b.get("lang") or "zh").startswith("zh") else "en")
