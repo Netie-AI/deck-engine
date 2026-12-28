@@ -18,9 +18,9 @@ from PIL import Image
 
 from deck_engine import util
 from deck_engine.studio import kb_fill as K, pagewise
-from deck_engine.studio.learnkit import catalog, fit, ingest, knowledge, pack, portable, variety
+from deck_engine.studio.learnkit import catalog, feedback, fit, ingest, knowledge, pack, portable, variety
 from deck_engine.studio.learnkit import hook as LK
-from deck_engine.studio.work import hand, router
+from deck_engine.studio.work import hand, lanes, router
 from media_engine import plaza
 
 SRC = "Fictional example data, not real"
@@ -47,12 +47,11 @@ def test_pick_ranks_by_topic_and_role_then_samples_with_seed():
     ]
     first = catalog.pick(cards, topic="capacity north", role="chart", seed=1)
     again = catalog.pick(cards, topic="capacity north", role="chart", seed=1)
-    other = catalog.pick(cards, topic="capacity north", role="chart", seed=2)
     assert first and first["ref"] == again["ref"]
-    # a new seed may vary; both stays in the ranked chart pool, never a ban on the table
     pool = {catalog.pick(cards, topic="capacity north", role="chart", seed=s)["ref"] for s in range(20)}
-    assert "a" in pool or "b" in pool
-    assert catalog.score(cards[2], "capacity north", "chart") > 0  # mismatch is lower, not forbidden
+    assert pool <= {"a", "b"}
+    assert "d" not in pool
+    assert catalog.score(cards[2], "capacity north", "chart") > 0
 
 
 def test_unusable_skipped_and_layout_not_repeated():
@@ -122,13 +121,30 @@ def test_ingest_extracts_and_offers_a_skill(tmp_path):
 
 # --- 3. sources / memory.jsonl
 
+def test_cjk_bigrams_and_equal_fits_rotate():
+    a = _card("a", "chart", "城市交通规划", score=80)
+    b = _card("b", "chart", "开源软件发布", score=80)
+    assert catalog.score(a, "城市规划交通", "chart") > catalog.score(b, "城市规划交通", "chart")
+    got = catalog.pick([a, b], topic="城市规划交通", role="chart", seed=1)
+    assert got["ref"] == "a"
+    equals = [_card(f"r{i}", "chart", "capacity", score=80) for i in range(30)]
+    seen = {catalog.pick(equals, topic="capacity", role="chart", seed=s)["ref"] for s in range(40)}
+    assert len(seen) > 8
+    covers = [_card(f"k{i}", "cover", "other", score=99) for i in range(12)]
+    charts = [_card(f"c{i}", "chart", "capacity", score=70) for i in range(3)]
+    pool = {catalog.pick(covers + charts, topic="capacity", role="chart", seed=s)["ref"] for s in range(20)}
+    assert pool <= {"c0", "c1", "c2"}
+
+
 def test_source_questions_ask_then_reuse_memory(tmp_path):
-    q = knowledge.source_questions({"lang": "en", "title": "capacity review"})
-    assert q and "supporting" in q[0]["q"].lower()
+    brief = {"lang": "en", "title": "capacity review",
+             "figures": [{"title": "North plant Q3", "source": ""}]}
+    q = knowledge.source_questions(brief)
+    assert q and "North plant Q3" in q[0]["q"]
+    assert not knowledge.source_questions({"lang": "en", "title": "capacity review"})
     knowledge.remember(tmp_path, "delivery-review", "capacity", q[0]["q"],
                        "From the monthly ops workbook (fictional)", "said")
-    again = knowledge.source_questions({"lang": "en", "title": "capacity review"},
-                                       knowledge.recall(tmp_path, "delivery-review", "capacity"))
+    again = knowledge.source_questions(brief, knowledge.recall(tmp_path, "delivery-review", "capacity north"))
     assert again[0].get("from_memory") and again[0]["default"].startswith("From the monthly")
     other = knowledge.recall(tmp_path, "minutes", "capacity")
     assert other == []
@@ -136,9 +152,11 @@ def test_source_questions_ask_then_reuse_memory(tmp_path):
 
 def test_after_answers_stores_for_next_run(tmp_path):
     LK.after_answers(tmp_path, {"kind": "delivery-review", "about": "capacity",
-                                "answers": [{"q": "Where do the figures come from?", "a": "ops workbook"}]})
+                                "answers": [{"q": "Where do the figures come from?", "a": "ops workbook"},
+                                            {"q": "Who is this for?", "a": "the lead"}]})
     got = knowledge.recall(tmp_path, "delivery-review", "capacity")
     assert got and got[0]["answer"] == "ops workbook"
+    assert all("lead" not in (g.get("answer") or "") for g in got)
 
 
 # --- 4. knowledge
@@ -183,6 +201,8 @@ def test_alike_pages_push_for_variety():
 def test_expressive_request_is_not_forced_into_the_review_pack():
     st = variety.pack_for("Make a brochure and event notice for the open day", {"pack": "hw-report"})
     assert st["pack"] == "editorial" and st["expressive"] and st["density"] == "airy"
+    flower = variety.pack_for("百花齐放、色彩丰富的插画风格", {"pack": "hw-report"})
+    assert flower["pack"] == "editorial" and flower["expressive"]
     keep = variety.pack_for("monthly capacity review", {"pack": "hw-report"})
     assert keep["pack"] == "hw-report"
 
@@ -251,10 +271,13 @@ def test_export_import_roundtrip_and_refuses_escape(tmp_path):
 def test_after_brief_adds_source_question_and_glossary(tmp_path):
     knowledge.add_term(tmp_path, "smart compute", "fictional", confirmed=True)
     b = {"make": "deck", "lang": "en", "title": "capacity", "kind": "delivery-review",
+         "request": "capacity review of Unit-Z cluster",
+         "figures": [{"title": "North plant Q3", "source": ""}],
          "questions": [{"q": "Who is this for?", "options": ["lead"]}]}
     LK.after_brief(tmp_path, b, None)
     qs = [q["q"] for q in b["questions"]]
-    assert any("figures" in q.lower() or "tables" in q.lower() for q in qs)
+    assert any("North plant Q3" in q for q in qs)
+    assert any("Unit-Z" in q or "unit-z" in q.lower() for q in qs)
     assert "smart compute" in (b.get("knowledge") or "")
 
 
@@ -486,3 +509,166 @@ def test_readonly_pack_loads(isolated):
         assert any(t["ref"] == "kb+/demo/p1" for t in got)
     finally:
         os.chmod(sqlite, stat.S_IREAD | stat.S_IWRITE)
+
+
+def test_adapt_flags_old_words_when_pattern_confirmed():
+    native = {"layout": "auto", "title": ORIGINAL,
+              "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]}
+    t = {"native": native, "slots": [{"id": "s0", "role": "title", "original": ORIGINAL,
+                                     "pattern_confirmed": True}]}
+    got, issues = K.adapt(t, {"slide": {"layout": "auto", "title": "West plant holds at ==8.1==",
+                                        "blocks": [{"type": "bullets", "items": [ORIGINAL, "two", "three"]}]}})
+    assert any("old words" in x for x in issues)
+    clean, issues2 = K.adapt(t, {"slide": {"layout": "auto", "title": "West plant holds at ==8.1==",
+                                           "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]}})
+    assert not any("old words" in x for x in issues2)
+    prompt = K.ADAPT.format(deck="d", no=1, of=1, moment="kpi", title="t", points="", facts="",
+                            missing="", materials="", page="{}", lang="en", icons="", label="",
+                            notes="", slots=K.slot_context(t))
+    assert ORIGINAL in prompt and "context only" in prompt
+
+
+def test_dress_picks_fitting_catalog_not_covers(tmp_path, monkeypatch):
+    natives = {}
+    for ref, role, topic in (("c1", "chart", "capacity north"), ("c2", "chart", "capacity south"),
+                             ("k1", "cover", "unrelated cover"), ("k2", "cover", "another cover")):
+        natives[ref] = {"layout": "auto", "title": topic, "moment": "kpi_dashboard", "bg": "", "item": ref,
+                        "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]}
+        catalog.save(tmp_path, _card(ref, role, topic, score=80, original=topic))
+
+    monkeypatch.setattr(hand, "designs", lambda store: [
+        {"ref": r, "moment": "kpi_dashboard", "native": natives[r], "polished": True,
+         "bg": "", "item": r} for r in natives])
+    monkeypatch.setattr(hand.engine, "preview",
+                        lambda spec, shots=[]: {"report": {"ok": True, "fails": 0, "slides": [{"i": 0, "issues": []}]}})
+
+    seen = []
+
+    def ask(_sys, prompt, _need):
+        seen.append(prompt)
+        return {"slide": {"layout": "auto", "title": "Capacity north held",
+                          "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]}}
+
+    pages = [{"layout": "auto", "title": "Capacity north held", "subtitle": "", "message": "",
+              "takeaway": "", "shows": "chart", "k": 0,
+              "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]}]
+    hand.dress(pages, [0], 1, "Capacity", "en", {"pack": "consult", "seed": 1}, {},
+               tmp_path, ask, None, lambda t: None)
+    assert pages[0]["ref"] in ("c1", "c2")
+    assert pages[0]["ref"] not in ("k1", "k2")
+    assert any("context only" in p or "Slot originals" in p for p in seen)
+
+
+def test_feedback_weights_edit_and_undo(tmp_path):
+    for _ in range(4):
+        feedback.record(tmp_path, "c1", "keep", parent="aaaa", child="bbbb")
+    feedback.record(tmp_path, "c1", "edit", parent="aaaa", child="bbbb")
+    for _ in range(6):
+        feedback.record(tmp_path, "k1", "replace", parent="aaaa", child="cccc")
+    feedback.record(tmp_path, "k1", "undo", parent="aaaa", child="cccc")
+    w = feedback.weights(tmp_path)
+    assert w["c1"] > 0 and w["k1"] < 0
+    cards = [_card("c1", "chart", "capacity", score=80), _card("c2", "chart", "capacity", score=80)]
+    picks = [catalog.pick(cards, topic="capacity", role="chart", seed=s, weights=w)["ref"] for s in range(50)]
+    assert picks.count("c1") > picks.count("c2")
+    # rate, not a running sum: more keeps do not lock the other equal fit out
+    for _ in range(40):
+        feedback.record(tmp_path, "c1", "keep")
+    w2 = feedback.weights(tmp_path)
+    assert w2["c1"] <= 1.0
+    seen = {catalog.pick(cards, topic="capacity", role="chart", seed=s, weights=w2)["ref"] for s in range(40)}
+    assert seen == {"c1", "c2"}
+
+
+def test_change_frequency_downranks_without_wrong_picks(tmp_path):
+    for _ in range(8):
+        feedback.record(tmp_path, "old", "replace")
+    for _ in range(8):
+        feedback.record(tmp_path, "kept", "keep")
+    w = feedback.weights(tmp_path)
+    cards = [_card("old", "chart", "capacity", score=80),
+             _card("kept", "chart", "capacity", score=80),
+             _card("cover", "cover", "capacity", score=99)]
+    picks = [catalog.pick(cards, topic="capacity", role="chart", seed=s, weights=w)["ref"] for s in range(40)]
+    assert "cover" not in picks
+    assert picks.count("kept") > picks.count("old")
+    assert "old" in set(picks)
+
+
+def test_pagewise_hook_corrects_chip_cols():
+    spec = {"kind": "deck", "meta": {"title": "t", "lang": "en"}, "style": {"pack": "consult"},
+            "slides": [{"layout": "auto", "title": "Twelve chips", "source": SRC,
+                        "blocks": [{"type": "cards", "items": [{"title": f"C{i}"} for i in range(12)]}]}]}
+    spec, rep = LK.after_layout(spec, {}, 1)
+    assert spec["slides"][0]["blocks"][0]["cols"] == 6
+    assert spec["slides"][0]["blocks"][0]["gap"] == 16
+    flow = {"slides": [{"layout": "auto", "title": "Flow", "blocks": [
+        {"type": "cards", "connect": "arrow", "items": [{"title": f"S{i}"} for i in range(4)]}]}]}
+    flow, _ = LK.after_layout(flow, {}, 2)
+    assert flow["slides"][0]["blocks"][0]["items"][0]["pad"] == 8
+
+
+def test_expressive_poster_title_and_style_art(monkeypatch):
+    brief = "百花齐放、色彩丰富的插画风格"
+    assert variety.style_only(brief) or variety.wants_illustration(brief)
+    title = lanes.poster_title(brief)
+    assert title
+    assert "插画" not in title and "百花齐放" not in title
+    from media_engine import plan
+    spec = plan.by_rules(brief)
+    assert spec["text"]["title"] in ("活动", "Event") or "插画" not in spec["text"]["title"]
+    monkeypatch.setattr(variety, "plaza_ready", lambda paid=False: True)
+    want = variety.poster_want(brief, {"lang": "zh"})
+    assert want["style"] == "flat" and want["art"] == "forest-canopy"
+    assert want["route"] == "generate"
+    called = {}
+
+    def fake_submit(body, paid=True):
+        called["model"] = body["model"]
+        called["prompt"] = body["prompt"]
+
+        class T:
+            model, id, key = body["model"], "t1", "ASCEND_API_FREE"
+        return T()
+
+    monkeypatch.setattr(plaza, "submit", fake_submit)
+    monkeypatch.setattr(plaza, "keys", lambda *a, **k: ["ASCEND_API_FREE"])
+    got = variety.try_image(want["scene"], "flat")
+    assert got and called["model"] == plaza.IMAGE_MODEL == "qwen-image-2.1"
+    from media_engine import poster as P
+    art_svg = P._own_art({**spec, "art": "forest-canopy", "use": "event", "size": spec["size"], "seed": 1},
+                         {"paper": "#fff", "ink": "#111", "accent": "#c00", "muted": "#888", "soft": "#f4f4f4"})
+    assert "<svg" in art_svg
+    sky = P._own_art({**spec, "use": "result", "size": spec["size"], "seed": 1},
+                     {"paper": "#fff", "ink": "#111", "accent": "#c00", "muted": "#888", "soft": "#f4f4f4"})
+    assert art_svg != sky
+
+
+def test_upload_ingest_image_and_guide_for_docs(tmp_path):
+    png = io.BytesIO()
+    Image.new("RGB", (32, 32), "blue").save(png, "PNG")
+    got = ingest.ingest(tmp_path, "scene.png", blob=png.getvalue(), mode="reference")
+    assert got["pages"] == 1 and catalog.load(tmp_path)
+    card = catalog.load(tmp_path)[0]
+    assert any(s.get("role") == "image" for s in card["slots"])
+    knowledge.add_term(tmp_path, "smart compute", "fictional", confirmed=True)
+    (knowledge.root(tmp_path) / "standards").mkdir(parents=True)
+    (knowledge.root(tmp_path) / "standards" / "doc.md").write_text("A right memo names its source.\n", "utf-8")
+    (knowledge.root(tmp_path) / "standards" / "app.md").write_text("A right app traces every figure.\n", "utf-8")
+    assert "right memo" in LK.guide(tmp_path, "delivery-review", "doc")
+    assert "right app" in LK.guide(tmp_path, "delivery-review", "app")
+    LK.after_upload(tmp_path, "same.pptx", None, "same")  # no blob: no crash
+    LK.after_upload(tmp_path, "note.docx", b"not a real docx", "same")
+
+
+def test_pack_drops_dotdot_src_and_sqlite_uri(isolated):
+    root = _make_pack(isolated / "kb-pack")
+    slide = {"image": {"src": "../secret.png"}}
+    pack.resolve_slide(slide, root)
+    assert slide["image"]["src"] == "" and slide["image"].get("broken")
+    db = pack.open_sqlite(root / "cases" / "templates" / "templates.sqlite")
+    n = db.execute("SELECT count(*) FROM polished").fetchone()[0]
+    db.close()
+    assert n == 1
+    LK.note_feedback(isolated, [{"ref": "c1"}], "edit", parent="p", child="c")
+    assert feedback.weights(isolated)["c1"] > 0

@@ -31,6 +31,17 @@ def ingest(store: Path, filename: str, blob: bytes | None = None, *,
     if extracted is None and blob and kind == "deck":
         from .. import learn
         extracted = learn.read_pptx(_dump(store, filename, blob))
+    elif extracted is None and blob and kind == "pdf":
+        extracted = _from_pdf(store, filename, blob)
+    elif extracted is None and blob and kind == "image":
+        extracted = _from_image(filename)
+        _dump(store, filename, blob)
+    elif extracted is None and blob and kind == "doc":
+        extracted = _from_docx(filename, blob)
+        _dump(store, filename, blob)
+    elif extracted is None and blob and kind == "sheet":
+        extracted = _from_xlsx(filename, blob)
+        _dump(store, filename, blob)
     elif extracted is None and blob and kind in ("pdf", "image", "deck"):
         from .. import refs
         root = store / "refs"
@@ -61,6 +72,89 @@ def ingest(store: Path, filename: str, blob: bytes | None = None, *,
         "usable": sum(1 for c in cards if c.get("usable")),
         "path": str(saved), "skill_offer": offer,
     }
+
+
+def _from_pdf(store: Path, filename: str, blob: bytes) -> dict:
+    from ... import pdfread
+    dest = _dump(store, filename, blob)
+    slides = []
+    try:
+        with pdfread.open_pdf(dest) as doc:
+            for i, page in enumerate(doc):
+                if i >= 40:
+                    break
+                blocks = pdfread.text_blocks(page) if hasattr(pdfread, "text_blocks") else []
+                title = ""
+                elements = []
+                for j, b in enumerate(blocks or []):
+                    text = str(b.get("text") or "").strip()
+                    raw_box = list(b.get("box") or b.get("bbox") or [80, 80 + j * 40, 1680, 116])
+                    if len(raw_box) != 4:
+                        raw_box = [80, 80 + j * 40, 1680, 116]
+                    x0, y0, x1, y1 = (float(v) for v in raw_box)
+                    # pdfread boxes are x0,y0,x1,y1; catalog.from_page wants x,y,w,h
+                    box = [x0, y0, max(8.0, x1 - x0), max(8.0, y1 - y0)] if x1 > x0 and y1 > y0 else [x0, y0, 1600, 36]
+                    if not title and text:
+                        title = text[:120]
+                    elements.append({"kind": "text", "box": box, "text": text, "size": 16})
+                if not elements:
+                    raw = pdfread.page_text(page) if hasattr(pdfread, "page_text") else ""
+                    first = next((ln.strip() for ln in str(raw).splitlines() if ln.strip()), Path(filename).stem)
+                    title = first[:120]
+                    elements = [{"kind": "text", "box": [80, 80, 1600, 80], "text": first, "size": 22}]
+                slides.append({"n": i + 1, "title": title, "elements": elements, "archetype": "text"})
+    except Exception:
+        slides = [{"n": 1, "title": Path(filename).stem, "elements": [
+            {"kind": "text", "box": [80, 80, 1600, 80], "text": Path(filename).stem, "size": 22}]}]
+    return {"slides": slides, "lang": "en", "ref_id": _safe_name(filename)}
+
+
+def _from_image(filename: str) -> dict:
+    return {"slides": [{"n": 1, "title": Path(filename).stem, "elements": [
+        {"kind": "image", "box": [0, 0, 1920, 1080], "text": "", "role": "picture"}],
+        "archetype": "photo-split"}], "lang": "en", "ref_id": _safe_name(filename)}
+
+
+def _from_docx(filename: str, blob: bytes) -> dict:
+    slides, title = [], Path(filename).stem
+    try:
+        from doc_studio import like
+        got = like.learn(blob, filename)
+        for i, sec in enumerate((got.get("sections") or got.get("blocks") or [])[:24], 1):
+            if not isinstance(sec, dict):
+                continue
+            text = str(sec.get("title") or sec.get("text") or sec.get("name") or "")
+            if not text:
+                continue
+            slides.append({"n": i, "title": text[:120], "elements": [
+                {"kind": "text", "box": [80, 80, 1600, 80], "text": text, "size": 20}],
+                "archetype": "text"})
+        title = got.get("name") or title
+    except Exception:
+        pass
+    if not slides:
+        slides = [{"n": 1, "title": title, "elements": [
+            {"kind": "text", "box": [80, 80, 1600, 80], "text": title, "size": 22}]}]
+    return {"slides": slides, "lang": "en", "ref_id": _safe_name(filename)}
+
+
+def _from_xlsx(filename: str, blob: bytes) -> dict:
+    import io
+    slides = []
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(blob), read_only=True, data_only=True)
+        for i, ws in enumerate(wb.worksheets[:12], 1):
+            cols = [str(c.value or f"c{j}") for j, c in enumerate((next(ws.iter_rows(max_row=1), ()) or []), 1)]
+            slides.append({"n": i, "title": ws.title, "elements": [
+                {"kind": "table", "box": [80, 160, 1760, 800], "text": "", "title": ws.title},
+                {"kind": "text", "box": [80, 80, 1760, 60], "text": ws.title + " " + " ".join(cols[:8]),
+                 "size": 18}], "archetype": "table"})
+        wb.close()
+    except Exception:
+        slides = [{"n": 1, "title": Path(filename).stem, "elements": [
+            {"kind": "table", "box": [80, 160, 1760, 800], "text": "", "title": Path(filename).stem}]}]
+    return {"slides": slides, "lang": "en", "ref_id": _safe_name(filename)}
 
 
 def _dump(store: Path, filename: str, blob: bytes) -> Path:

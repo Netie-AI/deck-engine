@@ -94,10 +94,14 @@ def photo(d: Path, p: dict, ids: list[str] | None = None) -> bytes | None:
 
 def poster_title(text: str) -> str:
     from media_engine import plan
+    from ..learnkit import variety
     try:
-        return plan.by_rules(text)["text"]["title"][:28]
+        t = plan.by_rules(text)["text"]["title"][:28]
     except plan.PlanError:
-        return ""
+        t = ""
+    if variety.style_only(t) or not variety.drop_style(t):
+        return variety.poster_title(text)
+    return variety.drop_style(t)[:28]
 
 
 def poster_words(text: str) -> str:
@@ -121,10 +125,20 @@ def poster(store: Path, rd: Path, brief: str, lang: str, log, item: str = "", sp
         if moving:
             W.make_motion(store, item, stage=stage)
         else:
+            from ..learnkit import variety
+            want = look and {**look, "lang": lang} or {"lang": lang, "layout": "split" if pic else None}
+            want = variety.poster_want(brief, want)
+            route = "upload" if pic else want.get("route") or "auto"
             if pic:                     # the person's own photo comes before anything that is searched or drawn
                 it = W.load(store, item)
                 W._keep(store, it, pic, {"from": "upload", "licence": "own"}, spec or plan.by_rules(it["brief"], {"lang": lang}), judge=False)
-            W.make_poster(store, item, want=look and {**look, "lang": lang} or {"lang": lang, "layout": "split" if pic else None}, spec=spec, stage=stage, keep_picture=bool(spec) and not pic, route="upload" if pic else "auto")
+            try:
+                W.make_poster(store, item, want=want, spec=spec, stage=stage, keep_picture=bool(spec) and not pic, route=route)
+            except (W.MediaError, plaza.PlazaError):
+                if route == "generate":
+                    W.make_poster(store, item, want=want, spec=spec, stage=stage, keep_picture=bool(spec) and not pic, route="own")
+                else:
+                    raise
         it = W.load(store, item)
     except (W.MediaError, plan.PlanError, plaza.PlazaError, film.FilmError, model.ModelError) as e:
         raise Err(str(e)) from None

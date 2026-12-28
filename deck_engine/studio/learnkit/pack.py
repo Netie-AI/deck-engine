@@ -45,7 +45,7 @@ def pack_roots(store: Path | None = None) -> list[Path]:
         str(program_dir() / "kb-pack"),
     ]
     for s in raw:
-        if not s.strip():
+        if not s.strip() or s.strip().lower() in ("0", "1", "true", "false", "yes", "no"):
             continue
         root = Path(s).expanduser()
         key = str(root.resolve()) if root.exists() else str(root)
@@ -85,9 +85,11 @@ def catalog_files(store: Path | None = None) -> list[Path]:
 
 
 def open_sqlite(path: Path) -> sqlite3.Connection:
-    """Read-only. Never CREATE TABLE on a pack file."""
-    f = Path(path)
-    return sqlite3.connect(f"file:{f}?mode=ro", uri=True)
+    """Read-only. Path.as_uri so spaces, # and ? in the folder still open."""
+    f = Path(path).resolve()
+    uri = f.as_uri()
+    uri += ("&" if "?" in uri else "?") + "mode=ro"
+    return sqlite3.connect(uri, uri=True)
 
 
 def allow_root(root: Path | str) -> None:
@@ -123,10 +125,15 @@ def resolve_slide(slide: dict, pack_root: Path | str | None) -> dict:
         if isinstance(o, dict):
             src = o.get("src")
             if isinstance(src, str) and src and not src.startswith(("data:", "http://", "https://")):
-                if not Path(src).is_absolute():
+                parts = src.replace("\\", "/").split("/")
+                if ".." in parts:
+                    o["src"] = ""
+                    o["broken"] = True
+                elif not Path(src).is_absolute():
                     try:
                         o["src"] = resolve_src(src, pack_root)
                     except (ValueError, OSError):
+                        o["src"] = ""
                         o["broken"] = True
             for v in o.values():
                 walk(v)
@@ -158,6 +165,21 @@ def picture_kind(box: dict) -> str:
     if area <= 0.02:
         return "chrome"
     return "content"
+
+
+def restore_chrome(out: dict, old: dict) -> dict:
+    """Keep logo and chrome boxes (and the slide image) from the stored design."""
+    if not isinstance(out, dict) or not isinstance(old, dict):
+        return out
+    if isinstance(old.get("image"), dict) and old["image"]:
+        out["image"] = copy.deepcopy(old["image"])
+    kept = [copy.deepcopy(b) for b in (old.get("boxes") or [])
+            if isinstance(b, dict) and picture_kind(b) == "chrome"]
+    if kept:
+        rest = [b for b in (out.get("boxes") or [])
+                if isinstance(b, dict) and picture_kind(b) != "chrome"]
+        out["boxes"] = kept + rest
+    return out
 
 
 def reuse_pictures(slide: dict, user_images: list | None = None) -> dict:

@@ -20,6 +20,11 @@ SECRET = re.compile(
     re.I,
 )
 WORD = re.compile(r"[a-z0-9]{2,}|[\u4e00-\u9fff]{2,}")
+SOURCE_Q = re.compile(r"where (do|does)|come from|supporting file|source|出处|来源|从哪|哪份材料", re.I)
+TERM_WORD = re.compile(r"\b[A-Z][A-Za-z][A-Za-z0-9\-]{2,}\b|[\u4e00-\u9fff]{2,6}")
+STOP = {"the", "and", "for", "with", "from", "this", "that", "what", "where", "when", "deck", "page",
+        "review", "report", "title", "north", "south", "east", "west", "capacity", "monthly",
+        "数字", "表格", "材料", "来源", "文件", "项目", "本次", "关于"}
 
 
 def root(store: Path | None = None) -> Path:
@@ -157,14 +162,17 @@ def remember(store: Path | None, project_type: str, topic: str, question: str, a
 
 
 def recall(store: Path | None, project_type: str = "", topic: str = "") -> list[dict]:
-    """Same project_type and overlapping topic: later answers win for the same question."""
-    pt, top = (project_type or "").lower(), set(WORD.findall((topic or "").lower()))
+    """Same project_type and overlapping topic (not exact match). Later answers win for one question."""
+    from .catalog import _words
+    pt, top = (project_type or "").lower(), _words(topic or "")
     last: dict[str, dict] = {}
     for row in _lines(memory_path(store)):
         if pt and (row.get("project_type") or "").lower() != pt:
             continue
-        words = set(WORD.findall((row.get("topic") or "").lower()))
-        if top and not (words & top) and (row.get("topic") or "").lower() != (topic or "").lower():
+        words = _words(row.get("topic") or "")
+        if top and words and not (words & top) and (row.get("topic") or "").lower() != (topic or "").lower():
+            continue
+        if top and not words:
             continue
         q = (row.get("question") or "").strip().lower()
         if q:
@@ -199,7 +207,14 @@ def lookup(store: Path | None, term: str, *, web: bool = False) -> dict:
 
 
 def prompt_text(store: Path | None, project_type: str = "", product: str = "", kind: str = "deck") -> str:
-    parts = [prompt_glossary(store), criteria(store, project_type, product), standards(store, kind)]
+    k = {"doc": "doc", "sheet": "doc", "app": "app", "poster": "deck"}.get(kind, kind or "deck")
+    if k not in ("deck", "doc", "app"):
+        k = "deck"
+    parts = [prompt_glossary(store), criteria(store, project_type, product),
+             standards(store, k) or standards(store, "deck")]
+    for name, body in guides(store)[:4]:
+        if body:
+            parts.append(f"## Guide: {name}\n{body[:1200]}")
     mem = recall(store, project_type, product)
     if mem:
         parts.append("## Remembered for this kind of work\n" + "\n".join(
@@ -208,28 +223,61 @@ def prompt_text(store: Path | None, project_type: str = "", product: str = "", k
     return "\n\n".join(p for p in parts if p).strip()
 
 
-# ---- figures, tables, columns with no stated source
+def _named_gaps(brief: dict) -> list[str]:
+    """Figures, tables and columns that have a name and no source."""
+    names = []
+    for row in list(brief.get("figures") or []) + list(brief.get("tables") or []) + list(brief.get("columns") or []):
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("source") or "").strip():
+            continue
+        name = str(row.get("title") or row.get("name") or row.get("label") or row.get("column") or "").strip()
+        if name:
+            names.append(name[:80])
+    return names[:8]
 
-NEED_SRC = re.compile(r"source|origin|from where|where .* from|来源|出处|哪来|从哪", re.I)
+
+def is_source_answer(question: str) -> bool:
+    return bool(SOURCE_Q.search(question or ""))
 
 
 def source_questions(brief: dict, recalled: list[dict] | None = None) -> list[dict]:
-    """Ask where unsourced figures/tables/columns come from, or reuse a remembered answer."""
+    """Ask only for named figures/columns that lack a source. Reuse a remembered answer when topics overlap."""
     recalled = recalled or []
+    names = _named_gaps(brief)
+    if not names:
+        return []
     by_q = {(m.get("question") or "").strip().lower(): m for m in recalled}
     lang = brief.get("lang") or "en"
     zh = lang == "zh" or bool(re.search(r"[\u4e00-\u9fff]", str(brief.get("request") or brief.get("title") or "")))
-    qs = []
+    listed = "、".join(names) if zh else ", ".join(names)
     if zh:
-        q = "数字、表格和列是从哪份材料来的？没有写来源的请补上，或把支撑文件放进来。"
-        opts = ["已经在资料里，按文件名引用", "我补一份支撑材料", "先按资料里有的写，缺的先空着"]
+        q = f"{listed} 还没有来源。是从哪份材料来的？"
+        opts = ["已经在资料里，按文件名引用", "我补一份支撑材料", "先空着"]
     else:
-        q = "Where do the figures, tables and columns come from? Name the supporting file, or upload it."
+        q = f"Where does {listed} come from? Name the supporting file, or upload it."
         opts = ["They are in the papers already; cite the file names", "I will add a supporting document",
-                "Write from what is there; leave gaps blank"]
-    known = by_q.get(q.lower())
+                "Leave these blank"]
+    known = next((m for m in recalled if is_source_answer(m.get("question") or "")), by_q.get(q.lower()))
     if known:
-        qs.append({"q": q, "options": opts, "default": known.get("answer"), "from_memory": True})
-    else:
-        qs.append({"q": q, "options": opts})
-    return qs
+        return [{"q": q, "options": opts, "default": known.get("answer"), "from_memory": True, "names": names}]
+    return [{"q": q, "options": opts, "names": names}]
+
+
+def term_questions(store: Path | None, brief: dict) -> list[dict]:
+    """Unknown words in the request: one question each, skipped when the glossary already has them."""
+    text = str(brief.get("request") or brief.get("said") or brief.get("title") or "")
+    seen, out = set(), []
+    zh = (brief.get("lang") or "en") == "zh" or bool(re.search(r"[\u4e00-\u9fff]", text))
+    for m in TERM_WORD.findall(text):
+        w = m.strip()
+        if not w or w.lower() in STOP or w.lower() in seen or len(w) < 2:
+            continue
+        if find_term(store, w):
+            continue
+        seen.add(w.lower())
+        q = f"「{w}」在这份材料里是什么意思？" if zh else f"What does '{w}' mean in this file?"
+        out.append({"q": q, "options": ["I will say", "Leave it", "It is a name"], "term": w})
+        if len(out) >= 2:
+            break
+    return out

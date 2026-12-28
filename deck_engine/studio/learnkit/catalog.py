@@ -29,7 +29,18 @@ ROLE_OF = {
 }
 SLOT_ROLES = ("title", "kpi", "label", "body", "table", "chart", "image", "logo", "chrome")
 TOP = 8
-WORD = re.compile(r"[a-z0-9]{2,}|[\u4e00-\u9fff]{2,}")
+LATIN = re.compile(r"[a-z0-9]{2,}")
+HAN = re.compile(r"[\u4e00-\u9fff]+")
+NEAR = {
+    "cover": {"cover"}, "agenda": {"agenda", "section"}, "section": {"section", "agenda"},
+    "kpi": {"kpi", "chart"}, "chart": {"chart", "kpi", "table"}, "table": {"table", "chart", "matrix"},
+    "matrix": {"matrix", "table", "comparison"}, "flow": {"flow", "timeline"},
+    "architecture": {"architecture"}, "timeline": {"timeline", "flow"},
+    "comparison": {"comparison", "matrix"}, "case": {"case", "other"},
+    "closing": {"closing"}, "other": {"other", "case"},
+}
+NEAR_SCORE = 0.45
+TILT = 0.35
 
 
 def store_root(store: Path | None = None) -> Path:
@@ -47,7 +58,26 @@ def path(store: Path | None = None) -> Path:
 
 
 def _words(text: str) -> set[str]:
-    return set(WORD.findall((text or "").lower()))
+    """Latin tokens and Han character bigrams, so 城市规划 matches 城市交通规划."""
+    s = text or ""
+    out = set(LATIN.findall(s.lower()))
+    for run in HAN.findall(s):
+        if len(run) == 1:
+            continue
+        if len(run) == 2:
+            out.add(run)
+        else:
+            out.update(run[i:i + 2] for i in range(len(run) - 1))
+    return out
+
+
+def role_ok(card: dict, role: str) -> bool:
+    if not role:
+        return True
+    cr = card.get("role") or ""
+    if cr == role:
+        return True
+    return cr in NEAR.get(role, ())
 
 
 def role_of(word: str) -> str:
@@ -233,35 +263,62 @@ def _tpl_from_learn(slide: dict) -> dict:
     return {"slots": slots, "n": slide.get("n") or 1, "counts": {}, "art": [], "labels": {}}
 
 
-def score(card: dict, topic: str = "", role: str = "") -> float:
-    """Advisory rank only. A mismatch is a lower score, never a ban."""
+def score(card: dict, topic: str = "", role: str = "", weight: float = 0.0) -> float:
+    """Topic and role only. Feedback is not mixed in: it would lock the gate onto a few refs."""
     s = float((card.get("quality") or {}).get("score") or 50) / 100
     if role:
-        s += 3.0 if card.get("role") == role else 0.15
+        s += 3.0 if card.get("role") == role else (0.8 if role_ok(card, role) else 0.0)
     hay = _words(" ".join(str(card.get(k) or "") for k in ("topic", "context", "label", "project_type", "source")))
     s += sum(1.0 for w in _words(topic) if w in hay)
     return s
 
 
-def pick(cards: list[dict], *, topic: str = "", role: str = "", seed: int = 0,
-         used: set | None = None, k: int = TOP) -> dict | None:
-    """Rank by topic and role. Unusable stay and rank last; sample among the top k with seed."""
+def _fitting(cards: list[dict], topic: str, role: str, used: set, weights: dict | None) -> list[dict]:
     taken = set(used or ())
     pool = [c for c in cards
-            if c.get("ref") not in taken
+            if c.get("usable", True)
+            and c.get("ref") not in taken
             and (c.get("layout_fp") or c.get("ref")) not in taken]
+    if role:
+        exact = [c for c in pool if (c.get("role") or "") == role]
+        pool = exact or [c for c in pool if role_ok(c, role)]
     if not pool:
+        return []
+    scored = [(score(c, topic, role), c) for c in pool]
+    best = max(s for s, _ in scored)
+    near = [c for s, c in scored if s >= best - NEAR_SCORE]
+    return near or [c for _, c in scored]
+
+
+def pick(cards: list[dict], *, topic: str = "", role: str = "", seed: int = 0,
+         used: set | None = None, k: int = TOP, weights: dict | None = None) -> dict | None:
+    """Fit-gated: usable, same role when any exist, score near the best.
+
+    Seeded sample among every equal fit. Local change-rate is a small tilt, never a lock,
+    and never pulls a wrong-role card through the gate.
+    """
+    near = _fitting(cards, topic, role, set(used or ()), weights)
+    if not near:
         return None
-    ranked = sorted(pool, key=lambda c: (
-        0 if c.get("usable", True) else 1,
-        -score(c, topic, role),
-        c.get("ref") or "",
-    ))
-    good = [c for c in ranked if c.get("usable", True)]
-    pool = good or ranked
-    top = pool[: max(1, min(k, len(pool)))]
     rng = random.Random(int(seed) & 0xFFFFFFFF)
-    return rng.choice(top)
+    wmap = weights or {}
+    ww = [1.0 + TILT * max(-1.0, min(1.0, float(wmap.get(c.get("ref") or "", 0.0)))) for c in near]
+    return rng.choices(near, weights=ww, k=1)[0]
+
+
+def pick_n(cards: list[dict], *, topic: str = "", role: str = "", seed: int = 0,
+           used: set | None = None, n: int = 3, weights: dict | None = None) -> list[dict]:
+    """Up to n equally fitting designs, rotated. None is unusable."""
+    out, taken = [], set(used or ())
+    for i in range(max(1, n)):
+        got = pick(cards, topic=topic, role=role, seed=int(seed) + i * 17, used=taken, weights=weights)
+        if not got:
+            break
+        out.append(got)
+        taken.add(got["ref"])
+        if got.get("layout_fp"):
+            taken.add(got["layout_fp"])
+    return out
 
 
 def pick_pages(cards: list[dict], wants: list[dict], seed: int = 0) -> list[dict | None]:

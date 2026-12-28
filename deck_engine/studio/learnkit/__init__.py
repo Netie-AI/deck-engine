@@ -6,6 +6,6 @@ here is company content.
 """
 from __future__ import annotations
 
-from . import catalog, fit, ingest, knowledge, pack, portable, variety
+from . import catalog, feedback, fit, ingest, knowledge, pack, portable, variety
 
-__all__ = ["catalog", "fit", "ingest", "knowledge", "pack", "portable", "variety"]
+__all__ = ["catalog", "feedback", "fit", "ingest", "knowledge", "pack", "portable", "variety"]

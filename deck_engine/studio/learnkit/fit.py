@@ -79,8 +79,33 @@ def check(boxes: list, fonts: list | None = None, *, min_pad: float = MIN_PAD,
     return fails
 
 
+def correct(spec: dict) -> dict:
+    """Set cols/gap/pad on card chips and flow nodes so html lays them on an even grid."""
+    for sl in spec.get("slides") or []:
+        if not isinstance(sl, dict):
+            continue
+        for b in sl.get("blocks") or []:
+            if not isinstance(b, dict):
+                continue
+            items = b.get("items") if isinstance(b.get("items"), list) else None
+            kind = str(b.get("type") or "")
+            flow = kind in ("flow", "process") or (kind == "cards" and b.get("connect"))
+            chips = kind == "cards" and items and len(items) >= 4
+            if not (flow or chips):
+                continue
+            if chips and not b.get("cols"):
+                n = len(items)
+                b["cols"] = 6 if n >= 12 else (4 if n >= 8 else min(n, 4))
+            b.setdefault("gap", 16)
+            for it in items or []:
+                if isinstance(it, dict):
+                    it.setdefault("pad", MIN_PAD)
+    return spec
+
+
 def apply(spec: dict, report: dict) -> dict:
-    """Add learnkit.fit to the engine report from planned boxes when present."""
+    """Correct chip/flow spacing, then add learnkit.fit from planned boxes when present."""
+    correct(spec)
     boxes_by = report.get("boxes") or {}
     slides = spec.get("slides") or []
     rows = []

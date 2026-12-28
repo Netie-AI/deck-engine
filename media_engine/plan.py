@@ -84,6 +84,12 @@ WHEN = re.compile(r"(?:(?:20\d\d\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*[日号](?:
                   r"(?:本|下|这)?(?:周|星期)[一二三四五六日天])"
                   r"(?:[\s,，]*(?:上午|下午|晚上|中午|早上)?\s*\d{1,2}(?:[:：]\d{2}|点半?|\s*[ap]m)(?:\s*(?:[-~至到–]|to)\s*(?:上午|下午|晚上)?\s*\d{1,2}(?:[:：]\d{2}|点半?|\s*[ap]m)?)?(?:\s*[ap]m)?)?", re.I)
 ROW = re.compile(r"^\s*(\d{1,2}[:：]\d{2}(?:\s*[-~–至到]\s*\d{1,2}[:：]\d{2})?)\s+(.+?)(?:\s*[|｜/]\s*(.+))?$")
+STYLE_BIT = re.compile(
+    r"百花齐放|色彩丰富(?:的)?(?:插画)?(?:风格)?|插画风格|插画|"
+    r"illustrated(?:\s+style)?|illustration(?:\s+style)?|expressive|"
+    r"(?:colour|color)ful(?:\s+illustration(?:\s+style)?)?|vibrant",
+    re.I,
+)
 ASK = re.compile(r"^(?:一张|一份|一幅|(?:请|麻烦)?(?:帮我|给我|我要|我想要?)?(?:做|写|生成|设计|出|来|弄)(?:一)?(?:张|个|份|幅)?)|(?:please\s+)?(?:make|create|design|generate|i (?:need|want))\s+(?:me\s+)?(?:a|an)?\s*", re.I)
 POSTER = re.compile(r"(?:的)?(?:会动的?|动态的?)?(?:宣传|活动|培训|课程)?(?:海报|图片|长图|头图|贺卡|卡片)$|\b(?:(?:moving|animated)\s+)?(?:poster|flyer|banner|card|picture|image)\b\s*(?:for|about|on|:)?\s*", re.I)
 SIZE_WORD = re.compile(r"\s*(?:a4|\u624b\u673a\u957f\u56fe|\u957f\u56fe|\u7ad6\u7248|\u6a2a\u7248|\u65b9\u56fe|\u5934\u56fe|9\s*[:\uff1a]\s*16|16\s*[:\uff1a]\s*9)\s*", re.I)
@@ -97,6 +103,17 @@ class PlanError(ValueError):
 
 def lang_of(text: str) -> str:
     return "zh" if len(re.findall(r"[\u4e00-\u9fff]", text)) >= 4 else "en"
+
+
+def style_only(text: str) -> bool:
+    rest = STYLE_BIT.sub("", text or "")
+    rest = re.sub(r"[\s,，、。；;的风格style]+", "", rest, flags=re.I)
+    return bool(STYLE_BIT.search(text or "")) and len(rest) < 2
+
+
+def drop_style(text: str) -> str:
+    s = STYLE_BIT.sub(" ", text or "")
+    return re.sub(r"[\s,，、]{2,}", " ", s).strip(" ，,、的")
 
 
 def use_of(text: str) -> str:
@@ -198,7 +215,11 @@ def by_rules(brief: str, want: dict | None = None) -> dict:
                     continue
                 c = POSTER.sub("", SIZE_WORD.sub("", ASK.sub("", p))).strip(" \uff0c,\uff1a:\u7684")
                 c = re.sub(r"^(?:\u5173\u4e8e|for|about|the)\s*(?![a-z])", "", c, flags=re.I).strip() if lang == "zh" else re.sub(r"^(?:(?:for|about|the)\s+)+", "", c, flags=re.I)
-                if c:
+                c = drop_style(c)
+                if style_only(p) or STYLE_BIT.search(p) and not c:
+                    s["style"] = "flat"
+                    continue
+                if c and not style_only(c):
                     t["title"] = c[:1].upper() + c[1:] if lang == "en" else c
                     continue
             if size_of(p) and len(p) <= 10:
@@ -212,8 +233,20 @@ def by_rules(brief: str, want: dict | None = None) -> dict:
             lines = [x for x in lines if x != src]
         else:
             s["layout"] = "type"
+    if t.get("title") and (style_only(t["title"]) or not drop_style(t["title"])):
+        t.pop("title", None)
     if not t.get("title"):
-        t["title"] = (lines.pop(0) if lines else rows[0]["what"] if rows else b.splitlines()[0])[:LIMITS["title"]]
+        nxt = ""
+        while lines:
+            cand = drop_style(lines[0])
+            if cand and not style_only(cand):
+                nxt = lines.pop(0)
+                nxt = drop_style(nxt)
+                break
+            lines.pop(0)
+        t["title"] = (nxt or (rows[0]["what"] if rows else ("活动" if lang == "zh" else "Event")))[:LIMITS["title"]]
+        if style_only(t["title"]) or not drop_style(t["title"]):
+            t["title"] = "活动" if lang == "zh" else "Event"
     if "subtitle" not in t and lines and len(lines[0]) <= (30 if lang == "zh" else 70) and use != "notice":
         t["subtitle"] = lines.pop(0)
     if lines:
@@ -237,11 +270,14 @@ def clean(spec: dict) -> dict:
     use = spec.get("use") if spec.get("use") in USES else "event"
     lang = spec.get("lang") if spec.get("lang") in ("zh", "en") else "zh"
     d = defaults(use, lang)
+    from deck_engine import art as A
     out = {**d, "size": spec.get("size") if spec.get("size") in SIZES else d["size"],
            "layout": spec.get("layout") if spec.get("layout") in LAYOUTS else d["layout"],
            "palette": spec.get("palette") if spec.get("palette") in PALETTES else d["palette"],
            "style": spec.get("style") if spec.get("style") in prompts.STYLES else "photo",
            "scene": _s(spec.get("scene") or d["scene"], 600), "query": _s(spec.get("query") or d["query"], 60)}
+    if spec.get("art") in A.KINDS:
+        out["art"] = spec["art"]
     if re.fullmatch(r"#[0-9A-Fa-f]{6}", str(spec.get("accent") or "")):
         out["accent"] = spec["accent"].upper()
     out["align"] = spec.get("align") if spec.get("align") in ("top", "bottom") else "bottom"

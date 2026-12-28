@@ -518,9 +518,13 @@ def polished(state: Path | None) -> list[dict]:
     if not f or not f.is_file():
         return []
     try:
-        d = sqlite3.connect(f"file:{f}?mode=ro", uri=True)
-    except sqlite3.OperationalError:
-        return []
+        from .learnkit.pack import open_sqlite
+        d = open_sqlite(f)
+    except Exception:
+        try:
+            d = sqlite3.connect(Path(f).resolve().as_uri() + "?mode=ro", uri=True)
+        except sqlite3.OperationalError:
+            return []
     d.row_factory = sqlite3.Row
     try:
         rows = d.execute("SELECT * FROM polished WHERE status = 'done' ORDER BY ref").fetchall()
@@ -575,15 +579,34 @@ Rules
 - keep texts as long as the originals: the page must stay dense. Do not write longer than the original by more than 10%.
 - icons: keep them or use one of: {icons}
 - source: name the document(s) used. {label}
+{slots}
 {notes}
 JSON only: {{"slide": {{...the whole slide...}}}}"""
 
 
-def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
-    """The engine page with new content, and what is still wrong: blocks lost, too thin.
+def slot_context(t: dict) -> str:
+    """Originals and confirmed-pattern hints as context only. Not words to copy."""
+    lines = []
+    for s in t.get("slots") or []:
+        if not isinstance(s, dict):
+            continue
+        orig = str(s.get("original") or "").strip()
+        if not orig and not s.get("hint"):
+            continue
+        lines.append(
+            f"- slot {s.get('id')} ({s.get('role')}): original as context only: {orig[:80]}; "
+            f"hint={s.get('hint') or ''}; pattern_confirmed={bool(s.get('pattern_confirmed'))}"
+        )
+    if not lines:
+        return ""
+    return "Slot originals (context only; rewrite unless keep_original):\n" + "\n".join(lines[:12])
 
-    Original wording may remain on the stored design and as a slot hint; leftover
-    copies in the answer are not a fail. Page chrome (slide image) is kept.
+
+def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
+    """The engine page with new content, and what is still wrong: blocks lost, too thin, old words left.
+
+    Slot originals are context. Leftover copies of a confirmed pattern on the output are a fail.
+    Page chrome (slide image and logo boxes) is kept.
     """
     new = got.get("slide")
     if not isinstance(new, dict) or not new.get("title"):
@@ -599,7 +622,19 @@ def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
         new.pop(k, None)
     if isinstance(chrome, dict) and chrome:
         new["image"] = copy.deepcopy(chrome)  # page chrome / blank; stored native is not written
-    # original words may remain in the stored design and in the hint; not a fail
+    try:
+        from .learnkit.pack import restore_chrome
+        new = restore_chrome(new, old)
+    except Exception:
+        pass
+    must_go = [str(s.get("original") or "").strip() for s in (t.get("slots") or [])
+               if isinstance(s, dict) and s.get("pattern_confirmed") and not s.get("keep_original")
+               and len(str(s.get("original") or "").strip()) > 8]
+    if must_go:
+        news = "\n".join(_strings(new))
+        left = [s for s in must_go if s and s in news]
+        if left:
+            issues.append("old words left: " + "; ".join(left[:3]))
     a, b = len(list(walk_blocks(old))), len(list(walk_blocks(new)))
     if b < a:
         issues.append(f"the page lost blocks ({b} of {a})")
@@ -1181,7 +1216,8 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
                 if t.get("native"):
                     from .. import icons
                     got = ask("You adapt finished slides exactly. JSON only.", ADAPT.format(page=json.dumps(t["native"], ensure_ascii=False), icons=", ".join(sorted(icons.NAMES)[:140]),
-                              label=("End it with: 示例数据" if brief.get("lang") == "zh" else "End it with: illustrative data") if brief.get("illustrative") else "", **common), 12000, "slide")
+                              label=("End it with: 示例数据" if brief.get("lang") == "zh" else "End it with: illustrative data") if brief.get("illustrative") else "",
+                              slots=slot_context(t), **common), 12000, "slide")
                     slide, issues = adapt(t, got)
                 else:
                   got = ask("You fill slide templates exactly. JSON only.", FILL.format(tbc="待确认" if brief.get("lang") == "zh" else "TBC",
