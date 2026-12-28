@@ -964,6 +964,45 @@ def test_tidy_drops_a_table_with_no_values():
     assert ok and ok["rows"][0]["b"] == 88.9
 
 
+def test_empty_chart_series_are_dropped_not_turned_into_a_table():
+    empty = {"type": "chart", "chart": "dumbbell", "title": "2026 vs 2025 (%)",
+             "categories": ["share", "util", "ev"],
+             "series": [{"name": "2026", "values": []}, {"name": "2025", "values": []}]}
+    assert P.tidy(copy.deepcopy(empty), {}) is None
+    got = P.drawable(copy.deepcopy(empty))
+    assert got is None or got.get("type") != "table"
+    none_vals = {"type": "chart", "chart": "column", "categories": ["A", "B"],
+                 "series": [{"name": "2026", "values": [None, None]}]}
+    assert P.tidy(none_vals, {}) is None
+
+
+def test_slides_hide_fact_ids_and_system_sum_notes():
+    pg = {"title": "H40", "k": 1, "chapter": "",
+          "blocks": [{"type": "cards", "items": [
+              {"title": "H44", "text": "客户数 1,260（系统按 (428-371)/428*100 算出）"},
+              {"title": "Next", "text": "Open a gate (worked out: 24*38600)"}]}]}
+    spec = P.slide(pg, 1, "Source: the papers")
+    blob = json.dumps(spec, ensure_ascii=False)
+    assert "H40" not in blob and "H44" not in blob
+    assert "系统按" not in blob and "worked out:" not in blob
+    assert "1,260" in blob
+    assert "Open a gate" in blob
+
+
+def test_page_from_facts_does_not_use_a_fact_id_as_a_title():
+    facts = [{"id": "H40", "type": "sum",
+              "text": "返程利用率 13.3%（系统按 (428-371)/428*100 算出）",
+              "when": "", "src": ["L1"]}]
+    pr = deck_like.Proof(facts, {"L1": "返程 428 去程 371 利用率 13.3%"}, "zh")
+    p = {"title": "利用率", "point": "", "facts": ["H40"], "chapter": "", "shows": ["points"]}
+    got = P.page_from_facts(p, facts, pr, 0)
+    titles = [x.get("title") for b in got["blocks"] for x in (b.get("items") or [])]
+    texts = " ".join(str(x.get("text") or "") for b in got["blocks"] for x in (b.get("items") or []))
+    assert "H40" not in titles
+    assert "系统按" not in texts
+    assert "13.3" in texts
+
+
 def test_safe_preview_draws_when_the_deadline_has_passed(monkeypatch):
     from deck_engine import engine
     n = [0]

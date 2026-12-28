@@ -588,7 +588,9 @@ def page_from_facts(p: dict, mine: list[dict], pr: deck_like.Proof, i: int) -> d
         if len(b.get("categories") or []) >= 2 and (b.get("values") or b.get("series")):
             blocks.append(b)
             used.add(f["id"])
-    items = [{"title": str(f.get("when") or "")[:24] or f["id"], "text": str(f.get("text") or "")[:180]}
+    items = [{"title": (str(f.get("when") or "").strip()[:24]
+                        or _public(str(f.get("text") or "")).split("\uff1a")[0].split(":")[0].strip()[:24]),
+              "text": _public(str(f.get("text") or ""))[:180]}
              for f in mine if f["id"] not in used]
     if len(items) < 2:
         extra = str(p.get("point") or p.get("title") or (mine[0]["text"] if mine else "") or "Overview")
@@ -931,6 +933,43 @@ def ground(pages: list[dict], facts: list[dict], ask, log=lambda t: None) -> Non
 # ------------------------------------------------------------------ the shape a model gives -> the shape the engine takes
 
 STATES = (("bad", re.compile("^高|^high|未|没|不|坏|过期|逾期|阻塞|取消|延|晚|open|late|block|overdue|not ", re.I)), ("warn", re.compile("中|^medium|待|计划|部分|进行|pending|progress|plan", re.I)), ("good", re.compile("^低|^low|完成|已|正常|通过|关闭|done|closed|ok|pass|ready", re.I)))
+_CALC_NOTE = re.compile(r"（系统按[^）]*算出）|\s*\(worked out:\s*[^)]*\)")
+_FACT_ID = re.compile(r"^H\d{1,3}$")
+_FACT_LEAD = re.compile(r"^H\d{1,3}\s*[:：]\s*")
+
+
+def _public(s) -> str:
+    """Words a slide may show: no fact id (H40) and no system sum note."""
+    if not isinstance(s, str):
+        return s
+    t = _CALC_NOTE.sub("", s)
+    t = _FACT_LEAD.sub("", t).strip()
+    return "" if _FACT_ID.match(t) else t
+
+
+def _scrub_shown(obj):
+    if isinstance(obj, dict):
+        return {k: (v if k in ("facts", "src", "id", "ref") else _scrub_shown(v)) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_scrub_shown(x) for x in obj]
+    if isinstance(obj, str):
+        return _public(obj)
+    return obj
+
+
+def _chart_values(b: dict) -> bool:
+    """True when a chart has at least one plotted number (empty series must not become a table)."""
+    if not isinstance(b, dict):
+        return False
+    if b.get("chart") in ("scatter", "bubble"):
+        return any(isinstance(p, dict) and p.get("x") is not None for p in b.get("points") or [])
+    if b.get("chart") in ("gantt", "sankey"):
+        return bool(b.get("items") or b.get("links") or b.get("categories"))
+    vals = list(b.get("values") or [])
+    for s in b.get("series") or []:
+        if isinstance(s, dict):
+            vals.extend(s.get("values") or [])
+    return any(v is not None and v != "" for v in vals)
 
 
 def tidy(b: dict, pics: dict) -> dict | None:
@@ -989,12 +1028,14 @@ def _tidy(b: dict, pics: dict) -> dict | None:
         if b.get("chart") in ("gantt", "scatter", "bubble", "sankey"):
             if b.get("chart") in ("scatter", "bubble"):
                 b = _unmix_chart(b)
-            return b
+            return b if _chart_values(b) else None
         if not b.get("series") and (not isinstance(b.get("values"), list) or len(b["values"]) != len(cats) or len(cats) < 2):
             return None
         if len(b.get("series") or []) == 1 and b["chart"] != "radar":
             b["values"] = b.pop("series")[0]["values"]
         b = _unmix_chart(b)
+        if not _chart_values(b):
+            return None
         if b.get("chart") == "waterfall":
             b = _waterfall_baseline(b)
         return b
@@ -1037,7 +1078,10 @@ def _tidy(b: dict, pics: dict) -> dict | None:
     if t == "cards":
         it = [x if isinstance(x, dict) else {"title": str(x)} for x in b.get("items") or []][:8]
         for x in it:
-            x["points"] = [str(p) for p in x.get("points") or [] if str(p).strip()][:4]
+            x["title"] = _public(x.get("title") or "")
+            x["text"] = _public(x.get("text") or "")
+            x["points"] = [_public(str(p)) for p in x.get("points") or [] if str(p).strip()][:4]
+            x["points"] = [p for p in x["points"] if p]
             if not x["points"]:
                 x.pop("points")
         b["items"] = it
@@ -1225,6 +1269,8 @@ def drawable(b: dict) -> dict | None:
     ok = lambda x: not validate({"kind": "deck", "slides": [{"layout": "stack", "title": "x", "blocks": [x]}]})       # noqa: E731
     try:
         b = normalise_block(copy.deepcopy(b)) or b
+        if (b.get("type") == "chart" or b.get("chart")) and not _chart_values(b):
+            return None
         if ok(b):
             return b
         m = visuals.matter(b)
@@ -1767,10 +1813,10 @@ def own_slide(pg: dict, source: str) -> dict:
         boxes = bind_boxes(pg, source)
         out = {"layout": "canvas", "boxes": boxes, "kicker": pg.get("chapter") or "", "title": pg.get("title") or "",
                "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "source": source, "notes": pg.get("notes") or ""}
-        return {a: v for a, v in out.items() if v}
+        return {a: v for a, v in _scrub_shown(out).items() if v}
     out = {"kicker": pg.get("chapter") or "", **own, **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or ""}
     out["blocks"] = [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]
-    return {a: v for a, v in out.items() if v}
+    return {a: v for a, v in _scrub_shown(out).items() if v}
 
 
 def slide(pg: dict, k: int, source: str) -> dict:
@@ -1793,7 +1839,7 @@ def slide(pg: dict, k: int, source: str) -> dict:
         if not bs[-1]["label"]:
             bs[-1].pop("label")
     out = {"layout": layout, "kicker": pg.get("chapter") or "", "title": pg["title"], "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "blocks": bs, "source": source, "notes": pg.get("notes") or ""}
-    return {a: v for a, v in out.items() if v}
+    return {a: v for a, v in _scrub_shown(out).items() if v}
 
 
 # ------------------------------------------------------------------ checking
