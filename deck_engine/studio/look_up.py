@@ -7,7 +7,6 @@ A page is a paper like any other: its figures count only with the line they stan
 from __future__ import annotations
 
 import concurrent.futures as cf
-import contextvars
 import html
 import json
 import os
@@ -21,11 +20,12 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from . import connectors, places
+from . import connectors
 
 LINK = re.compile(r"https://[^\s<>\"'，。；、）)】》]+", re.I)
 WANT = re.compile(
-    r"上网|网上|互联网|网络上|联网|查一下|查查|查找|搜一下|搜索|搜搜|"
+    r"上网查一下|上网查|网上查|联网查|上网|网上|互联网|网络上|联网|"
+    r"查一下|查查|查找|搜一下|搜索|搜搜|"
     r"最新(?:的)?(?:消息|资料|数据|信息|新闻|政策|行情|价格)|"
     r"\b(?:internet|online|web ?search|google|look (?:it |this )?up|"
     r"search(?:\s+the)?(?:\s+web)?(?:\s+for)?|"
@@ -83,14 +83,14 @@ WARN_DROP = {
 STOP = set("the and for with from that this what how are was into about new latest best".split())
 MAX_LINKS, MAX_PAGES, MAX_CHARS = 8, 6, 9000
 BUDGET, FIND_SEC, ASK_SEC, WORKERS, NEED_PAGES = 45.0, 12.0, 12.0, 6, 8
-FLOOR, PLACE_BONUS, LEN_BONUS, LEN_REF, WIN = 0.5, 0.2, 0.15, 600, 1200
+FLOOR, TITLE_BONUS, LEN_BONUS, LEN_REF, WIN = 0.5, 0.25, 0.15, 600, 400
 
 ASK = """Somebody wants a file made and needs facts from the internet for it.
 Name the subject they want facts about, not the instruction to search and not the file to make.
 "Search the web for ISO 9001 and make a short deck" -> queries about ISO 9001, never "the web" or "a short deck".
 Write 1 to 4 short search queries for that subject. Give the same topic in English and in Chinese when both help.
 Leave out names of private persons, phone numbers, and account or order numbers.
-JSON only: {"queries": [""], "places": [""]}"""
+JSON only: {"queries": [""]}"""
 RANK = """Keep pages about the query for a deck. Drop homonyms and country-only pages. Prefer a full article.
 JSON only: {"keep": [0]}  empty keep means save nothing."""
 OFFICIAL = """Name 2 to 6 official public https homepages for this subject: the standards body, the agency, the documentation site.
@@ -100,7 +100,7 @@ CACHE_TTL = 600.0
 _CACHE: dict[str, tuple[float, bytes]] = {}
 _CACHE_LOCK = threading.Lock()
 _wait = time.sleep
-_extra_places: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar("places", default=())
+_LATIN = re.compile(r"^[a-z0-9]+(?: [a-z0-9]+)*$")
 
 
 def links(said: str) -> list[str]:
@@ -117,6 +117,7 @@ def _safe(t: str) -> str:
     t = LINK.sub(" ", t)
     t = re.sub(r"(?i)\b(?:file|https?)://\S+", " ", t)
     t = re.sub(r"\S+@\S+|\d[\d\s-]{6,}\d", " ", t)
+    t = re.sub(r"(?i)\b(?:e-?mail|mail)(?:\s+me)?(?:\s+at)?\b", " ", t)
     t = re.sub(r"[A-Za-z]:\\[^\s]+|\\\\[^\s]+|(?:/(?:home|Users|users)/)[^\s]+", " ", t)
     return re.sub(r"\s+", " ", t).strip()
 
@@ -141,19 +142,16 @@ def queries(said: str, ask=None, get=None) -> list[str]:
     """1 to 4 search queries. Model when ready; otherwise the original topic, unsplit."""
     t = _safe(said)[:1500]
     got = []
-    extra: list[str] = []
     if ask:
         try:
             blob = _call_ask(ask, ASK, f"Their words:\n{t}", "queries", sec=8.0)
             raw = blob.get("queries") or []
-            extra = [str(p).strip() for p in (blob.get("places") or []) if str(p).strip()]
             for q in raw:
                 s = _topic(str(q)) or _safe(str(q))[:120]
                 if s and s not in got:
                     got.append(s[:120])
         except Exception:                               # no answer: the topic of the words
             pass
-    _extra_places.set(tuple(extra))
     if not got:
         t = _topic(said)
         if t:
@@ -162,9 +160,9 @@ def queries(said: str, ask=None, get=None) -> list[str]:
 
 
 def _parts(q: str) -> list[str]:
-    """Topic pieces as written. cjk-half-split: a Chinese run stays whole."""
+    """Topic pieces as written. A Chinese run stays whole. One-character Chinese tokens are kept."""
     out, seen = [], set()
-    for tok in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}|\d{3,}[A-Za-z]?|[\u3400-\u9fff]{2,}", q or ""):
+    for tok in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}|\d{3,}[A-Za-z]?|[\u3400-\u9fff]+", q or ""):
         w = tok.lower() if re.match(r"[A-Za-z]", tok) else tok
         if w in STOP:
             continue
@@ -174,153 +172,91 @@ def _parts(q: str) -> list[str]:
     return out
 
 
-def _places(q: str) -> list[str]:
-    """Known place names in the query, plus any the model named. No first-token heuristic."""
-    found = list(_extra_places.get())
-    found.extend(places.in_query(q or ""))
-    out, seen = [], set()
-    for p in found:
-        k = (p or "").lower()
-        if k and k not in seen:
-            seen.add(k)
-            out.append(p)
-    return out
-
-
 def _words(q: str) -> set[str]:
     return set(_parts(q))
 
 
 def _more_queries(q: str) -> list[str]:
-    """Same topic, other catalog strings: space after a known place, English alias, long subject token."""
-    out = []
-    named = _places(q)
-    cjk = re.findall(r"[\u3400-\u9fff]{2,}", q or "")
-    if len(cjk) == 1:
-        run = cjk[0]
-        for p in named:
-            if run.startswith(p) and len(run) > len(p):
-                rest = run[len(p):]
-                out.append(p + " " + rest)
-                for f in places.forms(p):
-                    if re.match(r"[A-Za-z]", f):
-                        out.append(f + " " + rest)
-                        break
-                if len(rest) >= 4:
-                    out.append(rest)
-                break
+    """Same topic, other catalog strings: each long Chinese token that is not the whole query."""
+    out, seen = [], set()
     for tok in _parts(q):
-        if tok.lower() in {p.lower() for p in named}:
-            continue
-        if re.search(r"[\u3400-\u9fff]", tok) and len(tok) >= 4:
-            out.append(tok)
-    seen, uniq = set(), []
-    for x in out:
-        if x and x != q and x not in seen:
-            seen.add(x)
-            uniq.append(x)
-    return uniq[:3]
+        if re.search(r"[\u3400-\u9fff]", tok) and len(tok) >= 4 and tok != (q or "").strip():
+            if tok not in seen:
+                seen.add(tok)
+                out.append(tok)
+    return out[:3]
 
 
 def _terms(q: str) -> list[str]:
-    """English words plus adjacent pairs; Chinese as tokens and character bigrams. Spaces do not split a match."""
+    """Every topic piece: Latin words and adjacent pairs; Chinese tokens and character bigrams."""
     parts, out, seen = _parts(q), [], set()
-    skip = {p.lower() for p in _places(q)}
 
     def add(x: str) -> None:
         s = (x or "").strip()
-        if s and s.lower() not in seen and s.lower() not in skip:
+        if s and s.lower() not in seen:
             seen.add(s.lower())
             out.append(s)
 
     for p in parts:
-        if p.lower() in skip:
-            continue
+        add(p)
         if re.search(r"[\u3400-\u9fff]", p) and len(p) >= 2:
-            rest = p
-            for pl in _places(q):
-                if rest.startswith(pl) and len(rest) > len(pl):
-                    rest = rest[len(pl):]
-                    break
-            if len(rest) >= 2:
-                if len(rest) == 2:
-                    add(rest)
-                else:
-                    for i in range(len(rest) - 1):
-                        add(rest[i:i + 2])
+            if len(p) > 2:
+                for i in range(len(p) - 1):
+                    add(p[i:i + 2])
         else:
             add(p.lower())
     for i in range(len(parts) - 1):
         a, b = parts[i], parts[i + 1]
-        if a.lower() in skip or b.lower() in skip:
-            continue
         if not re.search(r"[\u3400-\u9fff]", a + b):
             add(f"{a.lower()} {b.lower()}")
     return out
 
 
 def _hit(term: str, t: str, compact: str) -> bool:
+    """Latin terms are whole words. Chinese terms ignore spaces."""
     s = (term or "").lower()
+    if not s:
+        return False
+    if _LATIN.match(s):
+        return bool(re.search(r"\b" + re.escape(s) + r"\b", t))
     return s in t or s in compact or s.replace(" ", "") in compact
 
 
-def _keys(q: str) -> list[str]:
-    """Short Chinese subject words that must all appear together (not scattered on a long page)."""
-    skip = {p.lower() for p in _places(q)}
-    out = []
-    for p in _parts(q):
-        if p.lower() in skip or not re.search(r"[\u3400-\u9fff]", p):
-            continue
-        rest = p
-        for pl in _places(q):
-            if rest.startswith(pl) and len(rest) > len(pl):
-                rest = rest[len(pl):]
-                break
-        if 2 <= len(rest) <= 4:
-            out.append(rest)
-    return out
-
-
-def _hits_in(chunk: str, q: str, terms: list[str], forms: list[str], keys: list[str]) -> int:
+def _hits_in(chunk: str, terms: list[str], parts: list[str]) -> int:
     t = (chunk or "").lower()
     compact = re.sub(r"\s+", "", t)
-    if forms and not any(_hit(f, t, compact) for f in forms):
-        return 0
-    if keys and not all(_hit(k, t, compact) for k in keys):
+    must = [p for p in parts if not re.search(r"[\u3400-\u9fff]", p) or len(p) <= 4]
+    if must and not all(_hit(p, t, compact) for p in must):
         return 0
     return sum(1 for x in terms if _hit(x, t, compact))
 
 
-def score(text: str, q: str) -> float:
-    """Subject-term share, a place bonus, and a little for length. Known place is required. Most terms must hit in one window."""
-    named = _places(q)
-    forms = [f for p in named for f in places.forms(p)] if named else []
-    terms = _terms(q)
+def score(text: str, q: str, title: str = "") -> float:
+    """Share of topic terms in one short window. Title hits add a little. No place list."""
+    parts, terms = _parts(q), _terms(q)
     if not terms:
         return 0.0
-    keys = _keys(q)
-    raw = text or ""
+    raw, head = text or "", title or ""
+    step, hits = WIN // 2, 0
     if len(raw) <= WIN:
-        hits = _hits_in(raw, q, terms, forms, keys)
+        hits = _hits_in(head + "\n" + raw, terms, parts)
     else:
-        hits, step = 0, WIN // 2
         for i in range(0, len(raw), step):
-            hits = max(hits, _hits_in(raw[i:i + WIN], q, terms, forms, keys))
+            hits = max(hits, _hits_in(head + "\n" + raw[i:i + WIN], terms, parts))
             if hits == len(terms) or i + WIN >= len(raw):
                 break
-    if hits * 2 <= len(terms) and len(terms) >= 2:
+    if hits == 0 or (len(terms) >= 2 and hits * 3 <= len(terms) * 2):
         return 0.0
-    if hits == 0:
-        return 0.0
-    subj = hits / len(terms)
-    bonus = PLACE_BONUS if named else 0.0
+    th, tc = head.lower(), re.sub(r"\s+", "", head.lower())
+    t_hits = sum(1 for p in parts if _hit(p, th, tc)) if parts else 0
+    t_share = t_hits / len(parts) if parts else 0.0
     length = LEN_BONUS * min(1.0, len(raw.strip()) / LEN_REF)
-    return subj + bonus + length
+    return hits / len(terms) + TITLE_BONUS * t_share + length
 
 
-def fits(text: str, q: str, share: float = .4) -> bool:
+def fits(text: str, q: str, share: float = .4, title: str = "") -> bool:
     """True when score() is at least FLOOR. share is ignored (kept for callers)."""
-    return score(text, q) >= FLOOR
+    return score(text, q, title=title) >= FLOOR
 
 
 def _off_code(title: str, q: str) -> bool:
@@ -426,17 +362,18 @@ def relevant(x: dict, q: str, page: str = "") -> bool:
     """The same check on title+snippet or on the fetched page. Never uses a stuffed query string."""
     if _off_code(x.get("title") or "", q):
         return False
-    return fits(page or _blob(x), q)
+    return fits(page or _blob(x), q, title=x.get("title") or "")
 
 
 def _maybe_fetch(x: dict, q: str) -> bool:
     """Keep a hit long enough to read the page, even when the title is a short name."""
     if not is_source(x.get("url") or "") or _off_code(x.get("title") or "", q):
         return False
-    if score(_blob(x), q) >= FLOOR * 0.5:
+    if score(_blob(x), q, title=x.get("title") or "") >= FLOOR * 0.5:
         return True
-    blob = _blob(x).lower() + " " + (x.get("url") or "").lower()
-    return any(w.lower() in blob for w in _terms(q) if len(w) >= 2)
+    blob = (_blob(x) + " " + (x.get("url") or "")).lower()
+    compact = re.sub(r"\s+", "", blob)
+    return any(_hit(w, blob, compact) for w in _terms(q) if len(w) >= 2)
 
 
 def dsh_web_registered(overlay: str | None = None) -> bool:
@@ -839,20 +776,21 @@ def _parse_hits(blob: bytes, lang: str) -> list[dict]:
 
 
 def _rank(rows: list[dict], q: str, loose: bool = False) -> list[dict]:
-    """Hits that can be fetched. Snippet score first so a named place is not crowded out by junk.
-    A few passing snippets must not hide pages that only look weak in the title."""
+    """Hits that can be fetched. Snippet score first. A weak title must not hide a fitting snippet."""
     rows = [x for x in rows if is_source(x.get("url") or "") and not _off_code(x.get("title") or "", q)]
     if not loose:
         rows = [x for x in rows if relevant(x, q) or _maybe_fetch(x, q)]
-    rows.sort(key=lambda x: (score(_blob(x), q),
+    rows.sort(key=lambda x: (score(_blob(x), q, title=x.get("title") or ""),
                              not _wiki(x.get("url") or ""),
                              not _paper(x.get("url") or "")), reverse=True)
     return rows
 
 
 def _by_score(fetched: list) -> list:
-    ranked = sorted(fetched, key=lambda it: score(it[3], it[0]["q"]), reverse=True)
-    return [it for it in ranked if score(it[3], it[0]["q"]) >= FLOOR]
+    def sc(it):
+        return score(it[3], it[0]["q"], title=it[0].get("title") or "")
+    ranked = sorted(fetched, key=sc, reverse=True)
+    return [it for it in ranked if sc(it) >= FLOOR]
 
 
 def _excerpt(text: str, n: int = 280) -> str:
@@ -1020,7 +958,8 @@ def _pool_pages(get, rows: list[dict], words: set[str], deadline: float, stop: i
                         by_url[item[0]["url"]] = item
                         q = item[0].get("q") or ""
                         good = (sum(1 for it in by_url.values()
-                                    if fits(it[3], it[0].get("q") or ""))
+                                    if fits(it[3], it[0].get("q") or "",
+                                            title=it[0].get("title") or ""))
                                 if q else len(by_url))
                         if good >= stop:
                             break
@@ -1082,7 +1021,6 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
     find_end = start + FIND_SEC
     fetch_end = deadline - (ASK_SEC if ask else 0)
     found: dict[str, dict] = {}
-    _extra_places.set(())
     qs = queries(said, ask)
     ui = _ui_lang(lang, qs[0] if qs else said)
     for q in qs:

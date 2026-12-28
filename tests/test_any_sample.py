@@ -602,10 +602,7 @@ def test_fits_needs_topic_words_beyond_the_entity():
     lib = "Graduate Remote Research Services at the library."
     assert look_up.fits(pew, q4) is True
     assert look_up.fits(lib, q4) is False
-    assert "马来西亚" in look_up._places("马来西亚电动车补贴")
-    assert look_up._places("人工智能 医疗 诊断 应用") == []
-    assert look_up._places("电动车补贴政策研究") == []
-    assert look_up.fits("新能源汽车补贴政策研究 中央财政", "电动车补贴政策研究")
+    assert look_up.fits("电动车补贴政策研究 中央财政申请条件", "电动车补贴政策研究")
     vn = "越南 咖啡 出口 价格"
     assert look_up.fits("越南 咖啡的历史 起源与传播 饮用习俗", vn) is False
     hist = ("咖啡的历史。越南是产区。" + ("种植与烘焙说明。" * 80) +
@@ -1107,31 +1104,35 @@ def test_chinese_query_is_not_split_in_half():
     assert qs[0] == "日本 半导体 出口管制"
 
 
-def test_more_queries_expand_unspaced_place_topics():
-    extra = look_up._more_queries("马来西亚电动车补贴")
-    assert any("电动车补贴" in x for x in extra)
-    assert any(x.startswith("Malaysia") for x in extra)
+def test_more_queries_expand_long_chinese_tokens():
     extra_eu = look_up._more_queries("欧盟 碳边境调节机制 对中国出口的影响")
     assert "碳边境调节机制" in extra_eu
+    assert "马来西亚电动车补贴" not in look_up._more_queries("马来西亚电动车补贴")
 
 
-def test_model_places_are_honoured():
-    def ask(system, prompt, need):
-        return {"queries": ["beekeeping rules"], "places": ["Singapore"]}
-
-    look_up.queries("Search the web for beekeeping rules", ask)
-    assert "Singapore" in look_up._places("beekeeping rules")
-    look_up.queries("Search the web for beekeeping rules")
-    assert look_up._places("beekeeping rules") == []
+def test_topic_terms_are_not_place_aliases():
+    campus = "campus energy use in universities"
+    assert look_up.fits("Campus energy use in universities fell 12 percent.", campus)
+    assert look_up.fits("A plus for teams and the status of hydrogen buses in Tokyo.", campus) is False
+    biz = "focus on business models"
+    assert look_up.fits("A focus on business models for the next year.", biz)
+    assert look_up.fits("Campus energy use in universities is rising.", biz) is False
+    idn = "印度尼西亚 镍 出口 政策"
+    assert look_up.fits("印度尼西亚镍出口政策收紧 配额与冶炼", idn)
+    assert look_up.fits("印度软件出口政策与关税 新德里", idn) is False
+    far = ("越南是产区。" + ("种植与烘焙说明。" * 80) +
+           "出口贸易增加。" + ("其他说明文字。" * 80) + "价格随产量波动。")
+    assert look_up.fits(far, "越南 咖啡 出口 价格") is False
 
 
 def test_chinese_scores_character_bigrams():
     q = "甲乙丙丁戊己"
     pad = "正文。" * 40
-    hit = look_up.score("甲乙丙丁其他" + pad, q)
     miss = look_up.score("无关内容而已" + pad, q)
     full = look_up.score("甲乙丙丁戊己说明" + pad, q)
-    assert full > hit > miss
+    half = look_up.score("甲乙丙丁其他" + pad, q)
+    assert full > miss and full >= look_up.FLOOR
+    assert half < look_up.FLOOR
     assert look_up.fits("甲乙丙丁戊己说明" + pad, q)
     assert look_up.fits("无关内容而已" + pad, q) is False
 
