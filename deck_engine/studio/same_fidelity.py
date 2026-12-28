@@ -367,11 +367,13 @@ def layout_faults(sample: dict, render: dict) -> list[str]:
     titles = [t for t in st if float(t.get("size") or 0) >= 18 and (t.get("box") or [0, 0, 0, 0])[1] < 0.32 * sh]
     if not titles and st:
         titles = sorted(st, key=lambda t: -float(t.get("size") or 0))[:1]
-    for t in titles[:3]:
-        if not _title_on_page(t, rt, sw, sh, rw, rh):
+    else:
+        titles = sorted(titles, key=lambda t: -float(t.get("size") or 0))[:1]
+    if titles:
+        band = [t for t in rt if float(t.get("size") or 0) >= 18 and (t.get("box") or [0, 0, 0, 0])[1] < 0.32 * rh]
+        if not band and not _title_on_page(titles[0], rt, sw, sh, rw, rh):
             out.append("missing_title")
             out.append("empty_region")
-            break
     for r in (sample.get("regions") or [])[:12]:
         rb = r.get("box") or [0, 0, 0, 0]
         if (rb[2] - rb[0]) * (rb[3] - rb[1]) < 0.04 * W * H:
@@ -409,7 +411,8 @@ def _fold_title(s: str) -> str:
 def _title_on_page(t: dict, rt: list, sw: float, sh: float, rw: float, rh: float) -> bool:
     """True when the rebuild still has this title: the words, or a box on the same share of the page.
 
-    OCR often splits a heading into small boxes that never cover 12% of the sample title band.
+    New content will not keep the sample's words. Prefer a title-sized box in the top band;
+    this is the fallback when OCR splits a heading into small boxes.
     """
     want = _fold_title(str(t.get("text") or ""))
     blob = _fold_title(" ".join(str(r.get("text") or "") for r in rt))

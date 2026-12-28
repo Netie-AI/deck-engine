@@ -1081,9 +1081,9 @@ def _rows_from_src(pr: "Proof", src: list[str], x: Slot) -> list[dict]:
     for i in src or []:
         if i not in pr.facts:
             continue
-        t = pr.facts[i]["text"]
+        t = _slide_text(pr.facts[i]["text"])
         parts = [p.strip() for p in re.split(r"\s*[|]\s*|\t", t) if p.strip()] or [t]
-        c = (parts + [""] * n_cols)[:n_cols] if n_cols else parts
+        c = [_slide_text(p) for p in ((parts + [""] * n_cols)[:n_cols] if n_cols else parts)]
         if any(c) and pr.ok(" ".join(str(q) for q in c if q), [i], "table"):
             out.append({"like": proto if proto < len(x.was) else 0, "c": c})
     return out

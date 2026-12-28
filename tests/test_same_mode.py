@@ -743,6 +743,23 @@ def test_title_match_ignores_case_and_punctuation():
     assert "missing_title" not in F.layout_faults(sa2, rb2)
 
 
+def test_rebuild_title_need_not_keep_sample_words():
+    sa = {"texts": [
+        {"text": "Visitors rose every quarter", "box": [40, 30, 700, 80], "size": 28},
+        {"text": "North Creamery 81.5%", "box": [40, 90, 400, 130], "size": 20},
+        {"text": "South Creamery 74%", "box": [420, 90, 780, 130], "size": 20}],
+          "size": [960, 540]}
+    rb = {"texts": [{"text": "May peaked at both creameries", "box": [40, 30, 700, 80], "size": 28}],
+          "size": [960, 540]}
+    assert "missing_title" not in F.layout_faults(sa, rb)
+    rb2 = {"texts": [{"text": "North Orchard led all of Q2", "box": [40, 30, 700, 80], "size": 24}],
+           "size": [960, 540]}
+    assert "missing_title" not in F.layout_faults(sa, rb2)
+    empty = {"texts": [{"text": "a footnote", "box": [40, 400, 200, 430], "size": 12}],
+             "size": [960, 540]}
+    assert "missing_title" in F.layout_faults(sa, empty)
+
+
 def test_quality_no_text_even_when_ocr_is_none():
     band = _png(lambda d, im: d.rectangle([0, 0, im.size[0], 90], fill=(180, 30, 40)))
     q = F.quality(band, struct={"texts": [], "ocr": "none", "charts": [], "tables": [],
@@ -1093,6 +1110,23 @@ def test_kpi_label_keeps_words():
     blank = {"slots": {"t3": [{"look": "a", "text": "---", "src": ["H1"]}], "t2": [{"look": "a", "text": "7800", "src": ["H1"]}]}}
     val2, _ = DL.prove(S(), page, blank, pr, {}, False, {"facts": ["H1"]})
     assert val2["slots"]["t3"] == {"drop": True}
+
+
+def test_rows_from_src_strips_worked_out_notes():
+    tbl = DL.Slot("g1", "table", None, (40, 80, 400, 200),
+                  was=[{"c": ["Item", "Count"], "open": [True, True]},
+                       {"c": ["Hire", "12"], "open": [True, True]}],
+                  looks={0: 12, 1: 12}, room=200)
+    facts = [{"id": "H1", "text": "Hire two | 12 (worked out: 4*3)", "when": "", "src": ["L1"]}]
+    pr = DL.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    rows = DL._rows_from_src(pr, ["H1"], tbl)
+    blob = " ".join(str(c) for r in rows for c in r["c"])
+    assert "worked out" not in blob and "4*3" not in blob
+    assert "Hire two" in blob and "12" in blob
+    zh = [{"id": "H2", "text": "验收 | 8（系统按 2*4 算出）", "when": "", "src": ["L2"]}]
+    pr2 = DL.Proof(zh, {"L2": zh[0]["text"]}, "zh")
+    blob2 = " ".join(str(c) for r in DL._rows_from_src(pr2, ["H2"], tbl) for c in r["c"])
+    assert "系统按" not in blob2 and "算出" not in blob2 and "验收" in blob2
 
 
 def test_derive_note_does_not_reach_a_slide():

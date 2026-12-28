@@ -209,6 +209,15 @@ def test_chrome_moves_only_the_sample_report_year():
     assert "Annual Report 2026" in got and "Founded" not in got
 
 
+def test_chrome_year_when_sample_name_has_no_year():
+    got = like._swap_chrome(
+        "BLUEWATER POOL | Annual Report 2025 | Founded 1998 | Base 2024 | Compared with 2025",
+        "BLUEWATER POOL", "Bluewater Pool Review 2026")
+    assert "Annual Report 2026" in got
+    assert "Founded 1998" in got and "Base 2024" in got and "Compared with 2025" in got
+    assert like._swap_chrome("2025", "BLUEWATER POOL", "Bluewater Pool Review 2026") == "2026"
+
+
 def test_body_section_numbers_start_at_one():
     r = write(said("minutes_headed.json"))
     d = Document(io.BytesIO(r["docx"]))
