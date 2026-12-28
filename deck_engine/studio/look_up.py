@@ -56,6 +56,8 @@ CHALLENGE = re.compile(r"bots use duckduckgo|enable javascript|access denied|cap
 WIKI_HOST = re.compile(r"(?:^|\.)(?:wikipedia|wikimedia|wikidata)\.org$", re.I)
 DDG_HOST = re.compile(r"(?:^|\.)duckduckgo\.com$", re.I)
 NEWS_HOST = re.compile(r"(?:^|\.)news\.google\.com$", re.I)
+THIN_HOST = re.compile(r"(?:^api\.|\.api\.)", re.I)
+THIN_PATH = re.compile(r"\.xml(?:$|\?)|/content/article/|/records/\d+|/registration/", re.I)
 PAPER_HOST = re.compile(
     r"(?:^|\.)(?:doi\.org|dx\.doi\.org|springer\.com|wiley\.com|sciencedirect\.com|"
     r"jstor\.org|nih\.gov|pubmed\.ncbi\.nlm\.nih\.gov|google\.com|googleapis\.com|"
@@ -88,8 +90,7 @@ Name the subject they want facts about, not the instruction to search and not th
 Write 1 to 4 short search queries for that subject. Give the same topic in English and in Chinese when both help.
 Leave out names of private persons, phone numbers, and account or order numbers.
 JSON only: {"queries": [""]}"""
-RANK = """Rank fetched pages for a deck about the query. Keep only pages about the query, not a homonym and not only the country.
-Prefer a full article or official page over a DOI abstract or a library guide.
+RANK = """Keep pages about the query for a deck. Drop homonyms and country-only pages. Prefer a full article.
 JSON only: {"keep": [0]}  empty keep means save nothing."""
 OFFICIAL = """Name 2 to 6 official public https homepages for this subject: the standards body, the agency, the documentation site.
 Not Wikipedia, not a search engine, not a news article, not a paper paywall.
@@ -168,13 +169,19 @@ def _parts(q: str) -> list[str]:
 
 
 def _places(q: str) -> list[str]:
-    """Named places in the query: 'in/at X', or the first short CJK token when others follow."""
+    """Named places: 'in/at X', a leading short CJK token, or a 2-4 char prefix of an unspaced run."""
     found = []
     for m in re.finditer(r"\b(?:in|at)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)*)", q or ""):
         found.append(m.group(1))
     cjk = re.findall(r"[\u3400-\u9fff]{2,}", q or "")
     if len(cjk) >= 2 and 2 <= len(cjk[0]) <= 4:
         found.append(cjk[0])
+    elif len(cjk) == 1 and len(cjk[0]) >= 8:
+        run = cjk[0]
+        for n in (4, 3, 2):
+            if len(run) - n >= 4:
+                found.append(run[:n])
+                break
     return list(dict.fromkeys(found))
 
 
@@ -183,9 +190,10 @@ def _words(q: str) -> set[str]:
 
 
 def _terms(q: str) -> list[str]:
-    """English words plus adjacent pairs; Chinese as character bigrams so unspaced text still scores."""
+    """English words plus adjacent pairs; Chinese as character bigrams of the subject, not the place."""
     parts, out, seen = _parts(q), [], set()
-    skip = {p.lower() for p in _places(q)}
+    places = _places(q)
+    skip = {p.lower() for p in places}
 
     def add(x: str) -> None:
         s = (x or "").strip()
@@ -193,12 +201,20 @@ def _terms(q: str) -> list[str]:
             seen.add(s.lower())
             out.append(s)
 
+    def strip_place(part: str) -> str:
+        for p in places:
+            if part.startswith(p) and len(part) > len(p):
+                return part[len(p):]
+        return part
+
     for p in parts:
         if p.lower() in skip:
             continue
         if re.search(r"[\u3400-\u9fff]", p) and len(p) >= 2:
-            for i in range(len(p) - 1):
-                add(p[i:i + 2])
+            rest = strip_place(p)
+            if len(rest) >= 2:
+                for i in range(len(rest) - 1):
+                    add(rest[i:i + 2])
         else:
             add(p.lower())
     for i in range(len(parts) - 1):
@@ -210,13 +226,51 @@ def _terms(q: str) -> list[str]:
     return out
 
 
-def score(text: str, q: str) -> float:
-    """Share of subject terms, a bonus if a named place appears, and a little for real text length."""
-    t = (text or "").lower()
-    terms = _terms(q)
-    subj = (sum(1 for x in terms if x.lower() in t) / len(terms)) if terms else 0.0
+def _cjk_rest(q: str) -> str:
+    """Subject characters after the longest leading place prefix."""
     places = _places(q)
-    bonus = PLACE_BONUS if places and all(p.lower() in t for p in places) else 0.0
+    cjk = re.findall(r"[\u3400-\u9fff]{2,}", q or "")
+    if not cjk:
+        return ""
+    run = "".join(cjk)
+    for p in places:
+        if run.startswith(p) and len(run) > len(p):
+            return run[len(p):]
+    return run if not places else ""
+
+
+def score(text: str, q: str) -> float:
+    """Subject-term share, a place bonus, and a little for length. Named place is required. One word is not enough."""
+    t = (text or "").lower()
+    places = _places(q)
+    if places and not any(p.lower() in t for p in places):
+        return 0.0
+    terms = _terms(q)
+    if not terms:
+        return 0.0
+    hits = [x for x in terms if x.lower() in t]
+    if len(terms) >= 2 and len(hits) < 2:
+        return 0.0
+    rest = _cjk_rest(q)
+    if rest:
+        contig = 0
+        raw = text or ""
+        for n in range(len(rest), 1, -1):
+            if any(rest[i:i + n] in raw for i in range(len(rest) - n + 1)):
+                contig = n
+                break
+        if contig < min(4, len(rest)):
+            return 0.0
+        subj = 0.6 * (len(hits) / len(terms)) + 0.4 * (contig / len(rest))
+    else:
+        pairs = [x for x in terms if " " in x]
+        if pairs and not any(p in t for p in pairs):
+            return 0.0
+        singles = [x for x in terms if " " not in x]
+        if len(singles) >= 3 and sum(s in t for s in singles) < 3:
+            return 0.0
+        subj = len(hits) / len(terms)
+    bonus = PLACE_BONUS if places else 0.0
     length = LEN_BONUS * min(1.0, len((text or "").strip()) / LEN_REF)
     return subj + bonus + length
 
@@ -248,10 +302,16 @@ def _ddg_host(url: str) -> bool:
 
 
 def is_source(url: str) -> bool:
-    """A page that can be a source: https, not a DuckDuckGo or Google News stub."""
+    """A page that can be a source: https, not a search stub, API, XML, or a bare repository record."""
     u = _https(url or "")
-    host = (urlsplit(u).hostname or "").lower()
-    return u.startswith("https://") and not _ddg_host(u) and not bool(NEWS_HOST.search(host))
+    parts = urlsplit(u)
+    host = (parts.hostname or "").lower()
+    path = parts.path or ""
+    if not u.startswith("https://") or _ddg_host(u) or NEWS_HOST.search(host):
+        return False
+    if THIN_HOST.search(host) or THIN_PATH.search(path + ("?" + (parts.query or ""))):
+        return False
+    return True
 
 
 def _env_off() -> bool:
@@ -736,33 +796,37 @@ def _parse_hits(blob: bytes, lang: str) -> list[dict]:
 
 
 def _rank(rows: list[dict], q: str, loose: bool = False) -> list[dict]:
-    """Hits that can be fetched. loose keeps every source URL; the model ranks after the pages are read."""
+    """Hits that can be fetched. Snippet score first so a named place is not crowded out by junk.
+    A few passing snippets must not hide pages that only look weak in the title."""
     rows = [x for x in rows if is_source(x.get("url") or "") and not _off_code(x.get("title") or "", q)]
     if not loose:
-        fitted = [x for x in rows if relevant(x, q)]
-        if not fitted:
-            fitted = [x for x in rows if _maybe_fetch(x, q)]
-        rows = fitted
-    rows.sort(key=lambda x: (not _wiki(x.get("url") or ""),
-                             not _paper(x.get("url") or ""),
-                             q.lower() in (x.get("title") or "").lower(),
-                             sum(w in (x.get("title") or "").lower() for w in _words(q))), reverse=True)
+        rows = [x for x in rows if relevant(x, q) or _maybe_fetch(x, q)]
+    rows.sort(key=lambda x: (score(_blob(x), q),
+                             not _wiki(x.get("url") or ""),
+                             not _paper(x.get("url") or "")), reverse=True)
     return rows
 
 
-def _judge(fetched: list, said: str, ask) -> list[int]:
-    """One batched rank. Empty keep, or a failed call, means save nothing."""
+def _by_score(fetched: list) -> list:
+    ranked = sorted(fetched, key=lambda it: score(it[3], it[0]["q"]), reverse=True)
+    return [it for it in ranked if score(it[3], it[0]["q"]) >= FLOOR]
+
+
+def _judge(fetched: list, said: str, ask) -> list[int] | None:
+    """Batched rank. Empty keep is a reject. Timeout or error is None (caller falls back to score)."""
     if not fetched or not ask:
         return list(range(len(fetched)))
     listed = "\n".join(
-        f"{i}. {x.get('title') or ''} | {x.get('url') or ''} | {text[:400]}"
-        for i, (x, _n, _b, text) in enumerate(fetched))
+        f"{i}. {(x.get('title') or '')[:60]} {x.get('url') or ''}"
+        for i, (x, _n, _b, _t) in enumerate(fetched))
     try:
-        got = _call_ask(ask, RANK, f"Query:\n{said}\n\nPages:\n{listed}", "keep")
+        got = _call_ask(ask, RANK, f"Query:\n{_safe(said)[:200]}\n\n{listed}", "keep")
+        if not isinstance(got, dict) or "keep" not in got:
+            return None
         keep = [int(i) for i in (got.get("keep") or []) if str(i).isdigit() and 0 <= int(i) < len(fetched)]
         return list(dict.fromkeys(keep))
     except Exception:
-        return []
+        return None
 
 
 def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: str | None = None,
@@ -777,10 +841,10 @@ def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: s
     extra = get is connectors.fetch_public and "{q}" not in own
     urls = [own] if "{q}" in own else [_bing_url(q), WIKI.replace("LANG", wiki_lang).replace("{q}", quote(q))]
     if extra:
-        urls += [OPENALEX.replace("{q}", quote(q)), CROSSREF.replace("{q}", quote(q)),
-                 GDELT.replace("{q}", quote(q))]
         urls += [u.replace("{q}", quote(q)).replace("LANG", wiki_lang)
                  for u in (DDG, DDG_LITE, DDG_API, OPEN, WIKIDATA)]
+        urls += [OPENALEX.replace("{q}", quote(q)), CROSSREF.replace("{q}", quote(q)),
+                 GDELT.replace("{q}", quote(q))]
 
     def add(rows: list[dict], *, fetch: bool = False) -> int:
         n = 0
@@ -899,7 +963,11 @@ def _pool_pages(get, rows: list[dict], words: set[str], deadline: float, stop: i
                     item = fut.result()
                     if not _synthetic(item[3]):
                         by_url[item[0]["url"]] = item
-                        if len(by_url) >= stop:
+                        q = item[0].get("q") or ""
+                        good = (sum(1 for it in by_url.values()
+                                    if fits(it[3], it[0].get("q") or ""))
+                                if q else len(by_url))
+                        if good >= stop:
                             break
                 except (connectors.ConnectorError, OSError, UnicodeError):
                     pass
@@ -969,7 +1037,7 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
         try:
             hits, _warn = search(q, get, report=True, lang=lang, ask=None,
                                  deadline=find_end, loose=bool(ask))
-            for x in _rank(hits, q, loose=bool(ask))[:8]:
+            for x in _rank(hits, q, loose=bool(ask))[:16]:
                 found.setdefault(x["url"], {**x, "q": q})
         except connectors.ConnectorError as e:
             out["failed"].append(f"上网查「{q}」没查成：{e}")
@@ -983,16 +1051,18 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
     fetched = _pool_pages(get, turn, words, fetch_end, stop=NEED_PAGES)
     if ask and fetched:
         idx = _judge(fetched, said, ask)
-        if not idx:
+        if idx is None:
+            chosen = _by_score(fetched)
+        elif not idx:
             out["failed"] = [w for w in out["failed"] if w not in WARN_WIKI.values() and w not in WARN_NONE.values()]
             out["failed"].append(WARN_DROP[ui])
             return out
-        chosen = [fetched[i] for i in idx]
+        else:
+            chosen = [fetched[i] for i in idx]
     elif ask:
         chosen = []
     else:
-        ranked = sorted(fetched, key=lambda it: score(it[3], it[0]["q"]), reverse=True)
-        chosen = [it for it in ranked if score(it[3], it[0]["q"]) >= FLOOR]
+        chosen = _by_score(fetched)
     n, hosts = 0, set()
     for x, name, blob, text in chosen:
         if n >= MAX_PAGES:

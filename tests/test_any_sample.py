@@ -1,6 +1,7 @@
 """Any file can be the format, and its new content can come from the words typed, a link or the internet. All data is invented."""
 import io
 import json
+import time
 
 import docx
 import openpyxl
@@ -585,6 +586,7 @@ def test_hostname_title_official_page_is_saved(tmp_path):
 def test_fits_needs_topic_words_beyond_the_entity():
     q = "马来西亚电动车补贴"
     assert look_up.fits("马来西亚旅游攻略 十一日全国游 国家概况", q) is False
+    assert look_up.fits("马来西亚车辆号牌 电动车牌规格颜色", q) is False
     assert look_up.fits("马来西亚电动车补贴政策 申请条件 与额度", q) is True
     q2 = "offshore wind projects in Vietnam"
     assert look_up.fits("Classroom acronyms and offshore homework", q2) is False
@@ -593,12 +595,13 @@ def test_fits_needs_topic_words_beyond_the_entity():
     sg = "Urban beekeeping rules in Singapore require a licence."
     tr = "Urban beekeeping rules and challenges in Turkey."
     assert look_up.fits(sg, q3) is True
-    assert look_up.score(sg, q3) > look_up.score(tr, q3)
+    assert look_up.fits(tr, q3) is False
     q4 = "remote work productivity research"
     pew = "Remote work productivity research from Pew."
     lib = "Graduate Remote Research Services at the library."
     assert look_up.fits(pew, q4) is True
-    assert look_up.score(pew, q4) > look_up.score(lib, q4)
+    assert look_up.fits(lib, q4) is False
+    assert "马来西亚" in look_up._places("马来西亚电动车补贴")
 
 
 def test_wiki_official_about_does_not_contain_the_query(monkeypatch):
@@ -787,9 +790,199 @@ def test_model_reject_saves_nothing(tmp_path):
     assert any("kept none" in x or "都不合适" in x for x in r["failed"])
 
 
+def test_model_timeout_falls_back_to_score(tmp_path):
+    pew = ("<html><title>Pew remote work</title><body>" +
+           ("Remote work productivity research from Pew. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>Pew remote work</title><link>https://pew.example.org/remote</link>'
+           '<description>remote work productivity research</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "pew.example.org" in url:
+            return url, "text/html; charset=utf-8", pew.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    def ask(system, prompt, need):
+        if need == "queries":
+            return {"queries": ["remote work productivity research"]}
+        if need == "keep":
+            raise TimeoutError("ask")
+        return {"urls": []}
+
+    pid = same.new_project(tmp_path, "fb", "")["id"]
+    r = look_up.gather(tmp_path, pid,
+                       "Search the web for remote work productivity research and make a report",
+                       True, "en", ask, get=get)
+    assert any("pew.example.org" in p["url"] for p in r["pages"])
+
+
+def test_model_stall_falls_back_to_score(tmp_path, monkeypatch):
+    pew = ("<html><title>Pew remote work</title><body>" +
+           ("Remote work productivity research from Pew. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>Pew remote work</title><link>https://pew.example.org/remote</link>'
+           '<description>remote work productivity research</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "pew.example.org" in url:
+            return url, "text/html; charset=utf-8", pew.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    def ask(system, prompt, need):
+        if need == "queries":
+            return {"queries": ["remote work productivity research"]}
+        if need == "keep":
+            time.sleep(2)
+            return {"keep": []}
+        return {"urls": []}
+
+    monkeypatch.setattr(look_up, "ASK_SEC", 0.4)
+    pid = same.new_project(tmp_path, "stall", "")["id"]
+    r = look_up.gather(tmp_path, pid,
+                       "Search the web for remote work productivity research and make a report",
+                       True, "en", ask, get=get)
+    assert any("pew.example.org" in p["url"] for p in r["pages"])
+
+
 def test_news_google_is_not_a_source():
     assert not look_up.is_source("https://news.google.com/rss/articles/abc")
     assert look_up.is_source("https://www.iso.org/iso-9001-quality-management.html")
+
+
+def test_api_xml_and_repo_records_are_not_sources():
+    assert not look_up.is_source("https://api.elsevier.com/content/article/PII:S0301421523001969?httpAccept=text/xml")
+    assert not look_up.is_source("https://otemae.repo.nii.ac.jp/records/2000361")
+    assert not look_up.is_source("https://nva.sikt.no/registration/0198f21f48db-f54d0237-b159-4c33-a9ff-a206df6e29")
+    assert not look_up.is_source("https://journals.example.org/paper.xml")
+    assert look_up.is_source("https://www.iso.org/iso-9001-quality-management.html")
+
+
+def test_rank_keeps_a_weak_title_when_another_snippet_already_fits():
+    paper = {"title": "Heat Pump Adoption in Germany",
+             "url": "https://doi.org/10.2139/ssrn.6679246",
+             "about": "Heat pump adoption in Germany"}
+    wiki = {"title": "Heat pump",
+            "url": "https://en.wikipedia.org/wiki/Heat_pump",
+            "about": "A heat pump moves heat"}
+    ranked = look_up._rank([paper, wiki], "heat pump adoption in Germany")
+    urls = [x["url"] for x in ranked]
+    assert paper["url"] in urls
+    assert wiki["url"] in urls
+
+
+def test_named_place_pages_are_kept_over_foreign_papers(tmp_path):
+    sg = ("<html><title>Singapore beekeeping</title><body>" +
+          ("Urban beekeeping rules in Singapore require a licence. " * 16) + "</body></html>")
+    tr = ("<html><title>Urban beekeeping rules</title><body>" +
+          ("Urban beekeeping rules and challenges in Turkey. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>Urban beekeeping rules</title><link>https://doi.org/10.0001/tr-bees</link>'
+           '<description>urban beekeeping rules in Turkey</description></item>'
+           '<item><title>Singapore beekeeping</title><link>https://killem.example.org/bees</link>'
+           '<description>urban beekeeping rules in Singapore</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "killem.example.org" in url:
+            return url, "text/html; charset=utf-8", sg.encode()
+        if "doi.org" in url:
+            return url, "text/html; charset=utf-8", tr.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "bees", "")["id"]
+    r = look_up.gather(tmp_path, pid,
+                       "Search the web for urban beekeeping rules in Singapore and make a report",
+                       True, "en", None, get=get)
+    urls = [p["url"] for p in r["pages"]]
+    assert "https://killem.example.org/bees" in urls
+    assert not any("doi.org" in u for u in urls)
+
+
+def test_heat_pump_germany_keeps_the_germany_page(tmp_path):
+    junk = ("<html><title>Pet adoption</title><body>" +
+            ("Pet adoption hours in Germany. Dogs and cats. " * 16) + "</body></html>")
+    wiki = ("<html><title>Heat pump</title><body>" +
+            ("A heat pump moves heat. Adoption of the device varies. " * 16) + "</body></html>")
+    de = ("<html><title>Heat pumps in Germany</title><body>" +
+          ("Heat pump adoption in Germany up to 2045. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>Pet adoption</title><link>https://pets.example.org/de</link>'
+           '<description>adoption in Germany</description></item>'
+           '<item><title>Heat pump</title><link>https://en.wikipedia.org/wiki/Heat_pump</link>'
+           '<description>A heat pump moves heat</description></item>'
+           '<item><title>Heat pumps in Germany</title><link>https://energy.example.org/hp</link>'
+           '<description>heat pump adoption in Germany</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "pets.example.org" in url:
+            return url, "text/html; charset=utf-8", junk.encode()
+        if "wikipedia.org/wiki" in url:
+            return url, "text/html; charset=utf-8", wiki.encode()
+        if "energy.example.org" in url:
+            return url, "text/html; charset=utf-8", de.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "hp", "")["id"]
+    r = look_up.gather(tmp_path, pid,
+                       "Search the web for heat pump adoption in Germany and make a report",
+                       True, "en", None, get=get)
+    urls = [p["url"] for p in r["pages"]]
+    assert "https://energy.example.org/hp" in urls
+    assert "https://pets.example.org/de" not in urls
+    assert look_up.fits("Politics of air conditioning in Germany. A heat pump is mentioned.",
+                        "heat pump adoption in Germany") is False
+
+
+def test_fetch_keeps_going_past_readable_off_topic_pages(tmp_path):
+    junk = ("<html><title>Pet adoption</title><body>" +
+            ("Pet adoption hours in Germany. Dogs and cats. " * 16) + "</body></html>")
+    wiki = ("<html><title>Heat pump</title><body>" +
+            ("A heat pump moves heat. Adoption in Germany is rising. " * 16) + "</body></html>")
+    items = "".join(
+        f"<item><title>Pet {i}</title><link>https://pets{i}.example.org/de</link>"
+        f"<description>adoption in Germany</description></item>"
+        for i in range(8))
+    items += ("<item><title>Heat pump</title>"
+              "<link>https://en.wikipedia.org/wiki/Heat_pump</link>"
+              "<description>A heat pump moves heat</description></item>")
+    rss = "<?xml version='1.0'?><rss><channel>" + items + "</channel></rss>"
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "pets" in url:
+            return url, "text/html; charset=utf-8", junk.encode()
+        if "wikipedia.org/wiki" in url:
+            return url, "text/html; charset=utf-8", wiki.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "crowd", "")["id"]
+    r = look_up.gather(tmp_path, pid,
+                       "Search the web for heat pump adoption in Germany and make a report",
+                       True, "en", None, get=get)
+    assert any("wikipedia.org/wiki/Heat_pump" in p["url"] for p in r["pages"])
+    assert not any("pets" in p["url"] for p in r["pages"])
 
 
 def test_thin_page_is_not_saved(tmp_path):
