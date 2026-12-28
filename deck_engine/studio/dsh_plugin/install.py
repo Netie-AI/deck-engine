@@ -1,14 +1,23 @@
 """Additive, reversible DeepSeek Harness registration.
 
-Picks the MCP client overlay (cordis.patch.yml) because 0.2.2-rc.5 ships
-`dsh-mcp-client` and documents multiple instances in the profile overlay.
-A skill is copied to <home>/skills/deck-engine/. Uninstall removes only those.
+Picks the MCP client overlay (cordis.patch.yml). DSH 0.2.2-rc.5 applies
+user overlays as Cordis patches: a new plugin id must use the insert form
+(plain `- id:` is an override of an existing entry and is skipped).
+
+dsh-mcp-client Config (stdio): transport, serverName, command, args, env, cwd,
+failOnStartupError, plus optional timeouts/reconnect.
+
+dsh-skill-filesystem reads, in rank order: <project>/.dsh/skills,
+<project>/.agents/skills, customSkillDirs, <dshHome>/skills, ~/.agents/skills.
+This install writes <dshHome>/skills/deck-engine/SKILL.md (user-dsh).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -19,6 +28,8 @@ END = "# deck-engine mcp-deck-engine end"
 SKILL_MARK = ".deck-engine"
 HERE = Path(__file__).resolve().parent
 SKILL_SRC = HERE / "skills" / "deck-engine" / "SKILL.md"
+CMD_SRC = HERE / "install-dsh.cmd"
+EMPTY_OVERLAY = re.compile(r"^(?:\[\]|null|~)?$", re.I)
 
 
 def dsh_home(home: Path | None = None) -> Path:
@@ -32,28 +43,55 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
+def engine_root() -> Path:
+    """Checkout root, or the frozen unpack dir (sys._MEIPASS)."""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    return repo_root()
+
+
 def python_cmd() -> str:
     return str(Path(sys.executable))
+
+
+def mcp_args() -> list[str]:
+    if getattr(sys, "frozen", False):
+        return ["--dsh-mcp"]
+    return ["-m", "deck_engine.studio.dsh_plugin.mcp"]
+
+
+def bundled() -> dict:
+    """Data files the NetieDeck.exe build must ship."""
+    return {"skill": SKILL_SRC.is_file(), "cmd": CMD_SRC.is_file()}
+
+
+def _yaml_list(items: list[str], indent: int) -> str:
+    pad = " " * indent
+    return "".join(f"{pad}- {json.dumps(x)}\n" for x in items)
 
 
 def _fragment(py: str, root: Path) -> str:
     py_q = json.dumps(py)
     root_q = json.dumps(str(root))
+    args = _yaml_list(mcp_args(), 10)
+    env_block = "" if getattr(sys, "frozen", False) else (
+        f"        env:\n"
+        f"          PYTHONPATH: {root_q}\n"
+    )
     return (
         f"{BEGIN}\n"
-        f"- id: {PLUGIN_ID}\n"
-        f"  name: \"@deepseek-ai/dsh-mcp-client\"\n"
-        f"  config:\n"
-        f"    transport: stdio\n"
-        f"    serverName: {SERVER_NAME}\n"
-        f"    command: {py_q}\n"
-        f"    args:\n"
-        f"      - -m\n"
-        f"      - deck_engine.studio.dsh_plugin.mcp\n"
-        f"    cwd: {root_q}\n"
-        f"    env:\n"
-        f"      PYTHONPATH: {root_q}\n"
-        f"    failOnStartupError: false\n"
+        f"- insert:\n"
+        f"    - id: {PLUGIN_ID}\n"
+        f"      name: \"@deepseek-ai/dsh-mcp-client\"\n"
+        f"      config:\n"
+        f"        transport: stdio\n"
+        f"        serverName: {SERVER_NAME}\n"
+        f"        command: {py_q}\n"
+        f"        args:\n"
+        f"{args}"
+        f"        cwd: {root_q}\n"
+        f"{env_block}"
+        f"        failOnStartupError: false\n"
         f"{END}\n"
     )
 
@@ -71,13 +109,39 @@ def _strip_block(text: str) -> str:
     return text[:start] + text[end:]
 
 
+def _comments_only_head(text: str) -> str:
+    kept = []
+    for ln in (text or "").splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            kept.append(ln)
+            continue
+        if EMPTY_OVERLAY.match(s):
+            continue
+        break
+    head = "\n".join(kept).rstrip()
+    return head + ("\n\n" if head else "")
+
+
 def patch_overlay(text: str, py: str, root: Path) -> str:
     body = _strip_block(text or "")
+    code = re.sub(r"(?m)^\s*#.*$", "", body)
+    code = re.sub(r"\s+", " ", code).strip()
+    if EMPTY_OVERLAY.match(code):
+        return _comments_only_head(body) + _fragment(py, root)
     if body and not body.endswith("\n"):
         body += "\n"
     if body and not body.endswith("\n\n"):
         body += "\n"
     return body + _fragment(py, root)
+
+
+def _backup(overlay: Path) -> Path | None:
+    if not overlay.is_file():
+        return None
+    bak = overlay.with_name(overlay.name + ".bak")
+    shutil.copy2(overlay, bak)
+    return bak
 
 
 def install(home: Path | None = None, profile: str = "desktop",
@@ -94,8 +158,9 @@ def install(home: Path | None = None, profile: str = "desktop",
             "# Your patch layer for this dsh profile, applied after every bundle layer:\n"
             "# a top-level YAML array of loader patch entries.\n"
         )
+    bak = _backup(overlay)
     py = py or python_cmd()
-    root = Path(root) if root else repo_root()
+    root = Path(root) if root else engine_root()
     overlay.write_text(patch_overlay(old, py, root), encoding="utf-8", newline="\n")
     skill_dir = h / "skills" / "deck-engine"
     skill_dir.mkdir(parents=True, exist_ok=True)
@@ -103,11 +168,13 @@ def install(home: Path | None = None, profile: str = "desktop",
     dest.write_text(SKILL_SRC.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
     (skill_dir / SKILL_MARK).write_text("deck-engine\n", encoding="utf-8")
     return {"home": str(h), "overlay": str(overlay), "skill": str(dest),
-            "id": PLUGIN_ID, "server": SERVER_NAME, "python": py, "root": str(root)}
+            "backup": str(bak) if bak else "",
+            "id": PLUGIN_ID, "server": SERVER_NAME, "python": py, "root": str(root),
+            "frozen": bool(getattr(sys, "frozen", False))}
 
 
 def uninstall(home: Path | None = None, profile: str = "desktop") -> dict:
-    """Remove only the deck-engine overlay block and the skill we installed."""
+    """Remove only the deck-engine overlay block and a skill we marked."""
     h = dsh_home(home)
     overlay = h / "profiles" / profile / "cordis.patch.yml"
     removed = False
@@ -115,11 +182,12 @@ def uninstall(home: Path | None = None, profile: str = "desktop") -> dict:
         old = overlay.read_text(encoding="utf-8")
         new = _strip_block(old)
         if new != old:
+            _backup(overlay)
             overlay.write_text(new, encoding="utf-8", newline="\n")
             removed = True
     skill_dir = h / "skills" / "deck-engine"
     skill_gone = False
-    if (skill_dir / SKILL_MARK).is_file() or (skill_dir / "SKILL.md").is_file():
+    if (skill_dir / SKILL_MARK).is_file():
         for p in skill_dir.iterdir():
             if p.is_file():
                 p.unlink()
@@ -136,10 +204,13 @@ def status(home: Path | None = None, profile: str = "desktop") -> dict:
     overlay = h / "profiles" / profile / "cordis.patch.yml"
     text = overlay.read_text(encoding="utf-8") if overlay.is_file() else ""
     skill = h / "skills" / "deck-engine" / "SKILL.md"
+    marked = (h / "skills" / "deck-engine" / SKILL_MARK).is_file()
     return {
         "home": str(h), "installed": BEGIN in text and PLUGIN_ID in text,
-        "skill": skill.is_file(), "overlay": str(overlay) if overlay.is_file() else "",
-        "id": PLUGIN_ID, "server": SERVER_NAME,
+        "skill": skill.is_file(), "marked": marked,
+        "overlay": str(overlay) if overlay.is_file() else "",
+        "id": PLUGIN_ID, "server": SERVER_NAME, "bundled": bundled(),
+        "insert": "insert:" in text and PLUGIN_ID in text,
     }
 
 
@@ -152,7 +223,7 @@ def main(argv=None) -> int:
     home = Path(a.home) if a.home else None
     if a.action == "install":
         rec = install(home, a.profile)
-        print(json.dumps({k: rec[k] for k in ("home", "overlay", "skill", "id", "server", "root")}, indent=2))
+        print(json.dumps({k: rec[k] for k in ("home", "overlay", "skill", "id", "server", "root", "backup")}, indent=2))
         print("Restart DeepSeek Harness, then the deck-engine MCP tools are available.")
         return 0
     if a.action == "uninstall":

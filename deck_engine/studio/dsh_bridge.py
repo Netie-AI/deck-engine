@@ -2,7 +2,7 @@
 
 create_app calls attach(app, store) once. Does not open DSH credentials when
 DECK_STUDIO_ENV=off (tests). Keys, when loaded, stay in os.environ for this
-process and are never returned.
+process and are never returned. A boot failure never stops the studio.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 
 from . import dsh_discover, dsh_skills
-from .dsh_plugin.install import PLUGIN_ID, status as dsh_status
+from .dsh_plugin.install import PLUGIN_ID, status as install_status
 
 
 def boot(store: Path) -> dict:
@@ -35,7 +35,13 @@ def attach(app, store: Path) -> None:
 
     def _boot():
         if state["boot"] is None:
-            state["boot"] = boot(store)
+            try:
+                state["boot"] = boot(store)
+            except Exception as e:  # noqa: BLE001  (studio must still start)
+                state["boot"] = {
+                    "dsh": {"found": False, "error": type(e).__name__},
+                    "skills": {"n": 0, "slugs": [], "skipped": []},
+                }
         return state["boot"]
 
     router = APIRouter()
@@ -54,11 +60,11 @@ def attach(app, store: Path) -> None:
         return rec
 
     @router.get("/api/dsh/status")
-    def dsh_status():
+    def dsh_install_status():
         home = Path(os.environ["DSH_HOME"]) if (os.environ.get("DSH_HOME") or "").strip() else None
         if (os.environ.get("DECK_STUDIO_ENV") or "").strip().lower() == "off" and home is None:
             return {"installed": False, "skipped": True, "id": PLUGIN_ID}
-        return dsh_status(home)
+        return install_status(home)
 
     app.include_router(router)
     if (os.environ.get("DECK_STUDIO_ENV") or "").strip().lower() != "off":

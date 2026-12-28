@@ -19,6 +19,7 @@ import html as htmlmod
 import ipaddress
 import os
 import re
+import socket
 from typing import Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -98,7 +99,28 @@ def public_url(url: str) -> bool:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return True
-    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast)
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved)
+
+
+def resolved_public(url: str) -> bool:
+    """public_url plus DNS: a hostname that resolves to a private or loopback address is refused."""
+    if not public_url(url):
+        return False
+    host = urlparse(url).hostname
+    if not host:
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except (ValueError, IndexError):
+            return False
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            return False
+    return True
 
 
 def _plain(s: str) -> str:
@@ -107,12 +129,22 @@ def _plain(s: str) -> str:
 
 
 def _http_get(url: str, *, params: dict | None = None, timeout: float = TIMEOUT) -> tuple[int, str, str]:
-    """(status, final_url, text). Network errors become status 0."""
+    """(status, final_url, text). Network errors become status 0. Private and loopback hops are refused."""
     import httpx
+    if not resolved_public(url):
+        return 0, url, ""
+
+    def _gate(request: httpx.Request) -> None:
+        if not public_url(str(request.url)):
+            raise httpx.RequestError("refused private URL", request=request)
+
     try:
         with httpx.Client(timeout=httpx.Timeout(timeout, connect=4.0), follow_redirects=True,
-                          trust_env=True, headers={"User-Agent": UA}) as c:
+                          trust_env=True, headers={"User-Agent": UA},
+                          event_hooks={"request": [_gate]}) as c:
             r = c.get(url, params=params)
+            if not public_url(str(r.url)):
+                return 0, url, ""
             text = r.text[: MAX_PAGE * 2] if r.headers.get("content-type", "").startswith("text") else ""
             return r.status_code, str(r.url), text[:MAX_PAGE]
     except httpx.HTTPError:

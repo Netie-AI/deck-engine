@@ -5,9 +5,8 @@ When the local app is up on 127.0.0.1:8765, a spec may bind:
     {"from": "dropconvert", "query": "fictional topic"}
     {"from": "dropconvert", "doc": "folder-name"}
 
-Token from DROPCONVERT_TOKEN or DROPCONVERT_URL in the environment, never from
-the DropConvert token file. Down or missing token is a data error for that
-dataset, not a crash.
+Token from DROPCONVERT_TOKEN, then the local app's api-token.txt (never logged).
+Down or missing token is a data error for that dataset, not a crash.
 """
 from __future__ import annotations
 
@@ -27,8 +26,37 @@ def base_url() -> str:
     return raw or DEFAULT_URL
 
 
+def token_files() -> list:
+    """Paths the local DropConvert app writes for clients. Values are never logged."""
+    from pathlib import Path
+    here = (os.environ.get("DROPCONVERT_TOKEN_FILE") or "").strip()
+    if (os.environ.get("DECK_STUDIO_ENV") or "").strip().lower() == "off":
+        return [Path(here)] if here else []
+    out = []
+    local = (os.environ.get("LOCALAPPDATA") or "").strip()
+    if local:
+        out.append(Path(local) / "DropConvert" / "api-token.txt")
+    home = (os.environ.get("DROPCONVERT_HOME") or "").strip()
+    if home:
+        out.append(Path(home) / "api-token.txt")
+    if here:
+        out.append(Path(here))
+    return out
+
+
 def _token() -> str:
-    return (os.environ.get("DROPCONVERT_TOKEN") or os.environ.get("DROPCONVERT_KEY") or "").strip()
+    t = (os.environ.get("DROPCONVERT_TOKEN") or os.environ.get("DROPCONVERT_KEY") or "").strip()
+    if t:
+        return t
+    for f in token_files():
+        try:
+            if f.is_file():
+                v = f.read_text(encoding="utf-8").strip()
+                if v:
+                    return v
+        except OSError:
+            continue
+    return ""
 
 
 def probe(timeout: float = 1.5) -> dict:
@@ -55,7 +83,7 @@ def _get(path: str, timeout: float = 8.0) -> Any:
         raise DataError(["dropconvert: only 127.0.0.1"])
     tok = _token()
     if not tok:
-        raise DataError(["dropconvert: set DROPCONVERT_TOKEN in the environment (do not put it in the spec)"])
+        raise DataError(["dropconvert: set DROPCONVERT_TOKEN or start DropConvert so api-token.txt exists (do not put it in the spec)"])
     import httpx
     headers = {"X-DropConvert-Token": tok, "Authorization": f"Bearer {tok}"}
     try:

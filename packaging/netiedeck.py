@@ -224,6 +224,13 @@ def _self_update():
 
 def main() -> int:
     _site_config()
+    if "--dsh-mcp" in sys.argv:
+        from deck_engine.studio.dsh_plugin.mcp import main as mcp_main
+        return mcp_main()
+    if "--dsh-install" in sys.argv:
+        from deck_engine.studio.dsh_plugin.install import main as dsh_main
+        extra = [x for x in sys.argv[1:] if x != "--dsh-install"]
+        return dsh_main(["install", *extra])
     ap = argparse.ArgumentParser(prog="NetieDeck")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--merge", metavar="FOLDER", help="owner: merge the zips colleagues gave back into a new cases-pack")

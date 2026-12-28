@@ -43,3 +43,18 @@ def test_kit_files_only_when_workspace(tmp_path):
     text, err = kit.run("read_file", {"path": "a.md"})
     assert not err and text == "hello"
     assert Path(tmp_path / "a.md").is_file()
+
+
+def test_work_ask_passes_workspace_tools(tmp_path, monkeypatch):
+    from deck_engine.studio.cases import ai
+    from deck_engine.studio.work import desk
+    called = {}
+    monkeypatch.setattr(ai, "ready", lambda: (True, ""))
+    def fake_ask(system, prompt, tools=None, run_tool=None, **k):
+        called["names"] = [t["name"] for t in (tools or [])]
+        return '{"answer": "none", "src": []}', {}
+    monkeypatch.setattr("deck_engine.studio.model.ask", fake_ask)
+    (tmp_path / "note.txt").write_text("fictional", encoding="utf-8")
+    got = desk._ask([], tmp_path)("sys", "user", "answer")
+    assert "read_file" in called["names"]
+    assert got["answer"] == "none"

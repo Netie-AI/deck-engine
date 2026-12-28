@@ -29,13 +29,34 @@ def test_refs_ignore_records():
     assert "sessionDump" in CREDS
 
 
-def test_apply_keys_names_only(monkeypatch):
+def test_apply_keys_only_matching_api_key_env(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
-    names = D.apply_keys({"DEEPSEEK_API_KEY": "test-not-a-real-key-aaaa"})
+    monkeypatch.delenv("LAB_API_KEY", raising=False)
+    refs = {"DEEPSEEK_API_KEY": "test-not-a-real-key-aaaa",
+            "DASHSCOPE_API_KEY": "test-not-a-real-key-bbbb",
+            "LAB_API_KEY": "test-not-a-real-key-cccc"}
+    names = D.apply_keys(refs)
+    assert names == []
+    rows = D.parse_providers(OVERLAY)
+    names = D.apply_keys(refs, rows)
     assert names == ["DEEPSEEK_API_KEY"]
     assert os.environ.get("DEEPSEEK_API_KEY") == "test-not-a-real-key-aaaa"
+    assert not os.environ.get("DASHSCOPE_API_KEY")
+    assert not os.environ.get("LAB_API_KEY")
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+
+
+def test_apply_studio_sets_model_when_key_matches(monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "deepseek")
+    monkeypatch.delenv("DECK_STUDIO_LLM_MODEL", raising=False)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-not-a-real-key-aaaa")
+    rows = [{**p, "has_key": p["id"] == "deepseek"} for p in D.parse_providers(OVERLAY)]
+    got = D.apply_studio(rows, {"provider": "deepseek", "model": "deepseek-chat"})
+    assert "model" in got
+    assert os.environ.get("DECK_STUDIO_LLM_MODEL") == "deepseek-chat"
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("DECK_STUDIO_LLM_MODEL", raising=False)
 
 
 def test_snapshot_has_key_boolean_and_public_hides_values(monkeypatch):

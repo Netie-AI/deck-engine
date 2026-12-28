@@ -97,6 +97,11 @@ def test_session_refuses_private_url(public_web):
     assert err and "public" in text
     text, err = sess.run("cite_web_fact", {"claim": "a secret figure 12", "source_url": "http://10.0.0.1/x"})
     assert err
+    assert W.public_url("http://127.0.0.1/x") is False
+    assert W.resolved_public("http://127.0.0.1/secret") is False
+    assert W.resolved_public("http://169.254.1.1/x") is False
+    status, _, body = W._http_get("http://127.0.0.1/")
+    assert status == 0 and body == ""
 
 
 def test_build_web_absorbs_facts(public_web):

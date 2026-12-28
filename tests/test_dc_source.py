@@ -13,10 +13,21 @@ def test_probe_is_localhost():
 def test_fetch_needs_token(monkeypatch):
     monkeypatch.delenv("DROPCONVERT_TOKEN", raising=False)
     monkeypatch.delenv("DROPCONVERT_KEY", raising=False)
+    monkeypatch.delenv("DROPCONVERT_TOKEN_FILE", raising=False)
     monkeypatch.setattr(dc_source, "probe", lambda timeout=1.5: {"up": True, "url": dc_source.DEFAULT_URL})
     with pytest.raises(sources.DataError) as e:
         dc_source.fetch("kb", {"from": "dropconvert", "query": "fictional topic"})
     assert "DROPCONVERT_TOKEN" in e.value.errors[0]
+
+
+def test_token_from_local_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("DROPCONVERT_TOKEN", raising=False)
+    monkeypatch.delenv("DROPCONVERT_KEY", raising=False)
+    tok = tmp_path / "api-token.txt"
+    tok.write_text("file-token\n", encoding="utf-8")
+    monkeypatch.setenv("DROPCONVERT_TOKEN_FILE", str(tok))
+    monkeypatch.setenv("DECK_STUDIO_ENV", "off")
+    assert dc_source._token() == "file-token"
 
 
 def test_fetch_search_and_doc(monkeypatch):

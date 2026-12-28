@@ -54,3 +54,30 @@ def test_mcp_catalog_names_packs():
     body = json.loads(mcp.call_tool("deck_catalog", {})["content"][0]["text"])
     names = [p["name"] if isinstance(p, dict) else p for p in body["packs"]]
     assert "hw-report" in names
+
+
+def test_api_dsh_status_does_not_recurse(tmp_path, monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_ENV", "off")
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
+    from fastapi.testclient import TestClient
+    from deck_engine.studio import app as studio
+    c = TestClient(studio.create_app(), base_url="http://127.0.0.1:8795")
+    r = c.get("/api/dsh/status")
+    assert r.status_code == 200
+    body = r.json()
+    assert body.get("installed") is False
+    assert body.get("id") == "mcp-deck-engine"
+
+
+def test_boot_failure_does_not_stop_studio(tmp_path, monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_ENV", "on")
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
+    monkeypatch.setattr(dsh_bridge, "boot", lambda store: (_ for _ in ()).throw(RuntimeError("boom")))
+    from fastapi import FastAPI
+    app = FastAPI()
+    dsh_bridge.attach(app, tmp_path / "store")
+    from fastapi.testclient import TestClient
+    c = TestClient(app, base_url="http://127.0.0.1:8795")
+    r = c.get("/api/dsh")
+    assert r.status_code == 200
+    assert r.json()["dsh"]["found"] is False

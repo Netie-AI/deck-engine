@@ -201,15 +201,103 @@ def refs_from_credentials(text: str) -> dict[str, str]:
     return refs
 
 
-def apply_keys(refs: dict[str, str]) -> list[str]:
-    """Copy named keys into os.environ when missing. Returns the names it set, never the values."""
+def _norm_base(url: str) -> str:
+    u = (url or "").strip().rstrip("/").lower()
+    if u.endswith("/v1"):
+        u = u[:-3]
+    return u.rstrip("/")
+
+
+def bases_match(a: str, b: str) -> bool:
+    na, nb = _norm_base(a), _norm_base(b)
+    return bool(na and nb and na == nb)
+
+
+def studio_bases() -> list[dict]:
+    """Deck Studio destinations that may receive a reused key. Never a key value."""
+    rows = [{"kind": n, "base": d["base"], "keys": d["keys"]} for n, d in provider.DIRECT.items()]
+    custom = (os.environ.get("DECK_STUDIO_LLM_BASE_URL") or "").strip().rstrip("/")
+    if custom:
+        rows.append({"kind": "custom", "base": custom, "keys": provider.DIRECT["custom"]["keys"]})
+    return rows
+
+
+def apply_keys(refs: dict[str, str], providers: list[dict] | None = None) -> list[str]:
+    """Load only apiKeyEnv of a discovered provider whose base matches a Studio provider.
+
+    Returns the env names it set, never the values. A ref that is not that
+    provider's apiKeyEnv, or whose base URL does not match the Studio
+    destination that will send the key, is ignored.
+    """
     set_names = []
-    for name, value in (refs or {}).items():
-        if not ENV_NAME.match(name) or not value or os.environ.get(name):
+    wanted: set[str] = set()
+    targets = studio_bases()
+    for p in providers or []:
+        env_name = str(p.get("apiKeyEnv") or "")
+        if not ENV_NAME.match(env_name):
+            continue
+        base = str(p.get("base") or "")
+        kind = p.get("kind") or "custom"
+        for t in targets:
+            if not t["base"]:
+                continue
+            if bases_match(base, t["base"]) and (t["kind"] == kind or t["kind"] == "custom" or kind == t["kind"]):
+                wanted.add(env_name)
+    for name in wanted:
+        value = (refs or {}).get(name)
+        if not value or os.environ.get(name):
             continue
         os.environ[name] = value
         set_names.append(name)
     return set_names
+
+
+def apply_studio(providers: list[dict], default: dict | None = None) -> list[str]:
+    """Point Deck Studio at a discovered provider/model it can actually call.
+
+    Does not override DECK_STUDIO_PROVIDER or an Ascend key. Sets
+    DECK_STUDIO_LLM_MODEL from the harness default when the live kind matches.
+    Returns the kinds it enabled, never key values.
+    """
+    enabled = []
+    default = default or {}
+    live = provider.which()
+    prefer = default.get("provider") or ""
+    match = next((p for p in providers if p.get("id") == prefer), None)
+    if match and match.get("has_key") and match.get("kind") == live and default.get("model"):
+        if not os.environ.get("DECK_STUDIO_LLM_MODEL"):
+            os.environ["DECK_STUDIO_LLM_MODEL"] = str(default["model"])
+            enabled.append("model")
+    if os.environ.get(provider.PROVIDER_ENV) or provider._ascend_key_name():
+        return enabled
+    if provider.available() and live not in ("openvault", "none"):
+        return enabled
+    order = [p for p in providers if p.get("id") == prefer] + [p for p in providers if p.get("id") != prefer]
+    for p in order:
+        if not p.get("has_key"):
+            continue
+        kind = p.get("kind") or "custom"
+        models = p.get("models") or []
+        mid = default.get("model") if p.get("id") == prefer else ""
+        mid = mid or (models[0]["id"] if models else "")
+        if kind in ("ascend", "deepseek", "qwen"):
+            os.environ[provider.PROVIDER_ENV] = kind
+            if mid and not os.environ.get("DECK_STUDIO_LLM_MODEL"):
+                os.environ["DECK_STUDIO_LLM_MODEL"] = str(mid)
+            enabled.append(kind)
+            break
+        if kind == "custom" and p.get("base"):
+            if not os.environ.get("DECK_STUDIO_LLM_BASE_URL"):
+                os.environ["DECK_STUDIO_LLM_BASE_URL"] = str(p["base"]).rstrip("/")
+            if mid and not os.environ.get("DECK_STUDIO_LLM_MODEL"):
+                os.environ["DECK_STUDIO_LLM_MODEL"] = str(mid)
+            env_name = str(p.get("apiKeyEnv") or "")
+            if env_name and os.environ.get(env_name) and not os.environ.get("DECK_STUDIO_LLM_KEY"):
+                os.environ["DECK_STUDIO_LLM_KEY"] = os.environ[env_name]
+            os.environ[provider.PROVIDER_ENV] = "custom"
+            enabled.append("custom")
+            break
+    return enabled
 
 
 def _skip_live_home(home: Path | None) -> bool:
@@ -245,7 +333,7 @@ def snapshot(home: Path | None = None, profile: str = DEFAULT_PROFILE, *,
     default = parse_default_model(overlay or "")
     loaded = []
     if load_keys and credentials:
-        loaded = apply_keys(refs_from_credentials(credentials))
+        loaded = apply_keys(refs_from_credentials(credentials), providers)
     rows = []
     for p in providers:
         env_name = p.get("apiKeyEnv") or ""
@@ -253,9 +341,12 @@ def snapshot(home: Path | None = None, profile: str = DEFAULT_PROFILE, *,
         if p["kind"] == "ascend" and not has:
             has = bool(provider._ascend_key_name())
         rows.append({**p, "has_key": has})
+    studio = []
+    if load_keys:
+        studio = apply_studio(rows, default)
     return {
-        "home": str(root), "profile": profile, "found": bool(overlay.strip()),
-        "providers": rows, "default": default, "keys_loaded": loaded,
+        "home": str(root), "profile": profile, "found": bool((overlay or "").strip()),
+        "providers": rows, "default": default, "keys_loaded": loaded, "studio": studio,
     }
 
 

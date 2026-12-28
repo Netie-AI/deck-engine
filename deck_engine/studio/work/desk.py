@@ -34,8 +34,33 @@ ANSWER = """You answer a question about somebody's project from the facts and wh
 JSON only: {"answer": "", "src": ["H3"]}"""
 
 
-def _ask(record: list):
-    return same._asker(record, None)
+def _ask(record: list, workspace: Path | None = None):
+    """JSON asker. With a project folder, the model also gets workspace (and web, when the lane allows) tools."""
+    kit = None
+    if workspace is not None:
+        from ..agent_kit import Kit
+        kit = Kit(workspace=workspace)
+    def ask(system: str, prompt: str, need: str) -> dict:
+        ok, why = ai.ready()
+        if not ok:
+            raise Err(f"需要模型来写：{why}")
+        from .. import jsonfix, kb_fill, model
+        t = time.time()
+        tools = kit.tools() if kit is not None else []
+        got = None
+        if tools:
+            try:
+                text, _u = model.ask(system, prompt, tools=tools, run_tool=kit.run)
+                parsed = jsonfix.json_from(text)
+                if isinstance(parsed, dict) and (not need or need in parsed):
+                    got = parsed
+            except Exception:
+                got = None
+        if got is None:
+            got = kb_fill.ask(system, prompt, 32000, need)
+        record.append({"for": need, "seconds": round(time.time() - t, 1), "system": system, "prompt": prompt, "answer": got})
+        return got
+    return ask
 
 
 def ready() -> bool:
@@ -203,7 +228,7 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     log("看你要做什么")
     record: list = []
     runs = sorted(({**_read(r / "run.json", {}), "id": r.name} for r in (d / "runs").glob("*") if (r / "run.json").is_file()), key=lambda r: -r.get("at", 0))
-    b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
+    b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record, d) if ready() else None)
     b["here"], b["said"] = not p.get("loose"), text
     if b["kind"]:                       # the skill's own questions come after what the message left open
         sk = skillbook.questions(skillbook.get(store, b["kind"]))
@@ -243,7 +268,7 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None) -> di
         return _say(store, pid, cid, role="desk", kind="text", text="要先连上模型才能回答问题。请在「连接」里填自己的 key。")
     facts = _facts(store, pid, log, record)[0] if same._papers(p) else []
     log("找答案")
-    got = _ask(record)(ANSWER, f"Question: {text}\n\nRemembered:\n{M.told(store, d) or 'nothing'}\n\nFacts:\n" + ("\n".join(f"{f['id']} {f['when']} {f['text']}" for f in facts) or "none"), "answer")
+    got = _ask(record, d)(ANSWER, f"Question: {text}\n\nRemembered:\n{M.told(store, d) or 'nothing'}\n\nFacts:\n" + ("\n".join(f"{f['id']} {f['when']} {f['text']}" for f in facts) or "none"), "answer")
     src = [f["text"] for f in facts if f["id"] in (got.get("src") or [])][:4]
     return _say(store, pid, cid, role="desk", kind="text", text=str(got["answer"]), src=src)
 
@@ -280,7 +305,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     said = _typed(c, b)
     net = None
     if b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")) and (b.get("web") or look_up.links(said)):
-        net = look_up.gather(store, pid, said, bool(b.get("web")) and (look_up.wants(said) or not look_up.links(said)), b["lang"], _ask([]) if ready() else None, log)
+        net = look_up.gather(store, pid, said, bool(b.get("web")) and (look_up.wants(said) or not look_up.links(said)), b["lang"], _ask([], d) if ready() else None, log)
         p = _read(d / "project.json")
     if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
         if len(_matter(said)) < 12 or b["way"] != "same":
@@ -328,7 +353,7 @@ def _looks(d: Path, f: dict) -> str:
 def _learned(store, pid, cid, mid, said) -> None:
     d = _dir(store, "projects", pid)
     try:
-        got = M.learn(store, d, said, _ask([]), _chat(store, pid, cid)[1]["title"]) if ready() else []
+        got = M.learn(store, d, said, _ask([], d), _chat(store, pid, cid)[1]["title"]) if ready() else []
     except Exception:                   # memory is an extra: the file is done either way
         got = []
     if got:
@@ -416,14 +441,14 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         like = _read(last) if b["way"] == "same" else None
         seed = like["seed"] if like else random.randrange(1000)
         look = (like or {}).get("style") or p.get("look")
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like)
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record, d), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like)
         if not look:
             change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
         r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
         return _deck(store, pid, r, {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
     if b["make"] == "sheet":
         from . import workbook
-        r = workbook.write(facts, lines, want, known, _ask(record), b["lang"], log)
+        r = workbook.write(facts, lines, want, known, _ask(record, d), b["lang"], log)
         return _file(store, pid, "xlsx", r["xlsx"], r["report"], meta, b["request"], record, t0, log)
     return _doc(store, pid, b, want, known, meta, record, t0, log, render)
 
@@ -438,7 +463,7 @@ def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: s
         log("套用资料库版式")
         pages = json.loads(json.dumps(r["pages"], default=str))
         first = r["first"] + 1
-        done, kb, kept = hand.dress(pages, list(range(len(pages))), first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log)
+        done, kb, kept = hand.dress(pages, list(range(len(pages))), first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record, d), render, log)
         if not done:
             return r
         out = pagewise.finish(pages, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source, log, None, 0, False, 0)
@@ -544,7 +569,7 @@ def _form(store, pid, form, b, want, known, meta, record, t0, log, render) -> st
     hf = store / "work" / "report-head.json"
     keep = forms.FORMS[form].get("keep") or ()
     heads = [[x["k"], x["v"]] for x in (olds[0]["record"]["info"] if olds else [])] + ((_read(hf, {}) or {}).get(b["lang"]) or [])        # this project's last report first
-    r = forms.write(form, files, want.split(CHANGED)[0], _ask(record), b["lang"], log, [x for x in heads if x[0] in keep], last, wish)
+    r = forms.write(form, files, want.split(CHANGED)[0], _ask(record, d), b["lang"], log, [x for x in heads if x[0] in keep], last, wish)
     mine = [[x["k"], x["v"]] for x in r["record"]["info"] if x["k"] in keep and not M.SECRET.search(x["v"])]
     if mine:
         with FILES:                                         # another report may have ended meanwhile: read again, then write
@@ -889,7 +914,7 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
             return _tell(store, pid, cid, _again(store, pid, rid, left, g, r, f"删掉第 {'、'.join(map(str, nums))} 页", [], t0, log, render), f"删掉了第 {'、'.join(map(str, nums))} 页。")
     if not ready():
         raise Err("改内容要用模型。没有模型时可以点图形换样式，或说「删掉第 5 页」「换个样子」")
-    ask = _ask(record)
+    ask = _ask(record, _dir(store, "projects", pid))
     if not g:                                               # a document, a workbook, a deck in the format of a sample: written again with the wish
         b = r.get("brief") or {}
         b = {"make": r["kind"], "kind": r.get("skill", ""), "way": "same" if r.get("how") == "same" else "new", "sample": "", "sample_lib": r.get("sample_id") or "", "lang": r.get("lang") or b.get("lang") or "zh", "request": (b.get("request") or r["request"]), "title": r.get("title") or r["sample"], "pages": b.get("pages"), "said": b.get("said") or ""}
