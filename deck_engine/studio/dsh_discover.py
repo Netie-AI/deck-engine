@@ -222,26 +222,36 @@ def studio_bases() -> list[dict]:
     return rows
 
 
-def apply_keys(refs: dict[str, str], providers: list[dict] | None = None) -> list[str]:
-    """Load only apiKeyEnv of a discovered provider whose base matches a Studio provider.
+def apply_keys(refs: dict[str, str], providers: list[dict] | None = None,
+               live: str | None = None, *, adopt: bool = False,
+               default: dict | None = None) -> list[str]:
+    """Load apiKeyEnv only for the Studio provider already in use, matching base.
 
-    Returns the env names it set, never the values. A ref that is not that
-    provider's apiKeyEnv, or whose base URL does not match the Studio
-    destination that will send the key, is ignored.
+    When adopt=True and nothing is configured, load only the harness default
+    provider's matching key. Returns the env names it set, never the values.
     """
     set_names = []
+    live = (live or provider.which() or "").strip().lower()
+    if live in ("openvault", "none", "cursor", ""):
+        if not adopt:
+            return set_names
+        prefer = (default or {}).get("provider") or ""
+        match = next((p for p in (providers or []) if p.get("id") == prefer), None)
+        live = str((match or {}).get("kind") or "")
+        if not live:
+            return set_names
     wanted: set[str] = set()
-    targets = studio_bases()
+    targets = [t for t in studio_bases() if t["kind"] == live or (live == "custom" and t["kind"] == "custom")]
     for p in providers or []:
         env_name = str(p.get("apiKeyEnv") or "")
         if not ENV_NAME.match(env_name):
             continue
-        base = str(p.get("base") or "")
         kind = p.get("kind") or "custom"
+        if kind != live and not (live == "custom" and kind == "custom"):
+            continue
+        base = str(p.get("base") or "")
         for t in targets:
-            if not t["base"]:
-                continue
-            if bases_match(base, t["base"]) and (t["kind"] == kind or t["kind"] == "custom" or kind == t["kind"]):
+            if t["base"] and bases_match(base, t["base"]):
                 wanted.add(env_name)
     for name in wanted:
         value = (refs or {}).get(name)
@@ -252,22 +262,24 @@ def apply_keys(refs: dict[str, str], providers: list[dict] | None = None) -> lis
     return set_names
 
 
-def apply_studio(providers: list[dict], default: dict | None = None) -> list[str]:
-    """Point Deck Studio at a discovered provider/model it can actually call.
+def apply_studio(providers: list[dict], default: dict | None = None,
+                 *, adopt: bool = False) -> list[str]:
+    """Never set DECK_STUDIO_PROVIDER unless adopt=True and nothing is configured.
 
-    Does not override DECK_STUDIO_PROVIDER or an Ascend key. Sets
-    DECK_STUDIO_LLM_MODEL from the harness default when the live kind matches.
-    Returns the kinds it enabled, never key values.
+    Sets DECK_STUDIO_LLM_MODEL from the harness default when the live kind already
+    matches. Returns the kinds it enabled, never key values.
     """
     enabled = []
     default = default or {}
     live = provider.which()
     prefer = default.get("provider") or ""
     match = next((p for p in providers if p.get("id") == prefer), None)
-    if match and match.get("has_key") and match.get("kind") == live and default.get("model"):
+    if match and match.get("kind") == live and default.get("model"):
         if not os.environ.get("DECK_STUDIO_LLM_MODEL"):
             os.environ["DECK_STUDIO_LLM_MODEL"] = str(default["model"])
             enabled.append("model")
+    if not adopt:
+        return enabled
     if os.environ.get(provider.PROVIDER_ENV) or provider._ascend_key_name():
         return enabled
     if provider.available() and live not in ("openvault", "none"):
@@ -298,6 +310,43 @@ def apply_studio(providers: list[dict], default: dict | None = None) -> list[str
             enabled.append("custom")
             break
     return enabled
+
+
+def pick(store: Path, provider_id: str, model_id: str = "") -> dict:
+    """Make a discovered DSH provider the Studio choice. Persists via connections.save."""
+    from . import connections
+    snap = snapshot(load_keys=False)
+    p = next((x for x in snap["providers"] if x.get("id") == provider_id), None)
+    if not p:
+        raise ValueError(f"unknown DSH provider {provider_id}")
+    kind = p["kind"] if p["kind"] in connections.KINDS else "custom"
+    models = [{"id": m["id"], "max_tokens": 32768, "type": "chat"} for m in p.get("models") or []]
+    mid = str(model_id or "") or (models[0]["id"] if models else "")
+    if mid and mid not in [m["id"] for m in models]:
+        models.insert(0, {"id": mid, "max_tokens": 32768, "type": "chat"})
+    if not mid:
+        raise ValueError("that provider has no model id")
+    cfg = connections.load(store)
+    rows = []
+    ids = [m["id"] for m in models]
+    for row in cfg["providers"]:
+        if row["kind"] == kind:
+            vis = row.get("vision") or ""
+            if vis and vis not in ids:
+                vis = ""
+            rows.append({
+                **row,
+                "base": p.get("base") or row["base"],
+                "model": mid,
+                "models": models or row["models"],
+                "vision": vis,
+                "fallback": [f for f in (row.get("fallback") or []) if f in ids],
+            })
+        else:
+            rows.append(row)
+    connections.save(store, kind, [r for r in rows if r["kind"] == kind])
+    snapshot(load_keys=True)
+    return public(snapshot(load_keys=False))
 
 
 def _skip_live_home(home: Path | None) -> bool:
@@ -332,8 +381,10 @@ def snapshot(home: Path | None = None, profile: str = DEFAULT_PROFILE, *,
     providers = parse_providers(overlay or "")
     default = parse_default_model(overlay or "")
     loaded = []
+    adopt = (os.environ.get("DECK_STUDIO_DSH_KEYS") or "").strip() == "1"
     if load_keys and credentials:
-        loaded = apply_keys(refs_from_credentials(credentials), providers)
+        loaded = apply_keys(refs_from_credentials(credentials), providers,
+                            adopt=adopt, default=default)
     rows = []
     for p in providers:
         env_name = p.get("apiKeyEnv") or ""
@@ -343,7 +394,7 @@ def snapshot(home: Path | None = None, profile: str = DEFAULT_PROFILE, *,
         rows.append({**p, "has_key": has})
     studio = []
     if load_keys:
-        studio = apply_studio(rows, default)
+        studio = apply_studio(rows, default, adopt=adopt)
     return {
         "home": str(root), "profile": profile, "found": bool((overlay or "").strip()),
         "providers": rows, "default": default, "keys_loaded": loaded, "studio": studio,

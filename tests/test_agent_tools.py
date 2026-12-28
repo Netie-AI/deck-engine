@@ -9,7 +9,7 @@ from deck_engine.studio.agent_kit import Kit
 
 def test_read_write_grep_glob(tmp_path):
     (tmp_path / "notes.md").write_text("fictional load 42 percent\n", encoding="utf-8")
-    ws = agent_tools.Workspace(tmp_path)
+    ws = agent_tools.Workspace(tmp_path, write=True)
     text, err = ws.run("read_file", {"path": "notes.md"})
     assert not err and "42" in text
     text, err = ws.run("write_file", {"path": "out/a.json", "text": '{"n": 1}'})
@@ -45,16 +45,23 @@ def test_kit_files_only_when_workspace(tmp_path):
     assert Path(tmp_path / "a.md").is_file()
 
 
-def test_work_ask_passes_workspace_tools(tmp_path, monkeypatch):
+def test_workspace_default_is_readonly(tmp_path):
+    ws = agent_tools.Workspace(tmp_path)
+    assert "write_file" not in {t["name"] for t in ws.tools()}
+    text, err = ws.run("write_file", {"path": "x.md", "text": "no"})
+    assert err
+    kit = Kit(workspace=tmp_path)
+    assert "write_file" not in {t["name"] for t in kit.tools()}
+
+
+def test_workspace_notes_and_ask_not_a_tool_loop(tmp_path, monkeypatch):
     from deck_engine.studio.cases import ai
     from deck_engine.studio.work import desk
-    called = {}
-    monkeypatch.setattr(ai, "ready", lambda: (True, ""))
-    def fake_ask(system, prompt, tools=None, run_tool=None, **k):
-        called["names"] = [t["name"] for t in (tools or [])]
-        return '{"answer": "none", "src": []}', {}
-    monkeypatch.setattr("deck_engine.studio.model.ask", fake_ask)
     (tmp_path / "note.txt").write_text("fictional", encoding="utf-8")
-    got = desk._ask([], tmp_path)("sys", "user", "answer")
-    assert "read_file" in called["names"]
+    notes = desk._workspace_notes(tmp_path)
+    assert "note.txt" in notes
+    monkeypatch.setattr(ai, "ready", lambda: (True, ""))
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask",
+                        lambda system, prompt, n, need: {"answer": "none", "src": []})
+    got = desk._ask([])("sys", "user", "answer")
     assert got["answer"] == "none"

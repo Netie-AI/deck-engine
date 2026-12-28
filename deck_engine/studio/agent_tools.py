@@ -50,11 +50,14 @@ def workspace_root(raw: str | Path | None = None) -> Path:
 
 
 class Workspace:
-    def __init__(self, root: str | Path | None = None):
+    def __init__(self, root: str | Path | None = None, write: bool = False):
         self.root = workspace_root(root)
+        self.write = bool(write)
 
     def tools(self) -> list[dict]:
-        return list(TOOLS)
+        if self.write:
+            return list(TOOLS)
+        return [t for t in TOOLS if t["name"] != "write_file"]
 
     def resolve(self, rel: str) -> Path:
         if not isinstance(rel, str) or not rel.strip():
@@ -78,6 +81,8 @@ class Workspace:
             if name == "read_file":
                 return self._read(inp)
             if name == "write_file":
+                if not self.write:
+                    return "file tools are read-only", True
                 return self._write(inp)
             if name == "grep_search":
                 return self._grep(inp)

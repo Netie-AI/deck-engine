@@ -66,6 +66,20 @@ def attach(app, store: Path) -> None:
             return {"installed": False, "skipped": True, "id": PLUGIN_ID}
         return install_status(home)
 
+    @router.post("/api/dsh/use")
+    def dsh_use(body: dict):
+        """Pick a discovered harness provider and model. Does not run at boot."""
+        pid = str((body or {}).get("provider") or "").strip()
+        mid = str((body or {}).get("model") or "").strip()
+        if not pid:
+            raise HTTPException(422, {"error": "provider is required"})
+        try:
+            rec = dsh_discover.pick(store, pid, mid)
+        except ValueError as e:
+            raise HTTPException(422, {"error": str(e)}) from None
+        state["boot"] = None
+        return rec
+
     app.include_router(router)
     if (os.environ.get("DECK_STUDIO_ENV") or "").strip().lower() != "off":
         _boot()

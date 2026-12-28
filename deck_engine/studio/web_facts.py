@@ -16,12 +16,14 @@ caller that just wants facts.
 from __future__ import annotations
 
 import html as htmlmod
+import http.client
 import ipaddress
 import os
 import re
 import socket
+import ssl
 from typing import Callable
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 from . import provider
 
@@ -52,7 +54,8 @@ _TAG = re.compile(r"<[^>]+>")
 _SENT = re.compile(r"(?<=[.!?。！？])\s+")
 _NUM = re.compile(r"(?<!\w)(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?:\s*%|\s*(?:bn|m|k|million|billion))?(?!\w)", re.I)
 _PRIVATE = re.compile(
-    r"(?i)^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1|0\.0\.0\.0)"
+    r"(?i)^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|"
+    r"100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1|0\.0\.0\.0)"
 )
 
 
@@ -84,8 +87,15 @@ def sanitize_query(q: str) -> str:
     return s
 
 
+def _public_ip(ip) -> bool:
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    return bool(ip.is_global)
+
+
 def public_url(url: str) -> bool:
-    """http(s) URL that is not a private or link-local address."""
+    """http(s) URL that is not a private, shared, loopback or other non-global address."""
     try:
         u = urlparse(str(url or ""))
     except ValueError:
@@ -99,28 +109,35 @@ def public_url(url: str) -> bool:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return True
-    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved)
+    return _public_ip(ip)
 
 
-def resolved_public(url: str) -> bool:
-    """public_url plus DNS: a hostname that resolves to a private or loopback address is refused."""
+def _public_addrs(url: str) -> list[str]:
+    """Resolved IPs for url, all of which must be global. Empty means refuse."""
     if not public_url(url):
-        return False
+        return []
     host = urlparse(url).hostname
     if not host:
-        return False
+        return []
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError:
-        return False
+        return []
+    addrs: list[str] = []
     for info in infos:
         try:
             ip = ipaddress.ip_address(info[4][0])
         except (ValueError, IndexError):
-            return False
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
-            return False
-    return True
+            return []
+        if not _public_ip(ip):
+            return []
+        addrs.append(str(ip))
+    return addrs
+
+
+def resolved_public(url: str) -> bool:
+    """public_url plus DNS: a hostname that resolves to a non-global address is refused."""
+    return bool(_public_addrs(url))
 
 
 def _plain(s: str) -> str:
@@ -129,26 +146,50 @@ def _plain(s: str) -> str:
 
 
 def _http_get(url: str, *, params: dict | None = None, timeout: float = TIMEOUT) -> tuple[int, str, str]:
-    """(status, final_url, text). Network errors become status 0. Private and loopback hops are refused."""
-    import httpx
-    if not resolved_public(url):
-        return 0, url, ""
-
-    def _gate(request: httpx.Request) -> None:
-        if not public_url(str(request.url)):
-            raise httpx.RequestError("refused private URL", request=request)
-
-    try:
-        with httpx.Client(timeout=httpx.Timeout(timeout, connect=4.0), follow_redirects=True,
-                          trust_env=True, headers={"User-Agent": UA},
-                          event_hooks={"request": [_gate]}) as c:
-            r = c.get(url, params=params)
-            if not public_url(str(r.url)):
+    """(status, final_url, text). Connects to the DNS-checked address. Private hops are refused."""
+    from urllib.parse import urlencode
+    current = str(url or "")
+    if params:
+        current = current + ("&" if "?" in current else "?") + urlencode(params)
+    for _ in range(5):
+        addrs = _public_addrs(current)
+        if not addrs:
+            return 0, url, ""
+        ip = addrs[0]
+        u = urlparse(current)
+        port = u.port or (443 if u.scheme == "https" else 80)
+        path = u.path or "/"
+        if u.query:
+            path += "?" + u.query
+        try:
+            if u.scheme == "https":
+                ctx = ssl.create_default_context()
+                conn = http.client.HTTPSConnection(u.hostname, port, timeout=timeout, context=ctx)
+                sock = socket.create_connection((ip, port), timeout)
+                conn.sock = ctx.wrap_socket(sock, server_hostname=u.hostname)
+            elif u.scheme == "http":
+                conn = http.client.HTTPConnection(u.hostname, port, timeout=timeout)
+                conn.sock = socket.create_connection((ip, port), timeout)
+            else:
                 return 0, url, ""
-            text = r.text[: MAX_PAGE * 2] if r.headers.get("content-type", "").startswith("text") else ""
-            return r.status_code, str(r.url), text[:MAX_PAGE]
-    except httpx.HTTPError:
-        return 0, url, ""
+            conn.request("GET", path, headers={"User-Agent": UA, "Host": u.hostname})
+            r = conn.getresponse()
+            loc = r.getheader("Location")
+            if r.status in (301, 302, 303, 307, 308) and loc:
+                conn.close()
+                nxt = urljoin(current, loc)
+                if not resolved_public(nxt):
+                    return 0, url, ""
+                current = nxt
+                continue
+            body = r.read(MAX_PAGE * 2)
+            status = r.status
+            conn.close()
+            text = body.decode("utf-8", errors="replace")[:MAX_PAGE]
+            return status, current, text
+        except OSError:
+            return 0, url, ""
+    return 0, url, ""
 
 
 def _unwrap(href: str) -> str:

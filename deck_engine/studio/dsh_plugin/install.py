@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -60,6 +61,67 @@ def mcp_args() -> list[str]:
     return ["-m", "deck_engine.studio.dsh_plugin.mcp"]
 
 
+def _venv_python(base: Path) -> Path | None:
+    for p in (base / ".venv" / "Scripts" / "python.exe", base / ".venv" / "bin" / "python"):
+        if p.is_file():
+            return p
+    return None
+
+
+def usable_python(root: Path) -> Path:
+    """A Python that can import this checkout's deck_engine. Worktree falls back to ../deck-engine/.venv."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable)
+    named = (os.environ.get("DECK_ENGINE_PYTHON") or "").strip()
+    cands: list[Path] = []
+    if named:
+        cands.append(Path(named))
+    cands.append(Path(sys.executable))
+    for base in (root, root.parent / "deck-engine"):
+        v = _venv_python(base)
+        if v is not None:
+            cands.append(v)
+    seen: set[str] = set()
+    errors = []
+    for py in cands:
+        key = str(py.resolve()) if py.exists() else str(py)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            probe_mcp(str(py), root)
+            return py
+        except RuntimeError as e:
+            errors.append(str(e)[:200])
+    raise RuntimeError(
+        "no Python that can import deck_engine.studio.dsh_plugin.mcp; "
+        "use the .venv of the main checkout or set DECK_ENGINE_PYTHON. "
+        + (errors[-1] if errors else "")
+    )
+
+
+def probe_mcp(py: str, root: Path) -> None:
+    """Fail before writing the overlay if this command cannot start the MCP server."""
+    if getattr(sys, "frozen", False):
+        from . import mcp as m
+        m.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        return
+    env = {**os.environ}
+    old = env.get("PYTHONPATH") or ""
+    env["PYTHONPATH"] = str(root) + (os.pathsep + old if old else "")
+    try:
+        r = subprocess.run(
+            [py, "-c", "from deck_engine.studio.dsh_plugin import mcp; mcp.handle("
+             "{'jsonrpc':'2.0','id':1,'method':'initialize','params':{}})" ],
+            env=env, capture_output=True, timeout=45, text=True,
+        )
+    except OSError as e:
+        raise RuntimeError(f"{py} cannot start: {e}") from e
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or "import failed")[-400:]
+        raise RuntimeError(f"{py} cannot import deck_engine: {err}")
+
+
 def bundled() -> dict:
     """Data files the NetieDeck.exe build must ship."""
     return {"skill": SKILL_SRC.is_file(), "cmd": CMD_SRC.is_file()}
@@ -91,7 +153,8 @@ def _fragment(py: str, root: Path) -> str:
         f"{args}"
         f"        cwd: {root_q}\n"
         f"{env_block}"
-        f"        failOnStartupError: false\n"
+        f"        failOnStartupError: true\n"
+        f"        startupTimeoutMs: 45000\n"
         f"{END}\n"
     )
 
@@ -147,6 +210,11 @@ def _backup(overlay: Path) -> Path | None:
 def install(home: Path | None = None, profile: str = "desktop",
             py: str | None = None, root: Path | None = None) -> dict:
     """Write the MCP overlay and the skill. Existing overlay entries stay."""
+    root = Path(root) if root else engine_root()
+    if py:
+        probe_mcp(py, root)
+    else:
+        py = str(usable_python(root))
     h = dsh_home(home)
     prof = h / "profiles" / profile
     prof.mkdir(parents=True, exist_ok=True)
@@ -159,8 +227,6 @@ def install(home: Path | None = None, profile: str = "desktop",
             "# a top-level YAML array of loader patch entries.\n"
         )
     bak = _backup(overlay)
-    py = py or python_cmd()
-    root = Path(root) if root else engine_root()
     overlay.write_text(patch_overlay(old, py, root), encoding="utf-8", newline="\n")
     skill_dir = h / "skills" / "deck-engine"
     skill_dir.mkdir(parents=True, exist_ok=True)

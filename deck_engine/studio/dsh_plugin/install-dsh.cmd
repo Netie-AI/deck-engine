@@ -23,9 +23,20 @@ echo Company content still uses the intranet model. Web search stays off on that
 exit /b 0
 
 :py
-set "PY=%ROOT%\.venv\Scripts\python.exe"
-if not exist "%PY%" set "PY=python"
+set "PY="
+if exist "%ROOT%\.venv\Scripts\python.exe" set "PY=%ROOT%\.venv\Scripts\python.exe"
+if not defined PY if exist "%ROOT%\..\deck-engine\.venv\Scripts\python.exe" (
+  for %%I in ("%ROOT%\..\deck-engine\.venv\Scripts\python.exe") do set "PY=%%~fI"
+)
+if not defined PY set "PY=python"
 cd /d "%ROOT%"
+"%PY%" -c "import deck_engine.studio.dsh_plugin.mcp"
+if errorlevel 1 (
+  echo This Python cannot import deck_engine. Use the .venv of the main checkout.
+  echo Tried: %PY%
+  echo Root: %ROOT%
+  exit /b 1
+)
 "%PY%" -m deck_engine.studio.dsh_plugin.install install %*
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" exit /b %RC%

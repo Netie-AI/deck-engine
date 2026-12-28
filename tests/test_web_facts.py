@@ -91,6 +91,79 @@ def test_session_cites_into_sets(public_web):
     assert sets[0]["name"] == "web_facts" and sets[0]["rows"][0]["source_url"].startswith("https://")
 
 
+def test_cgnat_and_docs_ranges_refused():
+    assert W.public_url("http://100.64.0.1/") is False
+    assert W.public_url("http://198.51.100.1/") is False
+    assert W.public_url("http://192.0.2.1/") is False
+
+
+def test_resolved_public_refuses_private_dns(monkeypatch):
+    def gai(host, *a, **k):
+        if host == "private.example":
+            return [(2, 1, 6, "", ("10.0.0.1", 0))]
+        return [(2, 1, 6, "", ("93.184.216.34", 0))]
+    monkeypatch.setattr(W.socket, "getaddrinfo", gai)
+    assert W.resolved_public("https://private.example/x") is False
+    assert W.resolved_public("https://example.com/x") is True
+
+
+def test_redirect_dns_checked_before_connect(monkeypatch, public_web):
+    class FakeResp:
+        status = 302
+        def getheader(self, name):
+            return "http://private.example/secret" if name == "Location" else None
+        def read(self, n):
+            return b""
+
+    class FakeConn:
+        def __init__(self, *a, **k):
+            pass
+        def request(self, *a, **k):
+            pass
+        def getresponse(self):
+            return FakeResp()
+        def close(self):
+            pass
+
+    def gai(host, *a, **k):
+        if "private" in str(host):
+            return [(2, 1, 6, "", ("10.0.0.1", 0))]
+        return [(2, 1, 6, "", ("93.184.216.34", 0))]
+
+    seen = []
+
+    def conn(addr, timeout=None):
+        seen.append(addr[0])
+        class Sock:
+            def close(self):
+                pass
+        return Sock()
+
+    monkeypatch.setattr(W.socket, "getaddrinfo", gai)
+    monkeypatch.setattr(W.socket, "create_connection", conn)
+    monkeypatch.setattr(W.http.client, "HTTPConnection", FakeConn)
+    status, _, body = W._http_get("http://example.com/go")
+    assert status == 0 and body == ""
+    assert "10.0.0.1" not in seen
+
+
+def test_http_get_connects_to_resolved_ip(monkeypatch, public_web):
+    seen = {}
+
+    def gai(host, *a, **k):
+        return [(2, 1, 6, "", ("93.184.216.34", 0))]
+
+    def conn(addr, timeout=None):
+        seen["addr"] = addr
+        raise OSError("stop")
+
+    monkeypatch.setattr(W.socket, "getaddrinfo", gai)
+    monkeypatch.setattr(W.socket, "create_connection", conn)
+    status, _, body = W._http_get("http://example.com/")
+    assert seen["addr"][0] == "93.184.216.34"
+    assert status == 0 and body == ""
+
+
 def test_session_refuses_private_url(public_web):
     sess = W.Session(http_get=_http)
     text, err = sess.run("web_fetch", {"url": "http://127.0.0.1/x"})

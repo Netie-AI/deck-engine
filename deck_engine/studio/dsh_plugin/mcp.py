@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 PROTOCOL = "2024-11-05"
+SUPPORTED = ("2024-11-05", "2025-03-26", "2025-11-25")
 SERVER = {"name": "deck-engine", "version": "0.1.0"}
 HOST, PORT = "127.0.0.1", 8795
 MAX_LINE = 4_000_000
@@ -98,42 +100,46 @@ def _render_pptx(spec: dict, dest: Path) -> Path:
     return pptx
 
 
-def _build_deck(args: dict) -> dict:
-    request = str(args.get("request") or "").strip()
-    if not request:
-        return {"ok": False, "errors": ["request is required"]}
-    lang = str(args.get("lang") or "en")
-    pack = str(args.get("pack") or "hw-report")
-    dest = _workdir(args.get("out") if isinstance(args.get("out"), str) else None)
-    briefs = []
+def _files(args: dict) -> list[tuple[str, str]]:
+    out = []
     for i, f in enumerate(args.get("files") or []):
         if not isinstance(f, dict):
             continue
         name = _safe_name(str(f.get("name") or ""), i)
         text = str(f.get("text") or "")
-        if not text.strip():
-            continue
-        briefs.append({"title": Path(name).stem, "body": text[:8000]})
-        (dest / name).write_text(text, encoding="utf-8")
-    if not briefs:
-        briefs = [{"title": request[:80], "body": request[:8000]}]
-    from deck_engine.studio import build, model
-    opts = {
-        "brief": request, "lang": lang, "pack": pack,
-        "source": "example data, not real" if "fictional" in request.lower() or "example" in request.lower() else "DeepSeek Harness",
-        "workspace": str(dest), "web": False, "web_topic": "",
-        "files_brief": briefs, "generate_anyway": True,
-    }
-    got = build.design(opts, [], None, use_model=model.available())
-    if got.get("blocked"):
-        return {"ok": False, "errors": got.get("notes") or ["blocked"], "path": ""}
-    spec = got.get("spec")
-    if not isinstance(spec, dict):
-        return {"ok": False, "errors": ["no spec"], "path": ""}
-    (dest / "spec.json").write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
-    pptx = _render_pptx(spec, dest)
-    return {"ok": True, "path": str(pptx), "spec": str(dest / "spec.json"),
-            "fails": (got.get("report") or {}).get("fails", 0), "notes": got.get("notes") or []}
+        if text.strip():
+            out.append((name, text[:8000]))
+    return out
+
+
+def _build_deck(args: dict) -> dict:
+    request = str(args.get("request") or "").strip()
+    if not request:
+        return {"ok": False, "errors": ["request is required"], "path": ""}
+    dest = _workdir(args.get("out") if isinstance(args.get("out"), str) else None)
+    store = dest / "store"
+    store.mkdir(parents=True, exist_ok=True)
+    from deck_engine.studio.work import desk
+    rec = desk.make_deck(
+        store, request, _files(args),
+        lang=str(args.get("lang") or "en"),
+        pack=str(args.get("pack") or ""),
+    )
+    if rec.get("path"):
+        target = dest / Path(rec["path"]).name
+        try:
+            shutil.copy2(rec["path"], target)
+            rec = {**rec, "path": str(target)}
+        except OSError:
+            pass
+    if rec.get("spec"):
+        try:
+            spec_txt = Path(rec["spec"]).read_text(encoding="utf-8")
+            (dest / "spec.json").write_text(spec_txt, encoding="utf-8")
+            rec = {**rec, "spec": str(dest / "spec.json")}
+        except OSError:
+            pass
+    return rec
 
 
 def _edit_deck(args: dict) -> dict:
@@ -144,30 +150,35 @@ def _edit_deck(args: dict) -> dict:
     if not instruction:
         return {"ok": False, "errors": ["instruction is required"], "path": ""}
     dest = _workdir(args.get("out") if isinstance(args.get("out"), str) else None)
+    store = dest / "store"
+    store.mkdir(parents=True, exist_ok=True)
     slide = args.get("slide")
     if slide is not None:
         try:
             slide = int(slide)
         except (TypeError, ValueError):
             slide = None
-        else:
-            slide = slide - 1 if slide > 0 else None
-    from deck_engine.studio import build, model
-    opts = {
-        "brief": instruction, "lang": str(args.get("lang") or spec.get("lang") or "en"),
-        "pack": str(args.get("pack") or (spec.get("style") or {}).get("pack") or "hw-report"),
-        "workspace": str(dest), "web": False, "web_topic": "", "generate_anyway": True,
-    }
-    if not model.available():
-        return {"ok": False, "errors": ["revising needs a model provider"], "path": ""}
-    got = build.revise(opts, [], spec, instruction, slide)
-    new = got.get("spec")
-    if not isinstance(new, dict):
-        return {"ok": False, "errors": ["no spec"], "path": ""}
-    (dest / "spec.json").write_text(json.dumps(new, ensure_ascii=False, indent=2), encoding="utf-8")
-    pptx = _render_pptx(new, dest)
-    return {"ok": True, "path": str(pptx), "spec": str(dest / "spec.json"),
-            "fails": (got.get("report") or {}).get("fails", 0), "notes": got.get("notes") or []}
+    from deck_engine.studio.work import desk
+    rec = desk.edit_deck(
+        store, spec, instruction,
+        lang=str(args.get("lang") or spec.get("lang") or "en"),
+        slide=slide,
+        pack=str(args.get("pack") or (spec.get("style") or {}).get("pack") or ""),
+    )
+    if rec.get("path"):
+        target = dest / Path(rec["path"]).name
+        try:
+            shutil.copy2(rec["path"], target)
+            rec = {**rec, "path": str(target)}
+        except OSError:
+            pass
+    if rec.get("spec"):
+        try:
+            (dest / "spec.json").write_text(Path(rec["spec"]).read_text(encoding="utf-8"), encoding="utf-8")
+            rec = {**rec, "spec": str(dest / "spec.json")}
+        except OSError:
+            pass
+    return rec
 
 
 def call_tool(name: str, arguments: dict | None) -> dict:
@@ -221,7 +232,7 @@ def handle(msg: dict) -> dict | None:
     if method == "initialize":
         want = str(params.get("protocolVersion") or PROTOCOL)
         return _result(req_id, {
-            "protocolVersion": want if want.startswith("202") else PROTOCOL,
+            "protocolVersion": want if want in SUPPORTED else PROTOCOL,
             "capabilities": {"tools": {}},
             "serverInfo": SERVER,
         })
@@ -242,25 +253,31 @@ def handle(msg: dict) -> dict | None:
     return _result(req_id, error={"code": -32601, "message": f"unknown method {method}"})
 
 
-def _read_message(stdin) -> dict | None:
-    """One newline-delimited JSON-RPC message. Blank lines are skipped."""
+def _read_message(stdin) -> tuple[dict | None, dict | None]:
+    """(msg, parse_error). Both None is EOF. A parse error keeps the server running."""
     while True:
         line = stdin.readline()
         if not line:
-            return None
+            return None, None
         if isinstance(line, str):
             raw = line.encode("utf-8")
         else:
             raw = line
         if len(raw) > MAX_LINE:
-            return None
+            return None, {"jsonrpc": "2.0", "id": None,
+                          "error": {"code": -32700, "message": "parse error"}}
         text = raw.decode("utf-8", errors="replace").strip()
         if not text:
             continue
         try:
-            return json.loads(text)
+            obj = json.loads(text)
         except ValueError:
-            return None
+            return None, {"jsonrpc": "2.0", "id": None,
+                          "error": {"code": -32700, "message": "parse error"}}
+        if not isinstance(obj, dict):
+            return None, {"jsonrpc": "2.0", "id": None,
+                          "error": {"code": -32600, "message": "invalid request"}}
+        return obj, None
 
 
 def _write_message(stdout, msg: dict) -> None:
@@ -273,7 +290,10 @@ def serve(stdin=None, stdout=None) -> None:
     stdin = stdin or sys.stdin.buffer
     stdout = stdout or sys.stdout.buffer
     while True:
-        msg = _read_message(stdin)
+        msg, err = _read_message(stdin)
+        if err is not None:
+            _write_message(stdout, err)
+            continue
         if msg is None:
             return
         reply = handle(msg)

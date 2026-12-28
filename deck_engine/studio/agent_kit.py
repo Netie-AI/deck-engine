@@ -19,7 +19,7 @@ class Kit:
         self.research = research
         self.web = web_facts.Session(http_get=http_get)
         self.workspace = Path(workspace) if workspace else None
-        self.files = agent_tools.Workspace(workspace) if workspace else None
+        self.files = agent_tools.Workspace(workspace, write=False) if workspace else None
 
     def tools(self) -> list[dict]:
         names = []

@@ -69,6 +69,23 @@ def test_api_dsh_status_does_not_recurse(tmp_path, monkeypatch):
     assert body.get("id") == "mcp-deck-engine"
 
 
+def test_api_dsh_use_picks_provider(tmp_path, monkeypatch):
+    home = tmp_path / "dsh"
+    (home / "profiles" / "desktop").mkdir(parents=True)
+    (home / "profiles" / "desktop" / "cordis.patch.yml").write_text(OVERLAY, encoding="utf-8")
+    monkeypatch.setenv("DECK_STUDIO_ENV", "off")
+    monkeypatch.setenv("DSH_HOME", str(home))
+    monkeypatch.delenv("DECK_STUDIO_PROVIDER", raising=False)
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    dsh_bridge.attach(app, tmp_path / "store")
+    c = TestClient(app, base_url="http://127.0.0.1:8795")
+    r = c.post("/api/dsh/use", json={"provider": "deepseek", "model": "deepseek-chat"})
+    assert r.status_code == 200, r.text
+    assert any(p["id"] == "deepseek" for p in r.json()["providers"])
+
+
 def test_boot_failure_does_not_stop_studio(tmp_path, monkeypatch):
     monkeypatch.setenv("DECK_STUDIO_ENV", "on")
     monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
