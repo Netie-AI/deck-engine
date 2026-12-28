@@ -59,7 +59,14 @@ When the model does not answer, the reading by rules stands and the card says so
 
 plan -> `gather` (pages with little to say share one) -> write each page side by side, told only the forms that fit what it shows ->
 `prove` (an unproved figure takes its item out) -> `once` (nothing twice, a total leaves its parts, two values are tiles, close values
-are dots) -> one more round for a page that is half empty -> `arrange`, `visuals.vary`, governance, repair.
+are dots) -> one more round for a page that is half empty -> `compose` (model invents a canvas; `craft.py` scores alignment, spacing,
+hierarchy, density, readability; a miss falls back to `arrange`) -> several distinct layouts (`DECK_STUDIO_DESIGNS`, default 3) ->
+`visuals.vary`, governance, repair. A page that still fails drops its canvas and is arranged. Same-mode with a sample still copies
+the sample (`like`); it does not compose. After the first draw, `judge.py` scores JPEGs when a vision model is there (Ascend's own
+on the plaza; Gemini only as a shim extra) and redesigns a weak page's layout. Extra layouts sit in 成果 for the person to pick.
+
+Dropping files on the front page converts them (`work/convert.py` `fill` after add, intake OCR, `see_facts.py` for pictures). The
+person does not pick a mode. same.py is unchanged: a sample plus "in this format" is still same-mode.
 
 A small model gets short questions, so the same harness works with it. Test loop: ten messy cases with a weak stand-in model, every
 page looked at. What that showed is in the rules above.

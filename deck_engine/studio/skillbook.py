@@ -79,8 +79,12 @@ def _split(text: str) -> tuple[dict, str]:
 def parse(text: str) -> dict:
     meta, body = _split(text)
     trig = [t.strip() for t in re.split(r"[,，、;；]", meta.get("triggers", "").strip("[]")) if t.strip()]
-    return {"name": meta.get("name", "").strip(), "description": meta.get("description", "").strip(),
-            "triggers": [t.strip("\"'") for t in trig], "output": (meta.get("output") or "any").strip().lower(), "body": body.strip()}
+    out = {"name": meta.get("name", "").strip(), "description": meta.get("description", "").strip(),
+           "triggers": [t.strip("\"'") for t in trig], "output": (meta.get("output") or "any").strip().lower(), "body": body.strip()}
+    for k in ("pack", "density", "msg_style"):
+        if (meta.get(k) or "").strip():
+            out[k] = meta[k].strip().strip("\"'")
+    return out
 
 
 def _validate(text: str) -> dict:
@@ -101,15 +105,28 @@ def _validate(text: str) -> dict:
         raise SkillError("output 只能是 " + " / ".join(OUTPUTS))
     if not p["body"]:
         raise SkillError("正文是空的")
+    if p.get("density"):
+        from ..style import DENSITY
+        if p["density"] not in DENSITY:
+            raise SkillError("density 只能是 " + " / ".join(DENSITY))
+    if p.get("pack"):
+        from ..style import list_packs
+        if p["pack"] not in {x["name"] for x in list_packs("deck")}:
+            raise SkillError("pack 不是已有的配色")
     return p
 
 
-def _section(body: str, *words: str) -> list[str]:
+def _section(body: str, *words: str, latin: bool | None = None) -> list[str]:
     out, on = [], False
     for ln in body.split("\n"):
         h = re.match(r"\s{0,3}(#{1,3})(?!#)\s*(.*)$", ln)
         if h:
-            on = any(w in h.group(2).lower() for w in words)
+            title = h.group(2)
+            on = any(w in title.lower() for w in words)
+            if latin is True and not re.search(r"[A-Za-z]", title):
+                on = False
+            if latin is False and re.search(r"[A-Za-z]", title) and not re.search(r"[\u4e00-\u9fff]", title):
+                on = False
         elif on and ln.strip():
             out.append(ln.rstrip())
     return out
@@ -122,15 +139,65 @@ def _body_of(skill) -> str:
     return parse(skill)["body"] if isinstance(skill, str) else skill.get("body") or parse(skill.get("text", ""))["body"]
 
 
-def story(skill) -> list[str]:
+def story(skill, lang: str = "zh") -> list[str]:
     """The lines of the pages section: one page each, in order."""
-    return [(m.group(2) if (m := ITEM.match(ln)) else ln.strip()).strip() for ln in _section(_body_of(skill), "页面", "pages", "story")]
+    latin = (lang or "zh").lower().startswith("en")
+    words = ("pages", "story") if latin else ("页面", "pages", "story")
+    return [(m.group(2) if (m := ITEM.match(ln)) else ln.strip()).strip() for ln in _section(_body_of(skill), *words, latin=True if latin else False)]
 
 
-def questions(skill) -> list[dict]:
+def look(skill) -> dict:
+    """Pack, density and page frame the skill asks for. Empty when it does not say."""
+    p = parse(skill) if isinstance(skill, str) else parse(skill["text"]) if isinstance(skill, dict) and skill.get("text") else skill
+    out = {k: p[k] for k in ("pack", "density", "msg_style") if p.get(k)}
+    blob = "\n".join(_section(_body_of(skill), "样子", "look", "配色"))
+    if blob and "pack" not in out:
+        m = re.search(r"(?:pack|配色)\s*[:：]\s*([a-z0-9-]+)", blob, re.I)
+        if m:
+            out["pack"] = m.group(1).lower()
+    if blob and "density" not in out:
+        m = re.search(r"(?:density|密度)\s*[:：]\s*([a-z]+)", blob, re.I)
+        if m:
+            out["density"] = m.group(1).lower()
+    return out
+
+
+def steps(skill) -> list[str]:
+    """Harness steps this skill wants: design (canvas place), judge (vision score). Default both."""
+    lines = _section(_body_of(skill), "步骤", "steps")
+    if not lines:
+        return ["design", "judge"]
+    blob = "\n".join(lines).lower()
+    out = []
+    if "design" in blob or "排版" in blob or "canvas" in blob:
+        out.append("design")
+    if "judge" in blob or "打分" in blob or "看图" in blob:
+        out.append("judge")
+    return out or ["design", "judge"]
+
+
+def guide(skill, lang: str = "zh") -> str:
+    """The skill text in the person's language. English uses English headings when they exist."""
+    body = _body_of(skill)
+    p = parse(skill) if isinstance(skill, str) else parse(skill.get("text", "")) if isinstance(skill, dict) and skill.get("text") else skill if isinstance(skill, dict) else {}
+    if not (lang or "zh").lower().startswith("en"):
+        return body
+    desc = str((p or {}).get("description") or "")
+    desc = re.sub(r"^[\s\S]*?[\u4e00-\u9fff][\s\S]*?(?:[。.]|\n)\s*", "", desc).strip() or desc
+    bits = [desc]
+    bits += _section(body, "pages", "story", latin=True)
+    bits += _section(body, "question", latin=True)
+    bits += _section(body, "rule", latin=True)
+    bits += _section(body, "length", latin=True)
+    return "\n".join(x for x in bits if x).strip() or desc or body
+
+
+def questions(skill, lang: str = "zh") -> list[dict]:
     """The questions section as [{q, options}]. Options are indented bullets, or "(a / b)" on the line."""
+    latin = (lang or "zh").lower().startswith("en")
+    words = ("question",) if latin else ("问题",)
     out: list[dict] = []
-    for ln in _section(_body_of(skill), "问题", "question"):
+    for ln in _section(_body_of(skill), *words, latin=True if latin else False):
         m = ITEM.match(ln)
         indent = len(ln) - len(ln.lstrip())
         text = (m.group(2) if m else ln).strip()
@@ -207,6 +274,7 @@ def get(store: Path, slug: str) -> dict:
     body = parse(text)["body"]
     return {**_row(store, slug, _off(store)), "text": text, "body": body, "warnings": check(text),
             "questions": questions({"body": body}), "story": story({"body": body}),
+            "look": look({"body": body, **parse(text)}), "steps": steps({"body": body}),
             "files": sorted(p.relative_to(f.parent).as_posix() for p in f.parent.rglob("*") if p.is_file() and p != f)}
 
 
@@ -423,6 +491,8 @@ name: <short Chinese name>
 description: <何时使用，中文一句> <one short English sentence>
 triggers: <4 to 10 words people would type, comma separated>
 output: deck|doc|sheet|app|any
+pack: <optional pack name>
+density: <optional dense|standard|airy|packed>
 ---
 <one line: what this is for>
 ## 页面

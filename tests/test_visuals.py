@@ -107,3 +107,17 @@ def test_a_small_table_of_figures_is_data_a_small_table_of_words_is_not(tmp_path
     a.write_text("站,一月,二月\n" + "\n".join(f"站{i},{i}.5,{i + 1}" for i in range(8)), "utf-8")
     b.write_text("事项,负责人,说明\n" + "\n".join(f"事{i},张三,待定" for i in range(8)), "utf-8")
     assert crunch.data(a) and not crunch.data(b)
+
+
+def test_schedule_and_roles_do_not_invent_gantt_or_raci():
+    assert "gantt" not in V.told(["schedule"])
+    assert "marks" not in V.told(["roles"]) and "marks" not in V.told(["detail"])
+
+
+def test_proof_keeps_compact_figures_dates_and_simple_diffs():
+    facts = [{"id": "H1", "text": "Passenger volume 184,000 versus 160,000 on 14 October 2026",
+              "when": "", "src": [], "type": "info"}]
+    pr = deck_like.Proof(facts, {}, "en")
+    assert pr.ok("184k", ["H1"], "t")
+    assert pr.ok("24,000", ["H1"], "t")
+    assert pr.ok("14 October 2026", ["H1"], "t")

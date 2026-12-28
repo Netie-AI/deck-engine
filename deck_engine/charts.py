@@ -695,7 +695,13 @@ def _bars(spec, w, h, st):
 
 def _bars_core(spec, w, h, st, extra):
     cats = _labels(spec)
-    series = spec["series"]
+    n = max(len(cats), 1)
+    series = []
+    for s in spec["series"]:
+        s = dict(s)
+        vals = list(s.get("values") or [])
+        s["values"] = (vals + [None] * n)[:n]
+        series.append(s)
     kind = spec["chart"]
     colors = _series_colors(spec, st)
     pol = _polish(st)
@@ -709,7 +715,6 @@ def _bars_core(spec, w, h, st, extra):
     if kind != "combo":
         bar_series, line_series = list(range(len(series))), []
     show_legend = spec.get("legend", len(series) > 1 or kind == "combo")
-    n = max(len(cats), 1)
     hl = _hl_set(spec, n)
     vl = _vl(spec)
     labels_on = spec.get("labels", True) if vl is None else bool(vl)

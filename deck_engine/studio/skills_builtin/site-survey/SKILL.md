@@ -39,5 +39,31 @@ output: any
 - 照片只放与结论有关的；遮挡人脸、门禁卡、屏幕内容。
 - 结论保守，条件写清楚。
 
+## Pages
+1. Survey verdict: can install, can with conditions, or cannot.
+2. Site, date, people, scope.
+3. Layout and access, with photo points.
+4. Space and load: measured versus required.
+5. Power: capacity, sockets, redundancy, earth.
+6. Cooling and environment.
+7. Network and cabling.
+8. Move-in and safety: door width, lift, permits.
+9. Gaps: item, as-found, required, owner, date.
+10. Next steps and when to survey again.
+
+## Questions
+- What state is the site in? (live room / being rebuilt / new and unfinished)
+- What records do you have? (photos / measured data / customer drawings / spoken only)
+- Who is the report for? (internal delivery / the customer)
+
+## Rules
+- Label measured, customer-supplied and estimated values.
+- Unmeasured items stay "not surveyed".
+- Marks on photos use the name on the plate, not "here".
+- Conservative verdict, conditions written out.
+
+## Length
+8 to 15 pages.
+
 ## 长度
 8 到 15 页。

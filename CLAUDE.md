@@ -22,7 +22,8 @@ rows) and the engine fetches and binds it at render time (`sources.py`).
    back to qwen4-35b-a3b, vision qwen3.8-27b; the colleague default and the only one for company
    content), DeepSeek (DEEPSEEK_API_KEY), Qwen (DASHSCOPE_API_KEY) or any OpenAI-compatible endpoint
    (DECK_STUDIO_LLM_BASE_URL, _MODEL, _KEY); those send a model id, one model for every job, and a
-   fallback is never silent (usage `fallback_from`) (`studio/provider.py`). Apps call the Cursor
+   fallback is never silent (usage `fallback_from`) (`studio/provider.py`). Gemini is an optional extra
+   for the shim lane only (GEMINI_API_KEY), never for company content. Apps call the Cursor
    Cloud Agents API (CURSOR_API_KEY) or, without it, the same studio model. The intake and gates
    lanes (`intake/`, `gates/`) are studio family too. It reads keys from the environment, never
    stores, logs or returns them, and binds 127.0.0.1 only. Only the studio family imports `studio/`;
@@ -264,7 +265,8 @@ What travels (`share.py`) is structure only and is leak-checked. After a change 
 
 `studio/work/` and `static/work.*`, page `/`: one line and any papers in; deck, document, workbook, app, poster or film out. Chats live in projects
 and share papers and memory; a loose chat can be moved into one. `brief.py` understands the line, `desk.py` makes and changes, `memory.py`
-has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, arrange, vary) and
+has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, compose, arrange,
+vary; several distinct layouts per request, `craft.py` scores them) and
 `visuals.py` (families of forms; a swap loses nothing and needs no model). Skills and connectors: docs/SKILLS-CONNECTORS.md.
 The navigation of every page is `static/shell.js` (one line per page, no numbers); the editors' Chinese labels are `static/zh.js`.
 The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.

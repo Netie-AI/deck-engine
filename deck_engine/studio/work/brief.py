@@ -63,7 +63,8 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     """files: [{id, name, head}]; projects: [{id, name, about}]; runs: finished files of this project, newest first."""
     t = text.strip()
     said = skillbook.match(store, t, None)
-    skill = next(iter(said or ([] if SAME.search(t) else skillbook.match(store, " ".join(f["name"] for f in files), None))), None)
+    names = " ".join(f["name"] + " " + (f.get("head") or "")[:200] for f in files)
+    skill = next(iter(said or ([] if SAME.search(t) else skillbook.match(store, names, None))), None)
     goal = re.search(r"(?:[做弄变转改]成|生成|\b(?:in)?to an?\b)(.+)", t, re.I)
     first = sorted((m.start(), i, k) for i, (k, p) in enumerate(WORDS) for m in [goal and re.search(p, goal[1], re.I)] if m)      # "做成胶片，封面放那张海报" is a deck
     clause = re.split(r"[，,。；;\n]", t)[0].strip(" ！!？?的吧")
@@ -107,7 +108,7 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         near = score[0][1] if score and score[0][0] >= 2 else None
     return {"make": make or "deck", "sure": bool(make), "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
             "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": int(m[2] or m[1]) if m and 2 <= int(m[2] or m[1]) <= 24 else None,
-            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
+            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal", "acceptance", "boq", "delivery-plan", "po-pack", "risk-register", "sow"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
 
 
 def understand(text: str, files: list[dict], projects: list[dict], store: Path, known: str = "", runs: list[dict] = (), here: str = "", ask=None) -> dict:

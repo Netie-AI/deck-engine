@@ -62,6 +62,14 @@ DIRECT = {
     "shim": {"label": "Claude shim", "base": "https://api.anthropic.com/v1",
              "keys": ("DECK_STUDIO_SHIM_KEY", "ANTHROPIC_API_KEY"), "model": "claude-haiku-5-5", "cap": 32000,
              "fallback": ("claude-sonnet-5-6",), "vision": "claude-haiku-5-5", "proxy": True},
+    # Optional extra for the shim lane (GEMINI_API_KEY). Not a Connections kind: the exe selftest and
+    # the settings page stay at ascend / deepseek / qwen / custom. Company content never goes here
+    # (vision_target keeps ascend on the plaza). Set DECK_STUDIO_PROVIDER=gemini to name it.
+    # OpenAI-compatible base needs Authorization: Bearer (x-goog-api-key is 404). Model id is
+    # DECK_STUDIO_LLM_MODEL / _FALLBACK / _VISION_MODEL; defaults below are the plaza-side aliases.
+    "gemini": {"label": "Gemini (optional vision)", "base": "https://generativelanguage.googleapis.com/v1beta/openai",
+               "keys": ("GEMINI_API_KEY",), "model": "gemini-flash-latest", "cap": 16384,
+               "fallback": ("gemini-3.8-flash", "gemini-pro-latest"), "vision": "gemini-3.8-flash", "proxy": True},
     "custom": {"label": "OpenAI-compatible", "base": "",
                "keys": ("DECK_STUDIO_LLM_KEY",), "model": "", "cap": 16384,
                "fallback": (), "vision": "", "proxy": True},
@@ -73,6 +81,8 @@ NAMES = ("openvault",) + tuple(DIRECT) + OFFLINE
 MOCK_DIR_ENV, MOCK_RECORD_ENV = "DECK_STUDIO_MOCK_DIR", "DECK_STUDIO_MOCK_RECORD"
 MOCK_LABELS = ("SIMULATED", "VERIFIED-claude-cli", "VERIFIED-api")
 TIMEOUT_ENV = "DECK_STUDIO_PROVIDER_TIMEOUT"
+CALL_TIMEOUT_ENV = "DECK_STUDIO_CALL_TIMEOUT"
+CHAIN_BUDGET_ENV = "DECK_STUDIO_CHAIN_BUDGET"
 
 
 class ProviderError(Exception):
@@ -131,12 +141,47 @@ def _ascend_key_name() -> str | None:
     return None
 
 
+deadline: float | None = None   # unix time: each complete() stops when this is reached
+call_cap: float | None = None   # override CALL_TIMEOUT for one long call (planning)
+CALL_MIN = 20.0                 # a late step still gets this many seconds; never abort with no deck
+
+
 def timeout() -> float:
-    """Seconds one provider call may take (DECK_STUDIO_PROVIDER_TIMEOUT, default 900)."""
+    """Seconds one provider call may take (DECK_STUDIO_PROVIDER_TIMEOUT, default 900).
+    When `deadline` is set, each call is also capped by DECK_STUDIO_CALL_TIMEOUT
+    (default 60) so one slow call cannot stall the rest. Past the deadline it still
+    gets CALL_MIN so planning can finish instead of raising with nothing saved.
+    `call_cap` lifts the 60s cap for one call (the page plan) without changing the deadline."""
     try:
-        return max(0.01, float(os.environ.get(TIMEOUT_ENV) or 900))
+        base = max(0.01, float(os.environ.get(TIMEOUT_ENV) or 900))
     except ValueError:
         raise ProviderError(f"{TIMEOUT_ENV} must be a number of seconds") from None
+    if deadline is None:
+        return base
+    try:
+        cap = call_cap if call_cap is not None else max(8.0, float(os.environ.get(CALL_TIMEOUT_ENV) or 60))
+    except ValueError:
+        cap = 60.0 if call_cap is None else call_cap
+    left = deadline - time.time()
+    if left <= 0.05:
+        return min(base, CALL_MIN, cap)
+    return max(0.2, min(base, cap, left))
+
+
+def chain_budget() -> float | None:
+    """Wall seconds after a failed attempt, split across the remaining models.
+
+    Unset: no wall; each attempt uses timeout() so a slow healthy call (Ascend) is not cut.
+    Set: the first attempt of each call still gets timeout(); only the walk after a retryable
+    failure is capped, with a reserved slice per remaining model so fallbacks are not starved.
+    """
+    raw = os.environ.get(CHAIN_BUDGET_ENV)
+    if raw is None or str(raw).strip() == "":
+        return None
+    try:
+        return max(0.2, float(raw))
+    except ValueError:
+        raise ProviderError(f"{CHAIN_BUDGET_ENV} must be a number of seconds") from None
 
 
 def mock_dir() -> Path:
@@ -247,6 +292,8 @@ def missing_message() -> str:
         return "no DeepSeek key: set DEEPSEEK_API_KEY in ~/.deck-studio/.env and restart the studio"
     if n == "qwen":
         return "no Qwen key: set DASHSCOPE_API_KEY in ~/.deck-studio/.env and restart the studio"
+    if n == "gemini":
+        return "no Gemini key: set GEMINI_API_KEY (optional extra for the shim lane, never for company content)"
     if n == "custom":
         return ("custom endpoint needs DECK_STUDIO_LLM_BASE_URL and DECK_STUDIO_LLM_MODEL "
                 "(and DECK_STUDIO_LLM_KEY if it asks for one)")
@@ -473,33 +520,86 @@ def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: lis
     start = chain.index(body["model"]) if body["model"] in chain else 0
     last: ProviderError | None = None
     dead: set[str | None] = set()
+    t0, budget, failed = time.time(), chain_budget(), False
     for i in range(start, len(chain)):
         body["model"] = chain[i]
         keys = [k for k in keys_for(chain[i], key_name) if k not in dead]
         if not keys:
             continue
+        left = max(1, len(chain) - i)
         for n, k in enumerate(keys):
             head = {**headers, "Authorization": f"Bearer {os.environ[k]}"} if k and os.environ.get(k) else headers
             for attempt in range(2 if i == start and n == 0 else 1):
+                if failed and budget is not None:
+                    remaining = budget - (time.time() - t0)
+                    if remaining <= 0.05:
+                        raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
+                                            status=last.status if last else None, retryable=False)
+                    wait = min(timeout(), max(0.2, remaining / left))
+                else:
+                    wait = timeout()
                 try:
-                    return _post(url, head, body, trust_env)
+                    return _post(url, head, body, trust_env, wait=wait)
                 except ProviderError as e:
                     last = e
+                    failed = True
                     if e.status in (401, 402, 403):
                         dead.add(k)
                         break
                     if not e.retryable:
                         raise
+                    if e.status == 429:
+                        break               # do not retry the same model on a rate limit
         if last and last.status in (401, 402, 403) and not any(set(keys_for(m, key_name)) - dead for m in chain[i + 1:]):
             raise last                      # no key left that may work: say what the provider said
         fell.append(f"{chain[i]}: {last}")
+    if budget is not None and last is not None and (time.time() - t0) >= budget:
+        raise ProviderError(f"the model chain used its {int(budget)}s budget; last: {last}",
+                            status=last.status if last else None, retryable=False)
     raise ProviderError(f"every model in the chain failed ({', '.join(chain)}); last: {last}",
                         status=last.status if last else None)
+
+
+def _loopback(url: str) -> bool:
+    u = (url or "").strip().lower()
+    return u.startswith(("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost"))
+
+
+def vision_target() -> dict | None:
+    """Where pictures go. Ascend uses the plaza (or the base URL / vision model the person set in
+    Settings / providers.json via DECK_STUDIO_LLM_*). Gemini is opt-in: DECK_STUDIO_PROVIDER=gemini,
+    or the shim lane with GEMINI_API_KEY. None: callers skip."""
+    n = which()
+    if n == "ascend":
+        cfg = direct_config()
+        key = cfg["key_name"] or _ascend_key_name()
+        if not key or not cfg["vision"]:
+            return None
+        return {"name": "ascend", "base": cfg["base"], "vision": cfg["vision"], "cap": cfg["cap"],
+                "proxy": cfg["proxy"], "key_name": key}
+    if n == "gemini" or (n == "shim" and os.environ.get("GEMINI_API_KEY")):
+        d = DIRECT["gemini"]
+        if not os.environ.get("GEMINI_API_KEY"):
+            return None
+        override = (os.environ.get("DECK_STUDIO_LLM_BASE_URL") or "").strip().rstrip("/")
+        base = override if _loopback(override) else d["base"]
+        return {"name": "gemini", "base": base,
+                "vision": os.environ.get("DECK_STUDIO_LLM_VISION_MODEL") or d["vision"],
+                "cap": d["cap"], "proxy": True, "key_name": "GEMINI_API_KEY"}
+    if n in DIRECT:
+        cfg = direct_config()
+        if cfg["vision"] and (cfg["key_name"] and os.environ.get(cfg["key_name"]) or n == "custom" and cfg["base"]):
+            return {"name": n, "base": cfg["base"], "vision": cfg["vision"], "cap": cfg["cap"],
+                    "proxy": cfg["proxy"], "key_name": cfg["key_name"]}
+    return None
 
 
 def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4096) -> tuple[str, dict]:
     """Ask the provider's vision model about pictures (data: URIs or http URLs). For OCR tier 2 and reading
     screenshots. Raises ProviderError when no vision model is configured: callers fall back to a person."""
+    tgt = vision_target()
+    if tgt:
+        return see_at(tgt, prompt, images, system=system, max_tokens=max_tokens)
     if not available():
         raise ProviderError(missing_message())
     if not is_direct():
@@ -508,17 +608,24 @@ def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4
     cfg = direct_config()
     if not cfg["vision"]:
         raise ProviderError("no vision model: set DECK_STUDIO_LLM_VISION_MODEL")
+    return see_at({"name": which(), "base": cfg["base"], "vision": cfg["vision"], "cap": cfg["cap"],
+                   "proxy": cfg["proxy"], "key_name": cfg["key_name"]}, prompt, images,
+                  system=system, max_tokens=max_tokens)
+
+
+def see_at(tgt: dict, prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4096) -> tuple[str, dict]:
+    """Vision call against a target from vision_target(). Never logs the key."""
     headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "deck-studio"}
-    key = os.environ.get(cfg["key_name"]) if cfg["key_name"] else ""
+    key = os.environ.get(tgt["key_name"]) if tgt.get("key_name") else ""
     if key:
         headers["Authorization"] = f"Bearer {key}"
     content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
     msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}]
-    body = {"model": cfg["vision"], "messages": msgs, "max_tokens": min(int(max_tokens), cfg["cap"])}
-    data = _post_chain(cfg["base"] + "/chat/completions", headers, body, [cfg["vision"]], [], cfg["proxy"], cfg["key_name"])
+    body = {"model": tgt["vision"], "messages": msgs, "max_tokens": min(int(max_tokens), tgt["cap"])}
+    data = _post_chain(tgt["base"] + "/chat/completions", headers, body, [tgt["vision"]], [], tgt["proxy"], tgt.get("key_name"))
     total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
     _add_usage(total, data)
-    return _drop_thinking(_text_of(data)), {"model": cfg["vision"], "provider": which(), **total}
+    return _drop_thinking(_text_of(data)), {"model": tgt["vision"], "provider": tgt.get("name") or which(), **total}
 
 
 def _with_schema_note(messages: list[dict], schema: dict) -> list[dict]:
@@ -603,21 +710,22 @@ def asking() -> dict | None:
     return {"n": len(now), "secs": round(time.time() - min(t for t, _ in now), 1), "usual": round(took[len(took) // 2], 1) if len(took) >= 3 else None}
 
 
-def _post(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
+def _post(url: str, headers: dict, body: dict, trust_env: bool = True, wait: float | None = None) -> dict:
     me, t0, who = object(), time.time(), str(body.get("model") or body.get("role") or "")
     FLIGHT[id(me)] = (t0, who)
     try:
-        data = _send(url, headers, body, trust_env)
+        data = _send(url, headers, body, trust_env, wait=wait)
         TOOK[who] = [*TOOK.get(who, []), time.time() - t0][-20:]
         return data
     finally:
         FLIGHT.pop(id(me), None)
 
 
-def _send(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
+def _send(url: str, headers: dict, body: dict, trust_env: bool = True, wait: float | None = None) -> dict:
     import httpx
+    limit = timeout() if wait is None else max(0.01, min(timeout(), float(wait)))
     try:
-        with httpx.Client(timeout=httpx.Timeout(timeout(), connect=min(15.0, timeout())), trust_env=trust_env) as c:
+        with httpx.Client(timeout=httpx.Timeout(limit, connect=min(15.0, limit)), trust_env=trust_env) as c:
             r = c.post(url, json=body, headers=headers)
     except httpx.TimeoutException:
         raise ProviderError(f"the {label()} timed out", retryable=True) from None

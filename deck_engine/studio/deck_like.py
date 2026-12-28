@@ -23,6 +23,7 @@ import json
 import math
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
@@ -489,13 +490,34 @@ JSON only: {"slots": {"t3": [], "g5": [], "p7": {}}, "add": [], "notes": ""}"""
 FORMS = ("tiles", "column", "hbar", "line", "donut", "timeline", "roadmap", "swimlane", "decision", "org", "fishbone", "versus", "layers", "matrix", "marks", "cards", "icons", "table", "process")
 
 
+_together_hold = threading.local()
+_together_lock = threading.Lock()
+_together_gate = None
+_together_n = 0
+
+
 def together(fn, items: list) -> list:
-    """The questions that do not depend on each other go out side by side (DECK_STUDIO_PARALLEL, 3)."""
+    """Independent work side by side (DECK_STUDIO_PARALLEL, 3). Nested pools share that cap."""
     n = max(1, min(8, int(os.environ.get("DECK_STUDIO_PARALLEL") or 3)))
-    if n == 1 or len(items) < 2:
+    if n == 1 or len(items) < 2 or getattr(_together_hold, "on", False):
         return [fn(x) for x in items]
+    global _together_gate, _together_n
+    with _together_lock:
+        if _together_gate is None or _together_n != n:
+            _together_gate, _together_n = threading.BoundedSemaphore(n), n
+        gate = _together_gate
+
+    def wrapped(x):
+        gate.acquire()
+        _together_hold.on = True
+        try:
+            return fn(x)
+        finally:
+            _together_hold.on = False
+            gate.release()
+
     with ThreadPoolExecutor(n) as pool:
-        return list(pool.map(fn, items))
+        return list(pool.map(wrapped, items))
 
 
 def collect(lines: dict[str, str], subject: str, ask, log=lambda t: None, part: int = 14_000) -> list[dict]:
@@ -577,32 +599,148 @@ def _num(v: float) -> str:
     return f"{v:.12g}"
 
 
-def _figs(t: str) -> set[str]:
-    return {m[0].replace(",", "").lstrip("0") or "0" for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", str(t))}
+def _figs(t: str, compact: bool = False) -> set[str]:
+    """Digits, compact thousands (184k), and SI-ish suffixes. Dates keep their day and year.
+    compact: also keep the mantissa (2.76 from '2.76 million') so a source form matches unsuffixed text."""
+    s = str(t)
+    out, covered = set(), []
+    mul = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9,
+           "\u4e07": 1e4, "\u4ebf": 1e8, "\u5343": 1e3}
+    for m in re.finditer(r"(\d+(?:[.,]\d+)?)\s*(k|m|b|thousand|million|billion|\u4e07|\u4ebf|\u5343)\b", s, re.I):
+        n = float(m[1].replace(",", ""))
+        u = m[2].lower() if m[2].isascii() else m[2]
+        v = n * mul.get(u, 1)
+        out.add(str(int(round(v))) if abs(v - round(v)) < 1e-6 else f"{v:g}")
+        if compact:
+            stem = m[1].replace(",", "").lstrip("0") or "0"
+            out.add(stem[:-1] if stem.endswith(".") else stem)
+        covered.append((m.start(), m.end()))
+    for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", s):
+        if any(a <= m.start() and m.end() <= b for a, b in covered):
+            continue
+        out.add(m[0].replace(",", "").lstrip("0") or "0")
+    return out
+
+
+def _year(v: float) -> bool:
+    return abs(v - round(v)) < 1e-9 and 1900 <= v <= 2100
+
+
+def _diffs(nums: set[str]) -> set[str]:
+    """Simple differences of original figures of the same kind (184000 - 160000 = 24000)."""
+    vals = []
+    for x in nums:
+        try:
+            vals.append(float(x))
+        except ValueError:
+            continue
+    extra = set()
+    for i, a in enumerate(vals):
+        for b in vals[i + 1:]:
+            if _year(a) != _year(b):
+                continue
+            hi, lo = (abs(a), abs(b)) if abs(a) >= abs(b) else (abs(b), abs(a))
+            if lo == 0 or hi / lo > 20:
+                continue
+            d = abs(a - b)
+            if d >= 1:
+                extra.add(str(int(d)) if abs(d - round(d)) < 1e-9 else f"{d:g}")
+    return extra
+
+
+_MONTH_NAMES = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
+_DATE = re.compile(
+    rf"(?<![\d.])\b\d{{1,2}}\s+(?:{_MONTH_NAMES})(?:\s+\d{{4}})?\b"
+    r"|\b\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?"
+    r"|\b\d{1,2}[-/]\d{1,2}[-/]\d{4}\b",
+    re.I)
+_MONTH_I = {n: i for i, n in enumerate("january february march april may june july august september october november december".split(), 1)}
+_MONTH_I.update({n[:3]: i for n, i in list(_MONTH_I.items())})
+_MONTH_I["sept"] = 9
+
+
+def _date_keys(s: str) -> set[tuple[int, int, int]]:
+    """(day, month, year) for each date in s. Year 0 means the source wrote the day and month only."""
+    out = set()
+    for m in re.finditer(rf"(?<![\d.])\b(\d{{1,2}})\s+({_MONTH_NAMES})(?:\s+(\d{{4}}))?\b", s, re.I):
+        key = m[2].lower()
+        out.add((int(m[1]), _MONTH_I.get("sept" if key.startswith("sept") else key[:3], 0), int(m[3] or 0)))
+    for m in re.finditer(r"\b(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?", s):
+        out.add((int(m[3]), int(m[2]), int(m[1])))
+    for m in re.finditer(r"\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b", s):
+        a, b, y = int(m[1]), int(m[2]), int(m[3])
+        if b > 12:
+            out.add((b, a, y))
+        else:
+            out.add((a, b, y))
+    return {x for x in out if x[1]}
+
+
+def _date_fits(shown: tuple[int, int, int], when: set[tuple[int, int, int]]) -> bool:
+    """A written date matches a source date: same day and month, year optional on either side."""
+    d, m, y = shown
+    return any(d == a and m == b and (y == 0 or c == 0 or y == c) for a, b, c in when)
+
+
+def _undated(s: str) -> str:
+    """Drop calendar dates so their day and year are not treated as free figures."""
+    rest = s
+    for m in _DATE.finditer(s):
+        rest = rest.replace(m.group(0), " ")
+    return rest
 
 
 class Proof:
     def __init__(self, facts: list[dict], lines: dict[str, str], lang: str):
         self.facts = {f["id"]: f for f in facts}
         self.lines, self.sure = lines, CONFIRM[lang]
-        self.held = {f["id"]: _figs(f["text"] + " " + f["when"]) | _figs(" ".join(lines[i] for i in f["src"])) for f in facts}
+        self.blob = " ".join(f["text"] + " " + f.get("when", "") for f in facts) + " " + " ".join(lines.values())
+        self.when = _date_keys(self.blob)
+        self.raw = {f["id"]: _figs(_undated(f["text"] + " " + f["when"]), True) | _figs(_undated(" ".join(lines[i] for i in f["src"] if i in lines)), True) for f in facts}
+        self.held = {fid: nums | _diffs(nums) for fid, nums in self.raw.items()}
+        self.all = set().union(*self.raw.values()) if self.raw else set()
+        self.all |= _figs(_undated(" ".join(lines.values())), True)
         self.off: list[dict] = []
+
+    def _known(self, shown: str, have: set[str]) -> bool:
+        if shown in have:
+            return True
+        try:
+            v = float(shown)
+        except ValueError:
+            return False
+        for q in have:
+            try:
+                n = float(q)
+            except ValueError:
+                continue
+            if abs(n - v) < 1e-6:
+                return True
+        return False
 
     def ok(self, text: str, src, where: str, small: int = 12) -> bool:
         src = [i for i in (src or []) if i in self.facts]
         t = _plain(str(text)).strip()
         if not t or t == self.sure:
             return bool(t)
-        f = _figs(t)
-        bad = f - set().union(*(self.held[i] for i in src)) if src else f
-        bad = {x for x in bad if not (x.isdigit() and int(x) <= small)}
+        shown_dates = _date_keys(t)
+        if any(not _date_fits(d, self.when) for d in shown_dates):
+            self.off.append({"where": where, "text": t[:160], "why": "date not in the source"})
+            return False
+        for m in re.finditer(r"\b\d{1,3},\d{3}\b", t):
+            n = int(m[0].replace(",", ""))
+            if _year(float(n)) and m[0] not in self.blob:
+                self.off.append({"where": where, "text": t[:160], "why": "invented"})
+                return False
+        rest = _undated(t)
+        f = _figs(rest)
+        have = (set().union(*(self.held[i] for i in src)) if src else set()) | self.all
+        bad = {x for x in f if not self._known(x, have)}
+        bad = {x for x in bad if not (x.isdigit() and 0 < int(x) <= small)}
         if bad:
             self.off.append({"where": where, "text": t[:160], "why": f"{'、'.join(sorted(bad))} is not in the facts it names"})
-        elif not src and len(t) > 24:
-            self.off.append({"where": where, "text": t[:160], "why": "names no fact"})
-        else:
-            return True
-        return False
+            return False
+        return True
 
 
 def _block(b, src, pr: Proof, where: str) -> dict | None:

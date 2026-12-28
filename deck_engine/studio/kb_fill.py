@@ -276,6 +276,8 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
             last = ValueError(f"no '{need}' in the answer" if need else "not a JSON object")
         except Exception as e:      # a cut answer or a busy provider: ask again, then say so
             last = e
+            if getattr(e, "retryable", None) is False:
+                break
             time.sleep(2)
     raise RuntimeError(f"the model gave no usable JSON: {last}")
 
@@ -508,7 +510,10 @@ def patterns(root: Path | None = None) -> list[dict]:
                         "use_for": "", "keywords": " ".join(kinds), "quality": 5, "fidelity": 100, "kind": "chart" if any("chart" in k for k in kinds) else "table" if "table" in kinds else "diagram",
                         "skeleton": hashlib.sha1("|".join(kinds + [str(sl.get("layout"))]).encode()).hexdigest() + "0" * 44, "slots": {"text": [{}] * len(words_), "table": [k for k in kinds if k == "table"],
                         "chart": [k for k in kinds if "chart" in k], "pic": []}, "titles": str(sl.get("title", ""))[:60], "doc_types": [], "when": "", "needs": [], "relation": "",
-                        "moment": "closing" if sl.get("layout") == "closing" else "kpi_dashboard"})
+                        "moment": "closing" if sl.get("layout") == "closing" else guess_moment(
+                            {"nature": ex.get("pattern") or "", "intent": ex.get("use_when") or "",
+                             "what_en": " ".join(kinds) + " " + str(sl.get("layout") or ""),
+                             "kind": sl.get("layout") or "content"})})
     return out
 
 
@@ -958,8 +963,13 @@ class Figures:
         if d == 0 and (v <= 12 or 2015 <= v <= 2035):
             return True
         tol = 0.5 * 10 ** -d + 1e-9
-        k = SCALE.get(scale, 1)
-        return any(abs(q - v) <= tol or (k != 1 and abs(q - v * k) <= tol * k) for q in self.p)
+        ks = [SCALE.get(scale, 1)]
+        if not scale:
+            ks += [1e3, 1e4, 1e6]
+        for k in ks:
+            if any(abs(q - v) <= tol or (k != 1 and abs(q - v * k) <= tol * k) for q in self.p):
+                return True
+        return False
 
 
 def _strings(o):

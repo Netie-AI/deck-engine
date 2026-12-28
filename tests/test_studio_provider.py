@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -37,7 +38,8 @@ def _handler(seen, on_post=None):
         def do_POST(self):
             raw = self.rfile.read(int(self.headers["content-length"]))
             body = json.loads(raw)
-            rec = {"path": self.path, "body": body, "auth": self.headers.get("Authorization") or ""}
+            rec = {"path": self.path, "body": body, "auth": self.headers.get("Authorization") or "",
+                   "goog": self.headers.get("X-Goog-Api-Key") or self.headers.get("x-goog-api-key") or ""}
             seen.append(rec)
             status, data = (on_post(rec) if on_post else _reply())
             self.send_response(status)
@@ -110,7 +112,8 @@ def test_cursor_flag_is_on_only_for_exact_digit_1(monkeypatch):
 DIRECT_NAMES = ("DECK_STUDIO_PROVIDER", "ASCEND_API_KEY", "ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE",
                 "ASCEND_API_TIER", "DECK_STUDIO_LLM_FALLBACK", "DECK_STUDIO_LLM_VISION_MODEL",
                 "DECK_STUDIO_LLM_PROXY", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "QWEN_API_KEY",
-                "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_KEY", "DECK_STUDIO_LLM_MODEL", "DECK_STUDIO_LLM_MAX_TOKENS")
+                "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_KEY", "DECK_STUDIO_LLM_MODEL", "DECK_STUDIO_LLM_MAX_TOKENS",
+                "GEMINI_API_KEY", "DECK_STUDIO_SHIM_KEY", "ANTHROPIC_API_KEY")
 
 
 @pytest.fixture(autouse=True)
@@ -226,6 +229,27 @@ def test_qwen_uses_dashscope_key_and_model_override(monkeypatch):
     assert seen[0]["body"]["model"] == "qwen3.5-flash" and seen[0]["body"]["max_tokens"] == 100
 
 
+def test_gemini_sends_bearer_not_goog_api_key(monkeypatch):
+    seen = []
+    srv = _serve(_handler(seen))
+    try:
+        _no_vault(monkeypatch)
+        monkeypatch.setenv("DECK_STUDIO_PROVIDER", "gemini")
+        monkeypatch.setenv("GEMINI_API_KEY", "test-not-a-real-key")
+        monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}/v1beta/openai")
+        cfg = provider.direct_config()
+        assert cfg["model"] == "gemini-flash-latest"
+        assert cfg["vision"] == "gemini-3.8-flash"
+        assert "gemini-3.8-flash" in cfg["chain"] and "gemini-pro-latest" in cfg["chain"]
+        model.ask("sys", "hi", max_tokens=80)
+    finally:
+        srv.shutdown()
+    assert seen[0]["path"] == "/v1beta/openai/chat/completions"
+    assert seen[0]["auth"] == "Bearer test-not-a-real-key"
+    assert seen[0]["goog"] == ""
+    assert seen[0]["body"]["model"] == "gemini-flash-latest"
+
+
 def test_custom_local_endpoint_needs_no_key_and_drops_thinking(monkeypatch):
     seen = []
     srv = _serve(_handler(seen, lambda rec: _reply("<think>plan the deck</think>\n{\"title\": \"ok\"}")))
@@ -245,7 +269,7 @@ def test_custom_local_endpoint_needs_no_key_and_drops_thinking(monkeypatch):
 def test_unknown_provider_fails_loud(monkeypatch):
     _no_vault(monkeypatch)
     monkeypatch.setenv("OPENVAULT_KEY", "k")
-    for bad in ("gemini", "cursor"):
+    for bad in ("not-a-provider", "cursor"):
         monkeypatch.setenv("DECK_STUDIO_PROVIDER", bad)
         assert model.available() is False
         with pytest.raises(model.ModelError) as ei:
@@ -352,6 +376,48 @@ def test_every_model_failing_names_the_chain(monkeypatch):
     assert "every model in the chain failed" in msg and "qwen3.8-27b" in msg
 
 
+def test_chain_budget_stops_a_rate_limited_walk(monkeypatch):
+    """First model 429 at once; fallbacks share the remaining budget and are not given the full timeout."""
+    def answer(rec):
+        if rec["body"]["model"] == "deepseek-v4.1-flash":
+            return 429, json.dumps({"error": {"message": "rate"}}).encode()
+        time.sleep(8)
+        return 429, json.dumps({"error": {"message": "rate"}}).encode()
+
+    srv = _serve(_handler([], answer))
+    try:
+        _no_vault(monkeypatch)
+        monkeypatch.setenv("ASCEND_API_KEY", "k")
+        monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}/v1")
+        monkeypatch.setenv("DECK_STUDIO_CHAIN_BUDGET", "0.5")
+        monkeypatch.setenv("DECK_STUDIO_PROVIDER_TIMEOUT", "10")
+        t0 = time.time()
+        with pytest.raises(model.ModelError) as ei:
+            model.ask("sys", "hi")
+        assert time.time() - t0 < 2.0
+        assert "budget" in str(ei.value).lower()
+    finally:
+        srv.shutdown()
+
+
+def test_a_slow_healthy_call_is_not_cut_by_the_chain_budget(monkeypatch):
+    def answer(rec):
+        time.sleep(1.2)
+        return _reply()
+
+    srv = _serve(_handler([], answer))
+    try:
+        _no_vault(monkeypatch)
+        monkeypatch.setenv("ASCEND_API_KEY", "k")
+        monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}/v1")
+        monkeypatch.setenv("DECK_STUDIO_CHAIN_BUDGET", "0.4")
+        monkeypatch.setenv("DECK_STUDIO_PROVIDER_TIMEOUT", "5")
+        text, usage = model.ask("sys", "hi")
+    finally:
+        srv.shutdown()
+    assert "ok" in text and usage.get("model")
+
+
 def test_see_sends_pictures_to_the_vision_model(monkeypatch):
     seen = []
     srv = _serve(_handler(seen, lambda rec: _reply("Table: 3 rows")))
@@ -390,6 +456,36 @@ def test_plaza_tier_sends_only_the_named_key(monkeypatch):
     assert seen[0]["auth"] == "Bearer free-key"
     assert seen[1]["auth"] == "Bearer def-key"
     assert "max-key" not in json.dumps(seen)
+
+
+def test_vision_target_keeps_ascend_off_gemini(monkeypatch):
+    _no_vault(monkeypatch)
+    monkeypatch.setenv("ASCEND_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    t = provider.vision_target()
+    assert t and t["name"] == "ascend" and t["vision"] == "qwen3.8-27b"
+    monkeypatch.delenv("ASCEND_API_KEY")
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "shim")
+    monkeypatch.setenv("DECK_STUDIO_SHIM_KEY", "s")
+    t = provider.vision_target()
+    assert t and t["name"] == "gemini" and t["key_name"] == "GEMINI_API_KEY"
+    monkeypatch.delenv("GEMINI_API_KEY")
+    t = provider.vision_target()
+    assert t is None or t["name"] == "shim"
+
+
+def test_vision_target_keeps_providers_json_ascend_url_and_vision(monkeypatch):
+    """connections/providers.json writes DECK_STUDIO_LLM_BASE_URL and _VISION_MODEL; pictures follow them."""
+    _clear(monkeypatch)
+    monkeypatch.setenv("ASCEND_API_KEY", "k")
+    monkeypatch.setenv("DECK_STUDIO_PROVIDER", "ascend")
+    monkeypatch.setenv("DECK_STUDIO_LLM_BASE_URL", "http://plaza.intranet.example:8080/v1")
+    monkeypatch.setenv("DECK_STUDIO_LLM_VISION_MODEL", "qwen3.8-27b")
+    t = provider.vision_target()
+    assert t and t["name"] == "ascend"
+    assert t["base"] == "http://plaza.intranet.example:8080/v1"
+    assert t["vision"] == "qwen3.8-27b"
+    assert t["key_name"] in ("ASCEND_API_KEY", "ASCEND_API_MAX", "ASCEND_API_DEF", "ASCEND_API_FREE")
 
 
 def test_see_without_a_vision_model_fails_loud(monkeypatch):

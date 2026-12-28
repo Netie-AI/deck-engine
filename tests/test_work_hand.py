@@ -162,6 +162,46 @@ def test_a_tile_does_not_show_a_figure_nobody_gave():
     assert hand._filler(page("0"), ok) == ["0 (Cost detail)"] and not hand._filler(page("4"), ok) and not hand._filler(page("TBC"), ok)
 
 
+def test_house_rejects_filler_mix_donut_list_dollar_and_lost_steps():
+    ok = K.Figures("Approve the gearbox by 21 October 2026\nPassengers 184000")
+    filler = {"blocks": [{"type": "chart", "chart": "column", "categories": ["Vessels Returned", "On time"],
+                          "series": [{"name": "x", "values": [0, 91]}]}]}
+    assert any("0 (" in x for x in hand._filler(filler, ok))
+    mix = {"blocks": [{"type": "chart", "chart": "column", "categories": ["Returned", "On-time %"],
+                       "series": [{"name": "Vessels Returned", "values": [0]}, {"name": "On time %", "values": [91]}]}]}
+    assert hand._mix(mix)
+    donut = {"blocks": [{"type": "chart", "chart": "donut", "categories": ["On time", "Overtime", "Fuel"],
+                         "values": [91, 22, 9]}]}
+    assert any("donut" in x for x in hand._mix(donut))
+    lists = {"blocks": [{"type": "table", "columns": [{"key": "a", "label": "A"}], "rows": [{"a": "[24, 26, 23]"}]}]}
+    assert hand._lists(lists)
+    money = {"blocks": [{"type": "kpis", "items": [{"label": "Rev", "value": "$2.76M"}]}]}
+    assert hand._money(money, "Ticket revenue 2.76 million")
+    old = {"title": "Next steps", "takeaway": "Approve the gearbox by 21 October 2026",
+           "blocks": [{"type": "cards", "items": [{"title": "A", "text": "Open a second ticket gate: by 15 November 2026"}]}]}
+    lost = {"title": "Fleet", "blocks": [{"type": "kpis", "items": [{"label": "On time", "value": "91"}]}]}
+    assert hand._keep(old, lost)
+    same_fig = {"title": "Fleet", "takeaway": "",
+                "blocks": [{"type": "kpis", "items": [{"label": "When", "value": "21"}]}]}
+    assert any("date" in x for x in hand._keep(old, same_fig))
+    kept_dates = {"title": "Next", "takeaway": "Approve the gearbox by 21 October",
+                  "blocks": [{"type": "cards", "items": [{"title": "A", "text": "Open a second ticket gate by 15 November 2026"}]}]}
+    assert not hand._keep(old, kept_dates)
+    words_only = {"blocks": [{"type": "chart", "chart": "column", "categories": ["Vessels Returned", "Trips"],
+                              "series": [{"name": "count", "values": [12, 9]}]}]}
+    assert not hand._mix(words_only)
+
+
+def test_house_page_keeps_original_takeaway_when_adapt_omits_it():
+    p = {"title": "Next", "takeaway": "Approve the gearbox by 21 October 2026",
+         "blocks": [{"type": "cards", "items": [{"title": "Gate", "text": "Open a second ticket gate: by 15 November 2026"}]}]}
+    new = {"title": "Next", "takeaway": "", "blocks": p["blocks"]}
+    q = {**p, **{k: str(new.get(k) or p.get(k) or "") for k in ("title", "subtitle", "message", "takeaway")}}
+    assert "Approve" in q["takeaway"]
+    onto = open(hand.__file__, encoding="utf-8").read().split("def _onto", 1)[1].split("def kb_first", 1)[0]
+    assert "or p.get(k) or \"\"" in onto and '"takeaway": ""' not in onto
+
+
 def test_two_values_with_only_a_comma_between_them_are_read():
     assert K.Figures._nums("Score 7 of 9: 4.39,18.6") == [7.0, 9.0, 4.39, 18.6]
     assert K.Figures._nums("12,576 and 182,195,201") == [12576.0, 182195201.0, 182.0, 195.0, 201.0]

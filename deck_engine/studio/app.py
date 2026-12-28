@@ -1830,7 +1830,18 @@ def create_app() -> FastAPI:
         threading.Thread(target=hub.pull_if_due, kwargs={"st": STORE}, daemon=True).start()
 
     from . import kb_pack
-    # shared KB: a pack zip on disk, then the server, then once a day (NetieDeck.exe turns it on; or set the URL)
+    from .cases import share
+    # kit packs next to the program, and a kb-pack zip on disk: no server required (VPN laptop)
+    try:
+        share.install_once(STORE, Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent,
+                           log=lambda *_: None)
+        share.install_once(STORE, Path.cwd(), log=lambda *_: None)
+    except Exception:                    # noqa: BLE001  (a bad pack never stops the studio)
+        pass
+    here = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+    roots = None if getattr(sys, "frozen", False) else [here, Path.cwd()]
+    threading.Thread(target=kb_pack.auto, kwargs={"st": STORE, "log": lambda *_: None, "roots": roots}, daemon=True).start()
+    # shared KB server: once a day only when a URL is set (intranet). Offline otherwise.
     if os.environ.get("DECK_STUDIO_KB_PACK") == "1" or os.environ.get("DECK_STUDIO_KB_PACK_URL"):
         threading.Thread(target=kb_pack.loop, kwargs={"st": STORE, "log": lambda *_: None}, daemon=True).start()
 

@@ -212,6 +212,11 @@ def build(store, pool, render) -> APIRouter:
         pdir(pid)
         return job(chat, desk.look, pid, chat or None, rid, render=render)
 
+    @r.post("/api/work/projects/{pid}/runs/{rid}/pick")
+    def pick(pid: str, rid: str):
+        pdir(pid)
+        return run(desk.pick, pid, rid)
+
     # ---- by hand, page by page
     @r.get("/api/work/projects/{pid}/runs/{rid}/fields/{page}")
     def fields(pid: str, rid: str, page: int):

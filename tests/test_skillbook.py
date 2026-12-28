@@ -13,8 +13,9 @@ from fastapi.testclient import TestClient
 from deck_engine.studio import connectors, skillbook as S
 
 GOOD = "---\nname: Night Shift\ndescription: handover\ntriggers: handover, 交接班\noutput: doc\n---\n## 页面\n1. 概况\n## 问题\n- 谁接班？（早班 / 晚班）\n"
-BUILTINS = ["data-analysis", "design-brief", "dtrb", "minutes", "newcomer-promo", "part-3d", "probation", "project-review", "site-survey",
-            "solution-proposal", "training-deck", "weekly-report"]
+BUILTINS = ["acceptance", "boq", "data-analysis", "delivery-plan", "design-brief", "dtrb", "minutes", "newcomer-promo", "part-3d",
+            "po-pack", "probation", "project-review", "risk-register", "site-survey", "solution-proposal", "sow", "training-deck",
+            "weekly-report", "work-log"]
 
 
 def zipped(files: dict, link: str = "") -> bytes:
@@ -27,6 +28,14 @@ def zipped(files: dict, link: str = "") -> bytes:
             info.external_attr = (stat.S_IFLNK | 0o777) << 16
             z.writestr(info, "/etc/passwd")
     return out.getvalue()
+
+
+def test_skill_look_and_steps_shape_the_harness(tmp_path):
+    s = S.get(tmp_path, "boq")
+    assert s["look"].get("pack") == "huawei-red" and s["look"].get("density") == "dense"
+    assert "design" in s["steps"] and "judge" in s["steps"]
+    assert S.match(tmp_path, "BOQ 配置清单")[0]["slug"] == "boq"
+    assert S.match(tmp_path, "验收 PAC")[0]["slug"] == "acceptance"
 
 
 def test_builtins_are_complete(tmp_path):
@@ -181,7 +190,7 @@ def test_router(tmp_path):
     app = FastAPI()
     app.include_router(S.build(lambda: tmp_path, ask=lambda system, prompt, need: {"skill": GOOD}))
     c = TestClient(app)
-    assert len(c.get("/api/skillbook").json()["skills"]) == 12
+    assert len(c.get("/api/skillbook").json()["skills"]) == 19
     slug = c.post("/api/skillbook", json={"text": GOOD}).json()["slug"]
     assert c.get(f"/api/skillbook/{slug}.zip").content[:2] == b"PK"
     assert c.post(f"/api/skillbook/{slug}/on", json={"on": False}).json()["on"] is False
@@ -192,3 +201,15 @@ def test_router(tmp_path):
     bad = c.get("/api/skillbook/nope")
     assert bad.status_code == 422 and bad.json()["detail"]["error"]
     assert c.post("/api/skillbook/import", content=b"x" * 5_100_000).status_code == 422
+
+
+def test_builtin_skills_answer_in_the_users_language(tmp_path):
+    import re
+    for slug in BUILTINS:
+        sk = S.get(tmp_path, slug)
+        en = S.questions(sk, "en")
+        zh = S.questions(sk, "zh")
+        assert en and all(re.search(r"[A-Za-z]", q["q"]) for q in en), slug
+        assert zh and any(re.search(r"[\u4e00-\u9fff]", q["q"]) for q in zh), slug
+        assert S.guide(sk, "en")
+        assert not re.search(r"[\u4e00-\u9fff]", en[0]["q"])

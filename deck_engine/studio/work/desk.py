@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import random
 import re
 import secrets
@@ -185,6 +186,8 @@ def _heads(d: Path, p: dict, ids: list[str] | None = None) -> list[dict]:
 
 def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambda t: None, render=None) -> dict:
     """What the person typed. Answers with the messages that follow."""
+    from . import convert
+    convert.fill(store, pid)
     d = _dir(store, "projects", pid)
     p = _read(d / "project.json")
     _, c = _chat(store, pid, cid)
@@ -206,7 +209,7 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
     b["here"], b["said"] = not p.get("loose"), text
     if b["kind"]:                       # the skill's own questions come after what the message left open
-        sk = skillbook.questions(skillbook.get(store, b["kind"]))
+        sk = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")
         grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731
         for q in sk:                    # "讲多久？" after "这次培训大概讲多久？" is the same question
             if not any(grams(re.sub(r"\W", "", q["q"]).lower()) & grams(re.sub(r"\W", "", x["q"]).lower()) for x in b["questions"]):
@@ -230,7 +233,11 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
 
 def _facts(store: Path, pid: str, log, record: list) -> tuple[list[dict], dict[str, str]]:
     from doc_studio.like import number
+    from .. import see_facts
+    from . import convert
+    convert.fill(store, pid)
     facts = same.read_facts(store, pid, log, record)
+    facts = see_facts.add(store, pid, facts, log)
     d = _dir(store, "projects", pid)
     return facts, number(same._texts(d, _read(d / "project.json")), "")[0]
 
@@ -250,14 +257,37 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None) -> di
 
 # ------------------------------------------------------------------ making
 
-def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
+PHOTO_ASK = re.compile(r"\bphotos?\b|\bimages?\b|\bpictures?\b|照片|图片|配图", re.I)
+
+
+def _pictures(d: Path, p: dict, query: str = "", ask=None, web: bool = False) -> list[tuple[str, bytes, str]]:
     out = {f["id"] for f in p["files"] if f.get("role") == "sample"}
-    return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
-
-
-def _guide(store: Path, kind: str) -> str:
+    have = [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
+    if have:
+        return have
+    from .. import photos
+    flag = os.environ.get("DECK_STUDIO_PHOTOS")
+    if flag == "0":
+        return []
+    wants = bool(web) or flag == "1" or bool(PHOTO_ASK.search(query or p.get("about") or ""))
+    if not photos.allowed(wants):
+        return []
     try:
-        return skillbook.get(store, kind)["body"][:6000] if kind else ""
+        hits = photos.search(query or p.get("about") or "", n=8)
+        choice = photos.pick(query or p.get("about") or "", hits, ask)
+        if not choice:
+            return []
+        return [photos.take(choice)]
+    except Exception:
+        return []
+
+
+def _guide(store: Path, kind: str, lang: str = "zh") -> str:
+    try:
+        if not kind:
+            return ""
+        sk = skillbook.get(store, kind)
+        return skillbook.guide(sk, lang)[:6000]
     except Exception:
         return ""
 
@@ -356,6 +386,12 @@ def _done(r: dict) -> str:
         n += f"，版式和样例 {R['like']}% 一致"
     if (R.get("kb") or {}).get("pages"):
         n += f"，其中 {R['kb']['pages']} 页用了资料库版式"
+    if (R.get("judge") or {}).get("redesign"):
+        n += f"，{len(R['judge']['redesign'])} 页看图后重排"
+    elif (R.get("judge") or {}).get("ran"):
+        n += "，看过画面"
+    if int(R.get("designs") or 1) > 1:
+        n += f"，另有 {int(R['designs']) - 1} 种排版，打开成果选"
     return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + ("" if R.get("ok") else "有几处要你看一下。")
 
 
@@ -415,12 +451,82 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         last = d / "runs" / (b.get("like_run") or "-") / "pages.json"
         like = _read(last) if b["way"] == "same" else None
         seed = like["seed"] if like else random.randrange(1000)
-        look = (like or {}).get("style") or p.get("look")
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind")), b.get("pages"), look, seed, log, like)
-        if not look:
-            change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
-        r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
-        return _deck(store, pid, r, {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
+        sk_look, sk_steps = {}, ["design", "judge"]
+        try:
+            if b.get("kind"):
+                sk = skillbook.get(store, b["kind"])
+                sk_look, sk_steps = skillbook.look(sk), skillbook.steps(sk)
+        except Exception:
+            pass
+        look = {**sk_look, **((like or {}).get("style") or p.get("look") or {})}
+        asked = pagewise.pack_of(want, b["lang"])
+        if asked:
+            look["pack"] = asked
+        look.setdefault("pack", pagewise.LOOKS[0])
+        look.setdefault("visual_qc", "warn")
+        try:
+            from ... import presets as PR
+            for pre in PR.PRESETS.values():
+                if pre.get("pack") == look.get("pack") and pre.get("craft"):
+                    look.setdefault("craft", pre["craft"])
+                    break
+        except Exception:
+            pass
+        look.setdefault("craft", "pitch")
+        extra = ""
+        try:
+            from .. import lessons, library
+            extra = (lessons.preamble("deck", store) + "\n" + library.text(store, look.get("pack"))).strip()
+        except Exception:
+            extra = ""
+        guide = "\n".join(x for x in (_guide(store, b.get("kind") or "", b.get("lang") or "zh"), extra) if x)
+        budget = pagewise.time_budget()
+        t_design = time.time()
+        until = t_design + budget
+        until_place = until - pagewise.house_reserve(budget)
+        from .. import provider
+        was_deadline = provider.deadline
+        provider.deadline = until_place
+        r = None
+        extra = []
+        try:
+            try:
+                r = pagewise.write(same._texts(d, p), _pictures(d, p, want, _ask(record) if ready() else None, bool(b.get("web"))), want, _ask(record), b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like and os.environ.get("DECK_STUDIO_DESIGN", "1") != "0", until=until_place)
+            except Exception as e:          # noqa: BLE001  (a budget error must still leave a deck)
+                log(f"design: {type(e).__name__}: {str(e)[:120]}")
+                if not (r and r.get("spec") and r.get("pages")):
+                    r = pagewise.write(same._texts(d, p), [], want, lambda *a, **k: {}, b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design=False, until=until_place)
+            r["_judge"] = "judge" in sk_steps and not like
+            r["_ask"] = _ask(record)
+            r["_until"] = until
+            if not look:
+                change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
+            provider.deadline = until
+            r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"], facts), record, log, render, until) if not like else r
+            alts = r.pop("alts", None) or []
+            for a in alts:
+                a["_judge"] = r.get("_judge")
+                a["_ask"] = r.get("_ask")
+                a["_until"] = until
+            how = {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"], facts)}
+            rid = _deck(store, pid, r, how, meta, b["request"], record, t0, log, render)
+            for i, alt in enumerate(alts, 2):
+                if until is not None and time.time() >= until:
+                    break
+                try:
+                    extra.append(_deck(store, pid, alt, {**how, "seed": seed + (i - 1) * 17},
+                                       {**meta, "parent": rid, "what": f"版式 {i}"}, b["request"], record, t0, log, render))
+                except Exception as e:          # noqa: BLE001  (the first layout still stands)
+                    log(f"另一种排版没用上：{type(e).__name__}: {str(e)[:80]}")
+        finally:
+            provider.deadline = was_deadline
+        rd = _dir(store, "projects", pid) / "runs" / rid
+        run = _read(rd / "run.json")
+        run.setdefault("report", {})["designs"] = 1 + len(extra)
+        if extra:
+            run["alts"] = extra
+        _write(rd / "run.json", run)
+        return rid
     if b["make"] == "sheet":
         from . import workbook
         r = workbook.write(facts, lines, want, known, _ask(record), b["lang"], log)
@@ -428,24 +534,50 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     return _doc(store, pid, b, want, known, meta, record, t0, log, render)
 
 
-def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render) -> dict:
-    """The pages of a new deck on designs of the knowledge base, before anything is drawn. A page no design carries keeps its own layout,
-    and when something goes wrong the deck stays as it was written."""
+def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render, until: float | None = None) -> dict:
+    """New decks stand on KB / house designs. Model canvas stays as an alternative if dress misses."""
     from . import hand
     try:
         if not hand.kb_first(store):
             return r
-        log("套用资料库版式")
+        if until is not None and time.time() >= until:
+            log("资料库版式到时间了，先保存已有稿" if lang == "zh" else "house design hit the time budget; saving the placed deck")
+            return r
         pages = json.loads(json.dumps(r["pages"], default=str))
+        todo = list(range(len(pages)))
+        if not todo:
+            return r
+        log("套用资料库版式")
         first = r["first"] + 1
-        done, kb, kept = hand.dress(pages, list(range(len(pages))), first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log)
+        done, kb, kept, refused = hand.dress(pages, todo, first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log, until)
+        note = {"pages": kb, "of": len(pages), "kept": kept, "done": done, "refused": refused}
+        r.setdefault("report", {})["kb"] = note
         if not done:
             return r
-        out = pagewise.finish(pages, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source, log, None, 0, False, 0)
+        out = pagewise.finish(pages, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source, log, None, 0, False, 0, until)
         was, now = r["report"], out["report"]
-        if (now.get("fails") or 0) > (was.get("fails") or 0):
-            return r
-        out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": {"pages": kb, "of": len(pages), "kept": kept}}
+        orig = r["pages"]
+        first = out.get("first") or r.get("first") or 0
+        fail_pages = set()
+        for s in (now.get("slides") or []):
+            if any((x.get("severity") == "fail") for x in (s.get("issues") or [])):
+                fail_pages.add(int(s.get("i") or 0) - first)
+        if fail_pages:
+            mixed = []
+            for i, p in enumerate(out.get("pages") or orig):
+                mixed.append(orig[i] if i in fail_pages and i < len(orig) else p)
+            out["pages"] = mixed
+            try:
+                out["spec"] = pagewise.build_spec(mixed, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source)
+            except Exception:
+                pass
+        if now.get("timed_out"):
+            out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": note}
+            return {**r, **out}
+        if was.get("timed_out"):
+            out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": note, "timed_out": False}
+            return {**r, **out}
+        out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": note}
         return {**r, **out}
     except Exception as e:                      # the deck is written already: a design that fails costs the look, never the deck
         log(f"资料库版式没用上：{type(e).__name__}: {str(e)[:120]}")
@@ -482,22 +614,114 @@ def pptx(rd: Path, render=None) -> Path:
     return f
 
 
+def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None, until: float | None = None) -> dict:
+    """Vision score after the first draw; a weak page is redesigned by the model and re-judged."""
+    if until is not None and time.time() >= until:
+        return r
+    from .. import judge
+    pages, first = r.get("pages") or [], r.get("first") or 0
+    content = {i: shots[i + first] for i in range(len(pages)) if i + first in shots}
+    tongue = pagewise.LANGS.get(how.get("lang") or "zh", "English")
+    j = judge.review(pages, content, log, ask=ask, tongue=tongue, source=how.get("source") or "",
+                     seed=how.get("seed") or 0, style=how.get("style"))
+    r.setdefault("report", {})["judge"] = {k: j[k] for k in ("ran", "redesign", "skip") if k in j}
+    r["report"]["judge"]["pages"] = [{"i": x["i"], "score": x.get("score"), "why": x.get("why"), "skip": x.get("skip")}
+                                     for x in j.get("pages") or []]
+    if not j.get("redesign"):
+        return r
+
+    def mend(pg, wrong):
+        extra = [str(pg.get("_judge_why") or "")] + [str(x) for x in (pg.get("_review_issues") or [])]
+        hint = "Fix these faults from the page review: " + "; ".join(
+            list(wrong)[:8] + [x for x in extra if x][:4])
+        if ask and (pg.get("own") or {}).get("layout") == "canvas":
+            return pagewise.compose(pg, ask, tongue, hint, seed=how.get("seed") or 0,
+                                    source=how.get("source") or "", style=how.get("style") or {})
+        return pg
+
+    try:
+        out = pagewise.finish(pages, r["plan"], how.get("lang") or "zh", how.get("style"), how.get("seed") or 0,
+                              how.get("source") or "", log, mend if ask else None, 2 if ask else 0, vary=False,
+                              until=until)
+        r = {**r, **out, "report": {**(r.get("report") or {}), **(out.get("report") or {}), "judge": r["report"]["judge"]}}
+        more = pagewise.safe_preview(r["spec"], [i + r["first"] for i in j["redesign"]], 1600, until=until).get("images") or {}
+        shots.update(more)
+        reverted = False
+        for i in j["redesign"]:
+            blob = shots.get(i + r["first"])
+            if not blob:
+                continue
+            nxt = judge.score(blob)
+            if nxt.get("skip"):
+                continue
+            old = (r["pages"][i] or {}).get("_judge_old")
+            had = isinstance(r["pages"][i], dict) and "_judge_was" in r["pages"][i]
+            if nxt.get("score") is not None and old is not None and nxt["score"] < old and had:
+                was = r["pages"][i].get("_judge_was")
+                if was is None:
+                    r["pages"][i].pop("own", None)
+                else:
+                    r["pages"][i]["own"] = was
+                reverted = True
+        if reverted:
+            out = pagewise.finish(r["pages"], r["plan"], how.get("lang") or "zh", how.get("style"), how.get("seed") or 0,
+                                  how.get("source") or "", log, mend if ask else None, 2 if ask else 0, vary=False,
+                                  until=until)
+            r = {**r, **out, "report": {**(r.get("report") or {}), **(out.get("report") or {}), "judge": r["report"]["judge"]}}
+            more = pagewise.safe_preview(r["spec"], [i + r["first"] for i in j["redesign"]], 1600, until=until).get("images") or {}
+            shots.update(more)
+    except Exception as e:          # noqa: BLE001  (the first draw stands)
+        log(f"看图重排没用上：{type(e).__name__}: {str(e)[:120]}")
+    for p in r.get("pages") or []:
+        if isinstance(p, dict):
+            p.pop("_judge_was", None)
+            p.pop("_judge_old", None)
+            p.pop("_judge_why", None)
+    return r
+
+
 def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, record: list, t0: float, log, render, only: list[int] | None = None) -> str:
     """Draws the pages and keeps everything needed to change them later without reading the papers again.
     only: the pages (from 1) that differ from the parent; the pictures of the others are taken over and the file follows."""
     log("画出来")
     n, was = len(r["spec"]["slides"]), _dir(store, "projects", pid) / "runs" / (meta.get("parent") or "-")
     keep = [i for i in range(1, n + 1) if only and i not in only and (was / f"p{i:02d}.jpg").is_file()]
-    with render or contextlib.nullcontext():
-        shots = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)["images"]
+    until = r.pop("_until", None)
+    try:
+        with render or contextlib.nullcontext():
+            shots = pagewise.safe_preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600, until=until)["images"]
+    except Exception as e:          # noqa: BLE001  (one bad block must not lose the deck)
+        log(f"preview: {type(e).__name__}: {str(e)[:120]}")
+        try:
+            r["spec"] = pagewise.normalise_spec(r["spec"])
+        except Exception:
+            pass
+        shots = {i: b"\xff\xd8\xff\xd9" for i in range(n) if (i + 1) not in keep}
+    try:
+        from .. import lessons, pagewise as PW
+        issues = list((r.get("report") or {}).get("deck_issues") or [])
+        for s in (r.get("report") or {}).get("slides") or []:
+            issues.extend(s.get("issues") or [])
+        lessons.record("deck", [{**x, "severity": "fail"} if isinstance(x, dict) and x.get("rule") in PW.CRAFT_RULES else x
+                                for x in issues], store)
+    except Exception:
+        pass
+    if r.pop("_judge", False) and not only:
+        r = _judge_deck(r, shots, how, log, ask=r.pop("_ask", None), until=until)
+    r.pop("_ask", None)
     rd = _new_run(store, pid)
     for i, blob in shots.items():
         (rd / f"p{i + 1:02d}.jpg").write_bytes(blob)
     for i in keep:
         shutil.copyfile(was / f"p{i:02d}.jpg", rd / f"p{i:02d}.jpg")
+    for p in r.get("pages") or []:
+        if isinstance(p, dict):
+            p.pop("_judge_was", None)
+            p.pop("_judge_old", None)
+            p.pop("_judge_why", None)
     _write(rd / "pages.json", {"pages": r["pages"], "plan": r["plan"], "boxes": r["boxes"], "first": r["first"], **how})
     _write(rd / "spec.json", r["spec"])
-    rid = _keep(store, pid, "pptx", r["report"], meta, request, record, t0, n, rd)
+    rid = _keep(store, pid, "pptx", r["report"], {**meta, "first": r.get("first") or 0}, request, record, t0, n, rd)
     if only:
         threading.Thread(target=pptx, args=(rd, render), daemon=True).start()
     else:
@@ -826,9 +1050,13 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
     seed = g["seed"] + 1
     pages = g["pages"]
     for i, p in enumerate(pages):
-        if g.get("own"):                                    # a finished example gives up its layouts; a page on a knowledge base design keeps it
+        if p.get("ref"):                                    # a knowledge-base design keeps its canvas
+            continue
+        if g.get("own"):                                    # a finished example gives up its layouts
             p.pop("own", None)
-        if p.get("own"):
+        if (p.get("own") or {}).get("layout") == "canvas":
+            p.pop("own", None)
+        elif p.get("own"):
             continue
         p["k"] += 1
         main = next((b for b in p["blocks"] if visuals.form(b) not in visuals.QUIET), None)
@@ -839,9 +1067,25 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
                 new = visuals.swap({k: v for k, v in main.items() if k != "facts"}, may[(seed + i) % len(may)])
                 main.clear()
                 main.update(new, facts=facts)
-    packs = list(pagewise.LOOKS)
-    pack = packs[(packs.index(g["style"]["pack"]) + 1) % len(packs)] if g["style"].get("pack") in packs else packs[0]
+    packs = pagewise.pack_cycle() or list(pagewise.LOOKS)
+    cur = (g.get("style") or {}).get("pack") or ""
+    pack = packs[(packs.index(cur) + 1) % len(packs)] if cur in packs else packs[0]
+    try:
+        from .. import library
+        library.add_change(store, f"another look: {pack}", "deck", pack)
+    except Exception:
+        pass
     return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, "换了一个样子", [], t0, log, render, seed, {"pack": pack}, True), "换了一个样子：内容和数字没有变，图形、排版和配色换了。")
+
+
+def pick(store: Path, pid: str, rid: str) -> dict:
+    """The person opened this design: later decks follow it."""
+    from .. import library
+    rd, r = _run(store, pid, rid)
+    g = _read(rd / "pages.json") or {}
+    pack = (g.get("style") or {}).get("pack") or ((r.get("how") or {}).get("style") or {}).get("pack")
+    library.add_change(store, f"kept this layout ({r.get('what') or 'design'})", "deck", pack)
+    return {"ok": True}
 
 
 def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: None, kept=(), render=None, files=()) -> dict:

@@ -38,5 +38,31 @@ output: deck
 - 示例数据用虚构的并注明。
 - 口语化，像当面讲。
 
+## Pages
+1. What the learner can do afterwards.
+2. Why it matters: one real work scene.
+3. The map of this topic.
+4. Core ideas: one sentence and one example each.
+5. How-to steps with inputs and results.
+6. A full worked example.
+7. Common mistakes and the fix.
+8. Practice: task, time, how "done" looks.
+9. One-page takeaway.
+10. Further reading and how to ask.
+
+## Questions
+- Who is the learner? (new / some background / mixed)
+- How long? (15 to 30 minutes / 1 hour / half a day)
+- Practice? (yes / demo only / no)
+
+## Rules
+- One point per page. Explain a term the first time.
+- Commands and versions as in the papers; unverified stays labelled.
+- Example data is fictional and says so.
+- Spoken, as if in the room.
+
+## Length
+About 10 to 15 pages for 30 minutes.
+
 ## 长度
 30 分钟约 10 到 15 页。
