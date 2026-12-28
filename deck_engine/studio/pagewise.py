@@ -1412,8 +1412,11 @@ def order(pg: dict) -> list[int]:
     return [b["_i"] for b in arrange([{**b, "_i": i} for i, b in enumerate(pg["blocks"])], pg["k"])[1]]
 
 
+ICON_FALLBACK = ("target", "flag", "layers", "compass", "star", "puzzle", "checklist", "info", "chart-bar", "gauge")
+
+
 def _icons(b: dict) -> None:
-    """All items of a list get an icon that names them, or none does: a row of mixed icons and numbers looks broken."""
+    """Every item in a row keeps an icon: a match if there is one, else an unused fallback, never drop the whole row."""
     from .. import iconpick, icons
     it = [x for x in b.get({"cards": "items", "bullets": "items", "kpis": "items", "diagram": "steps"}.get(b["type"], "-")) or [] if isinstance(x, dict)]
     if not it or b["type"] == "diagram" and b.get("diagram") != "process":
@@ -1421,14 +1424,16 @@ def _icons(b: dict) -> None:
     used, got = set(), []
     for x in it:
         i = x.get("icon") if x.get("icon") in icons.PATHS and x.get("icon") not in used else iconpick.pick(str(x.get("title") or x.get("label") or ""), "", str(x.get("text") or ""), used)[0]
+        if not i or i in used:
+            i = next((n for n in ICON_FALLBACK if n in icons.PATHS and n not in used), None)
         got.append(i)
-        used.add(i)
+        if i:
+            used.add(i)
     for x, i in zip(it, got):
-        x.pop("icon", None)
-        if all(got) and len(set(got)) == len(got):
+        if i:
             x["icon"] = i
-    if not all(got) and b["type"] == "cards" and not any(x.get("value") for x in it):
-        b["numbered"] = True
+        else:
+            x.pop("icon", None)
 
 
 def _frac(b: dict) -> dict | None:
@@ -1861,6 +1866,9 @@ def own_slide(pg: dict, source: str) -> dict:
     own = pg["own"]
     if own.get("layout") == "canvas" and own.get("boxes"):
         boxes = bind_boxes(pg, source)
+        for bx in boxes:
+            if isinstance(bx.get("block"), dict):
+                _icons(bx["block"])
         out = {"layout": "canvas", "boxes": boxes, "kicker": pg.get("chapter") or "", "title": pg.get("title") or "",
                "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "source": source, "notes": pg.get("notes") or ""}
         return {a: v for a, v in _scrub_shown(out, hide).items() if v}

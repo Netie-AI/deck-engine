@@ -467,8 +467,8 @@ SHAPES = {              # form: the fields a writer gives. Short on purpose; the
     "gantt": '{"type":"chart","chart":"gantt","title":"","categories":["task"],"start":[1],"end":[2],"ticks":[{"at":1,"label":"第1周"}]} a milestone has end = start',
     "scatter": '{"type":"chart","chart":"scatter","title":"","x_label":"","y_label":"","points":[{"label":"","x":0,"y":0}],"quadrants":true}',
     "sankey": '{"type":"chart","chart":"sankey","title":"","unit":"","flows":[{"from":"","to":"","value":0}]}',
-    "tiles": '{"type":"kpis","items":[{"label":"","value":"","unit":"","foot":""}]} 2 to 6 figures',
-    "process": '{"type":"diagram","diagram":"process","title":"","steps":[{"label":"","items":["",""]}]} 3 to 7 short steps',
+    "tiles": '{"type":"kpis","items":[{"label":"","value":"","unit":"","foot":"","icon":""}]} 2 to 6 figures',
+    "process": '{"type":"diagram","diagram":"process","title":"","steps":[{"label":"","items":["",""],"icon":""}]} 3 to 7 short steps',
     "swimlane": '{"type":"diagram","diagram":"swimlane","title":"","lanes":["role"],"steps":[{"label":"","text":"","lane":0,"check":false}]} who does which step, 4 to 12 steps',
     "roadmap": '{"type":"diagram","diagram":"roadmap","title":"","phases":[{"when":"","label":"","items":[""],"current":false}]} 3 to 6 phases',
     "stairs": '{"type":"diagram","diagram":"stairs","title":"","stages":[{"label":"","text":""}]} 3 to 5 levels that build on each other',
@@ -487,8 +487,8 @@ SHAPES = {              # form: the fields a writer gives. Short on purpose; the
     "venn": '{"type":"diagram","diagram":"venn","title":"","sets":[{"label":"","items":[""]}],"overlap":{"label":"","items":[""]}} 2 or 3 sets',
     "versus": '{"type":"diagram","diagram":"versus","title":"","left":{"title":""},"right":{"title":""},"rows":[{"label":"aspect","left":"","right":""}]} 3 to 8 rows',
     "marks": '{"type":"table","title":"","columns":[{"key":"a","label":""},{"key":"b","label":"","format":"mark"}],"rows":[{"a":"","b":"R"}]} R A C I, or \u25cf \u25cb \u2713 \u2717, per role or option',
-    "cards": '{"type":"cards","title":"","items":[{"title":"","value":"","unit":"","text":"","points":["",""]}]} 2 to 6; value only when the point has a figure',
-    "icons": '{"type":"bullets","title":"","items":[{"title":"","text":""}]} 3 to 6',
+    "cards": '{"type":"cards","title":"","items":[{"title":"","value":"","unit":"","text":"","points":["",""],"icon":""}]} 2 to 6; value only when the point has a figure',
+    "icons": '{"type":"bullets","title":"","items":[{"title":"","text":"","icon":""}]} 3 to 6',
     "table": '{"type":"table","title":"","columns":[{"key":"a","label":"","format":"text|num|pct|status|delta","unit":""}],"rows":[{"a":""}]} up to 6 columns, 9 rows; numbers as numbers',
 }
 PER_FAMILY = {
