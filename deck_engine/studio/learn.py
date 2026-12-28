@@ -335,7 +335,7 @@ def _text_paras(sh, ctx, px_per_pt: float) -> list[dict]:
         runs = _para_runs(p, sh, ctx, px_per_pt, scale_ or 1.0)
         if not runs:
             continue
-        lines, cur = [[]], None
+        lines = [[]]
         for run in runs:
             bits = re.split(r"[\v\n\x0b]+", run["t"])
             for i, bit in enumerate(bits):
@@ -1306,7 +1306,6 @@ def measure(png: Path | bytes) -> dict:
             a[1] += c[1]
             a[2] += c[2]
     mean = {q: tuple(round(v / pal[q]) for v in sums[q]) for q in pal}
-    total = max(sum(pal.values()), 1)
     palette = [(_hex(mean[c]), round(n / len(px), 4)) for c, n in pal.most_common(8)]
     accent = _accent(im)
     return {"bg": _hex(bg), "ink": round(sum(ink) / len(ink), 4), "grid": grid, "palette": palette, "accent": accent,

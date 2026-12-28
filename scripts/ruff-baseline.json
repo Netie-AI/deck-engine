@@ -67,7 +67,6 @@
   "deck_engine/studio/kb_pack.py E741": 1,
   "deck_engine/studio/learn.py E741": 1,
   "deck_engine/studio/learn.py F601": 1,
-  "deck_engine/studio/learn.py F841": 1,
   "deck_engine/studio/pages.py F401": 1,
   "deck_engine/studio/pages.py F841": 2,
   "deck_engine/studio/prompts.py F401": 2,

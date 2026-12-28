@@ -224,7 +224,7 @@ def _half(c, rng):
 
 @page("night", "万家灯火", "每亮一扇窗就是一个点，越往后越亮", "story", "low", ("series", "share"), ("allhands", "customer", "brochure", "report"))
 def _night(c, rng):
-    f, s = facts(c), c["series"]
+    s = c["series"]
     sky, tower, lit, warm = "#0B1222", "#1B2740", "#8FA3C7", "#FFC857"
     n = len(s)
     x0, gap = 110, 26
@@ -420,7 +420,7 @@ def _bento(c, rng):
 @page("steps", "步步高", "每期一级台阶占满整页，标题坐在空出来的天上", "bold", "low", ("series",), ("allhands", "report", "customer", "brochure"))
 def _steps(c, rng):
     from ..util import mix, text_width
-    f, s = facts(c), c["series"]
+    s = c["series"]
     n = len(s)
     bw = W / n
     peak = max(v for _, v in s)
