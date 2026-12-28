@@ -362,3 +362,22 @@ tracker, research, handbook, quiz; insights, crm and tracker have a checked temp
 - Fix at once instead: a bug in your own change, one that blocks you, lost data, or a wrong figure a customer sees.
 - Security holes, keys and customer data never go in the file. Tell the founder.
 - Say "pre-existing" only after running the old code and seeing it fail there.
+
+## Rule to check (pstack: architecture, then types, then lint that names the fix, then a test)
+
+A rule with no check is a repeat waiting to happen. `python scripts/bug_log.py check` and
+`python scripts/pstack_lint.py check` run in CI. Existing hits are in `scripts/pstack_baseline.json`
+and `scripts/ruff-baseline.json` and can only shrink. Do not rewrite the front page in a lint PR.
+
+| Rule | What enforces it |
+|---|---|
+| BUGS.md line form, and a `[fixed:]` guard that exists | `scripts/bug_log.py check` |
+| New deck pack not in LOOKS and not returned by `pack_cycle()` | `pstack_lint.check_orphan_pack` |
+| New built-in skill whose English questions (`questions(..., "en")` or `## Questions`) are Chinese | `pstack_lint.check_zh_only_skill` |
+| `ok: True` constant next to a `fails` count | `pstack_lint.check_ok_on_failure` (d0c02a9 mcp.py) |
+| `preview()` skips `craft_doms` (front page never runs craft) | `pstack_lint.check_preview_skips_craft` |
+| Static JS does not parse | `tests/test_static_js.py::test_every_static_js_file_parses` (`node --check` on every `static/*.js`) |
+| New ruff findings, or a stale baseline row | `scripts/ruff_gate.py` (baseline can only shrink; gone rows fail) |
+| A failure is shown as a failure | same `ok-on-failure` check; `critic.review` sets `ok` from `fails == 0` |
+| Front-page orphans (photos, lessons, library, variation) | `pstack_baseline.json` flags; they can only become reachable, never more off |
+| Matching non-wiki search hit must be kept | `tests/test_look_up_search.py` (live Wikipedia-only feed is still open) |
