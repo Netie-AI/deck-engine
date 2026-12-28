@@ -226,17 +226,23 @@ def search(query: str, *, http_get: Callable | None = None) -> dict:
     ok, why = allow_web()
     if not ok:
         return {"ok": False, "query": q, "hits": [], "reason": why}
-    get = http_get or _http_get
+    from . import look_up
+    if http_get is None:
+        rows = look_up.search(q)
+        hits = [{"title": r.get("title") or "", "url": r["url"], "snippet": r.get("about") or ""}
+                for r in rows if look_up.is_source(r.get("url") or "")]
+        return {"ok": True, "query": q, "hits": hits[:MAX_HITS],
+                "reason": "" if hits else "no public results"}
+    get = http_get
     status, _, body = get(SEARCH_URL, params={"q": q})
     if status == 0 or not body:
         return {"ok": False, "query": q, "hits": [], "reason": "web search unavailable (offline, VPN or blocked)"}
     if status >= 400:
         return {"ok": False, "query": q, "hits": [], "reason": f"web search answered {status}"}
-    from . import look_up
     hits = []
     for h in parse_search_html(body):
-        blob = (h.get("title") or "") + " " + (h.get("snippet") or "")
-        if look_up.is_source(h["url"]) and look_up.fits(blob, q, .34):
+        row = {"title": h.get("title") or "", "url": h["url"], "about": h.get("snippet") or ""}
+        if look_up.is_source(h["url"]) and look_up.relevant(row, q):
             hits.append(h)
     return {"ok": True, "query": q, "hits": hits, "reason": "" if hits else "no public results"}
 

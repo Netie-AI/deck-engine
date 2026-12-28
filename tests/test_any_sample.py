@@ -431,6 +431,167 @@ def test_injected_get_does_not_call_ddg():
     assert not any("duckduckgo" in u for u in seen)
 
 
+def test_bing_rss_sets_language_market():
+    en = look_up._bing_url("ISO 9001")
+    zh = look_up._bing_url("马来西亚电动车补贴")
+    assert "mkt=en-US" in en and "setlang=en" in en and "%22ISO" in en
+    assert "mkt=zh-CN" in zh and "setlang=zh-Hans" in zh
+    assert "bing.com/search" in en and "format=rss" in en
+
+
+def test_dsh_web_search_plugin_is_detected():
+    overlay = "- name: '@deepseek-ai/dsh-web-search-deepseek'\n  config:\n    apiKeyEnv: DEEPSEEK_API_KEY\n"
+    assert look_up.dsh_web_registered(overlay)
+    assert not look_up.dsh_web_registered("- id: mcp-deck-engine\n")
+    assert not look_up.dsh_web_registered("")
+
+
+def test_deepseek_native_search_blocks_are_hits():
+    body = {"content": [{"type": "web_search_tool_result", "content": [
+        {"type": "web_search_result", "url": "https://www.iso.org/iso-9001-quality-management.html",
+         "title": "ISO 9001 Quality management", "snippet": "ISO 9001 quality management systems"},
+        {"type": "web_search_result", "url": "https://duckduckgo.com/ISO_9001", "title": "ddg"},
+    ]}]}
+    got = look_up.backed_hits("ISO 9001", native=lambda q: body)
+    assert [x["url"] for x in got] == ["https://www.iso.org/iso-9001-quality-management.html"]
+
+
+def test_gemini_grounding_chunks_are_hits():
+    body = {"candidates": [{"groundingMetadata": {"groundingChunks": [
+        {"web": {"uri": "https://www.iso.org/standard/62085.html", "title": "ISO 9001"}}]}}]}
+    got = look_up.backed_hits("ISO 9001", native=lambda q: body)
+    assert got and got[0]["url"] == "https://www.iso.org/standard/62085.html"
+
+
+def test_wiki_official_refs_become_non_wiki_hits(monkeypatch):
+    look_up._CACHE.clear()
+    wiki = json.dumps({"query": {"search": [
+        {"title": "ISO 9001", "snippet": "ISO 9001 quality management systems"}]}})
+    parse = json.dumps({"parse": {"title": "ISO 9000 family", "externallinks": [
+        "https://www.iso.org/iso-9001-quality-management.html",
+        "https://doi.org/10.1108/09544780210439734"]}})
+    entity = json.dumps({"entities": {"Q1060682": {"claims": {
+        "P856": [{"mainsnak": {"datavalue": {"value": "https://www.iso.org/standard/62085.html"}}}]}}}})
+    wd = json.dumps({"search": [{"label": "ISO 9001", "concepturi": "http://www.wikidata.org/entity/Q1060682",
+                                 "description": "international standard ISO 9001"}]})
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", b'<?xml version="1.0"?><rss><channel></channel></rss>'
+        if "list=search" in url:
+            return url, "application/json", wiki.encode()
+        if "action=parse" in url:
+            return url, "application/json", parse.encode()
+        if "wbgetentities" in url:
+            return url, "application/json", entity.encode()
+        if "wbsearchentities" in url:
+            return url, "application/json", wd.encode()
+        if "duckduckgo" in url:
+            return url, "text/html", b"Unfortunately, bots use DuckDuckGo too"
+        if "opensearch" in url:
+            return url, "application/json", b'["q", [], [], []]'
+        raise connectors.ConnectorError(url[:80])
+
+    monkeypatch.setattr(look_up.connectors, "fetch_public", get)
+    hits = look_up.search("ISO 9001", get=look_up.connectors.fetch_public)
+    urls = [x["url"] for x in hits]
+    assert "https://www.iso.org/iso-9001-quality-management.html" in urls
+    assert "https://www.iso.org/standard/62085.html" in urls
+    assert not any("doi.org" in u for u in urls)
+
+
+def test_model_proposed_official_sites_are_kept(monkeypatch):
+    look_up._CACHE.clear()
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", b'<?xml version="1.0"?><rss><channel></channel></rss>'
+        if "wikipedia" in url or "wikidata" in url or "duckduckgo" in url:
+            return url, "application/json", b'{"query": {"search": []}, "search": [], "RelatedTopics": []}'
+        raise connectors.ConnectorError(url[:80])
+
+    def ask(system, prompt, need):
+        assert need == "urls"
+        return {"urls": ["https://www.iso.org/iso-9001-quality-management.html",
+                         "https://en.wikipedia.org/wiki/ISO_9001"]}
+
+    monkeypatch.setattr(look_up.connectors, "fetch_public", get)
+    hits = look_up.search("ISO 9001", get=look_up.connectors.fetch_public, ask=ask)
+    urls = [x["url"] for x in hits]
+    assert "https://www.iso.org/iso-9001-quality-management.html" in urls
+    assert not any("wikipedia.org" in u and "iso.org" not in u for u in urls if "iso.org" in (u or ""))
+
+
+def test_429_is_retried_and_does_not_fail_the_search(monkeypatch):
+    look_up._CACHE.clear()
+    n = {"wiki": 0}
+    wiki = json.dumps({"query": {"search": [
+        {"title": "ISO 9001", "snippet": "ISO 9001 quality management systems"}]}})
+    waits = []
+
+    def get(url, cap=0):
+        if "list=search" in url:
+            n["wiki"] += 1
+            if n["wiki"] < 3:
+                raise connectors.ConnectorError("对方返回 429")
+            return url, "application/json", wiki.encode()
+        if "bing.com" in url:
+            raise connectors.ConnectorError("对方返回 429")
+        if "duckduckgo" in url:
+            return url, "text/html", b"Unfortunately, bots use DuckDuckGo too"
+        if "wikidata" in url or "opensearch" in url or "action=parse" in url:
+            raise connectors.ConnectorError("对方返回 429")
+        raise connectors.ConnectorError(url[:80])
+
+    monkeypatch.setattr(look_up, "_wait", lambda s: waits.append(s))
+    monkeypatch.setattr(look_up.connectors, "fetch_public", get)
+    hits, warn = look_up.search("ISO 9001", get=look_up.connectors.fetch_public, report=True, lang="en")
+    assert waits and n["wiki"] == 3
+    assert hits and any("wikipedia.org" in x["url"] for x in hits)
+    assert warn  # bing 429 / ddg challenge, wiki-only
+
+
+def test_hostname_title_official_page_is_saved(tmp_path):
+    """A wiki external ref titled only as the host (ico.org) is kept when the page is about the query."""
+    ico = ("<html><title>ICO</title><body>" +
+           ("Coffee prices in Brazil reported by the International Coffee Organization. " * 16) +
+           "</body></html>")
+    wiki_html = ("<html><title>Economics of coffee</title><body>" +
+                 ("Coffee prices in Brazil. " * 16) + "</body></html>")
+    rss = ('<?xml version="1.0"?><rss><channel>'
+           '<item><title>Economics of coffee</title><link>https://en.wikipedia.org/wiki/Economics_of_coffee</link>'
+           '<description>Coffee prices in Brazil</description></item>'
+           '<item><title>www.ico.org</title><link>https://www.ico.org/prices/p.htm</link>'
+           '<description>Coffee prices in Brazil official series</description></item>'
+           '</channel></rss>')
+
+    def get(url, cap=0):
+        if "bing.com" in url:
+            return url, "text/xml", rss.encode()
+        if "ico.org" in url:
+            return url, "text/html; charset=utf-8", ico.encode()
+        if "wikipedia.org/wiki" in url:
+            return url, "text/html; charset=utf-8", wiki_html.encode()
+        if "wikipedia.org" in url:
+            return url, "application/json", b'{"query": {"search": []}}'
+        raise connectors.ConnectorError(url[:80])
+
+    pid = same.new_project(tmp_path, "coffee", "")["id"]
+    r = look_up.gather(tmp_path, pid, "Search the web for coffee prices in Brazil and make a report",
+                       True, "en", None, get=get)
+    urls = [p["url"] for p in r["pages"]]
+    assert "https://www.ico.org/prices/p.htm" in urls
+
+
+def test_snippet_keeps_a_page_whose_title_lacks_query_words():
+    row = {"title": "Rice", "url": "https://en.wikipedia.org/wiki/Rice",
+           "about": "Climate change effects on rice yields in monsoon Asia"}
+    assert look_up.relevant(row, "climate change effects on rice yields")
+    assert look_up._maybe_fetch(row, "climate change effects on rice yields")
+    got = look_up._rank([row], "climate change effects on rice yields", None)
+    assert got and got[0]["url"].endswith("/Rice")
+
+
 def test_private_addresses_are_refused():
     for u in ("https://127.0.0.1/x", "https://192.168.1.4/", "https://localhost/"):
         with pytest.raises(connectors.ConnectorError):

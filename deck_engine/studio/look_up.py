@@ -41,9 +41,22 @@ DDG_LITE = "https://lite.duckduckgo.com/lite/?q={q}"
 DDG_API = "https://api.duckduckgo.com/?q={q}&format=json&no_html=1&skip_disambig=1"
 OPEN = "https://LANG.wikipedia.org/w/api.php?action=opensearch&format=json&limit=5&search={q}"
 WIKIDATA = "https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=LANG&limit=5&search={q}"
+PARSE = ("https://LANG.wikipedia.org/w/api.php?action=parse&page={page}"
+         "&prop=externallinks&redirects=1&format=json")
+ENTITY = "https://www.wikidata.org/w/api.php?action=wbgetentities&ids={id}&props=claims&format=json"
+DEEPSEEK_MSG = "https://api.deepseek.com/anthropic/v1/messages"
 CHALLENGE = re.compile(r"bots use duckduckgo|enable javascript|access denied|captcha|unusual traffic", re.I)
 WIKI_HOST = re.compile(r"(?:^|\.)(?:wikipedia|wikimedia|wikidata)\.org$", re.I)
 DDG_HOST = re.compile(r"(?:^|\.)duckduckgo\.com$", re.I)
+PAPER_HOST = re.compile(
+    r"(?:^|\.)(?:doi\.org|dx\.doi\.org|springer\.com|wiley\.com|sciencedirect\.com|"
+    r"jstor\.org|nih\.gov|pubmed\.ncbi\.nlm\.nih\.gov|google\.com|googleapis\.com|"
+    r"archive\.org|hdl\.handle\.net|researchgate\.net|youtube\.com|worldcat\.org|"
+    r"semanticscholar\.org|proquest\.com|webcitation\.org|gutenberg\.org|"
+    r"merriam-webster\.com|britannica\.com)$", re.I)
+DSH_WEB_MARK = re.compile(
+    r"dsh-web-search-deepseek|web-search-deepseek|@deepseek-ai/dsh-web-search", re.I)
+QID = re.compile(r"\bQ\d+\b")
 WARN_WIKI = {
     "zh": "搜索引擎被拦或答非所问，结果只有维基百科。把网址贴进要求，或设置 DECK_STUDIO_SEARCH_URL。",
     "en": "Search engines were blocked or off-topic; only Wikipedia remains. Paste URLs into the request, or set DECK_STUDIO_SEARCH_URL.",
@@ -59,6 +72,12 @@ Leave out names of private persons, phone numbers, and account or order numbers.
 JSON only: {"queries": [""]}"""
 RANK = """These are web search hits for one query. Keep the rows that are about the query; drop off-topic or empty ones.
 JSON only: {"keep": [0]}  (0-based indexes, at least one if any row fits)"""
+OFFICIAL = """Name 2 to 6 official public https homepages for this subject: the standards body, the agency, the documentation site.
+Not Wikipedia, not a search engine, not a news article, not a paper paywall.
+JSON only: {"urls": ["https://..."]}"""
+CACHE_TTL = 600.0
+_CACHE: dict[str, tuple[float, bytes]] = {}
+_wait = time.sleep
 
 
 def links(said: str) -> list[str]:
@@ -152,6 +171,310 @@ def is_source(url: str) -> bool:
     return u.startswith("https://") and not _ddg_host(u)
 
 
+def _env_off() -> bool:
+    return (os.environ.get("DECK_STUDIO_ENV") or "").strip().lower() == "off"
+
+
+def _bing_url(q: str) -> str:
+    """Bing RSS with a language market. Without mkt, Bing answers from the laptop's
+    region (horse racing, local shops) instead of the query."""
+    zh = bool(re.search(r"[\u3400-\u9fff]", q))
+    mkt, sl = ("zh-CN", "zh-Hans") if zh else ("en-US", "en")
+    qq = (q or "").strip()
+    if CODE.search(qq) and len(_words(qq)) <= 2:
+        qq = f'"{qq}"'
+    return f"https://www.bing.com/search?format=rss&q={quote(qq)}&mkt={mkt}&setlang={sl}"
+
+
+def _is_429(e: BaseException) -> bool:
+    return " 429" in f" {e}" or str(e).endswith("429") or "429" in str(e)
+
+
+def _cached_get(get, url: str, cap: int = 3_000_000) -> bytes:
+    """GET with a short cache (real fetcher only) and 429 backoff. One rate limit must not drop the whole search."""
+    key = (id(get), url)
+    now = time.monotonic()
+    hit = _CACHE.get(key)
+    if hit and now - hit[0] < CACHE_TTL:
+        return hit[1]
+    last: BaseException | None = None
+    for i in range(3):
+        try:
+            blob = get(url, cap)[2]
+            _CACHE[key] = (time.monotonic(), blob)
+            return blob
+        except (connectors.ConnectorError, httpx.HTTPError, OSError) as e:
+            last = e
+            if _is_429(e) and i < 2:
+                _wait(1.0 * (2 ** i))
+                continue
+            raise
+    raise last or connectors.ConnectorError("对方返回 429")
+
+
+def _paper(url: str) -> bool:
+    host = (urlsplit(url or "").hostname or "").lower()
+    return bool(host) and bool(PAPER_HOST.search(host))
+
+
+def _as_https(url: str) -> str:
+    """Official refs often list http://iso.org/...; try https. Wiki-family still uses _https."""
+    u = (url or "").strip()
+    if u.startswith("http://"):
+        return "https://" + u[7:]
+    return _https(u)
+
+
+def _blob(x: dict) -> str:
+    return f"{x.get('title') or ''} {x.get('about') or ''} {x.get('snippet') or ''}"
+
+
+def relevant(x: dict, q: str, page: str = "") -> bool:
+    """Title plus snippet, or the fetched page. A title that lacks the query words can still count."""
+    if _off_code(x.get("title") or "", q):
+        return False
+    if fits(_blob(x), q, .34):
+        return True
+    return bool(page) and fits(page, q, .25)
+
+
+def _maybe_fetch(x: dict, q: str) -> bool:
+    """Keep a hit long enough to read the page, even when the title is a short name."""
+    if not is_source(x.get("url") or "") or _off_code(x.get("title") or "", q):
+        return False
+    if fits(_blob(x), q, .34) or fits(x.get("about") or "", q, .25):
+        return True
+    u = (x.get("url") or "").lower()
+    return any(w in u for w in _words(q) if len(w) >= 4)
+
+
+def dsh_web_registered(overlay: str | None = None) -> bool:
+    """True when DeepSeek Harness mounts its web search plugin (dsh-web-search-deepseek)."""
+    text = overlay
+    if text is None:
+        if _env_off():
+            return False
+        try:
+            from .dsh_plugin.install import dsh_home
+            p = dsh_home() / "profiles" / "desktop" / "cordis.patch.yml"
+            text = p.read_text(encoding="utf-8")
+        except OSError:
+            return False
+    return bool(DSH_WEB_MARK.search(text or ""))
+
+
+def _qid(url: str) -> str:
+    m = re.search(r"/entity/(Q\d+)|/wiki/(Q\d+)", url or "", re.I)
+    return (m.group(1) or m.group(2)) if m else ""
+
+
+def _wiki_official(q: str, get, lang: str, rows: list[dict]) -> list[dict]:
+    """Official website (Wikidata P856) and Wikipedia external refs of matching entries."""
+    titles, qids, out, seen = [], [], [], set()
+    for x in rows:
+        u = x.get("url") or ""
+        if "wikidata.org" in u:
+            i = _qid(u)
+            if i and i not in qids:
+                qids.append(i)
+        elif _wiki(u):
+            t = (x.get("title") or "").strip()
+            if t and t not in titles:
+                titles.append(t)
+    for title in titles[:4]:
+        wd = WIKIDATA.replace("LANG", lang).replace("{q}", quote(title))
+        try:
+            blob = _cached_get(get, wd)
+            for row in json.loads(blob).get("search") or []:
+                i = str((row or {}).get("id") or "")
+                if QID.fullmatch(i) and i not in qids:
+                    qids.append(i)
+        except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
+            pass
+    for title in titles[:4]:
+        url = PARSE.replace("LANG", lang).replace("{page}", quote(title))
+        try:
+            blob = _cached_get(get, url)
+            links = (json.loads(blob).get("parse") or {}).get("externallinks") or []
+        except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
+            continue
+        for href in links:
+            u = _as_https(str(href or ""))
+            if not is_source(u) or _wiki(u) or _paper(u) or u in seen:
+                continue
+            seen.add(u)
+            host = urlsplit(u).hostname or u
+            out.append({"title": str(host), "url": u,
+                        "about": f"{title} official or external reference ({host}) {q}"})
+    for qid in qids[:4]:
+        url = ENTITY.replace("{id}", quote(qid))
+        try:
+            blob = _cached_get(get, url)
+            ent = (json.loads(blob).get("entities") or {}).get(qid) or {}
+            claims = ent.get("claims") or {}
+        except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
+            continue
+        for c in claims.get("P856") or []:
+            val = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+            u = _as_https(str(val or ""))
+            if not is_source(u) or _wiki(u) or _paper(u) or u in seen:
+                continue
+            seen.add(u)
+            host = urlsplit(u).hostname or u
+            out.append({"title": str(host), "url": u,
+                        "about": f"Wikidata official website for {qid} ({host}) {q}"})
+    w = _words(q)
+    scored = []
+    for x in out:
+        blob = (x["url"] + " " + (x.get("about") or "")).lower()
+        score = sum(t in blob for t in w)
+        host = (urlsplit(x["url"]).hostname or "").lower()
+        if host.endswith((".gov", ".int", ".org", ".edu")):
+            score += 1
+        scored.append((score, x))
+    scored.sort(key=lambda t: -t[0])
+    picked = [x for s, x in scored if s > 0][:8]
+    return picked or [x for _, x in scored[:4]]
+
+
+def _parse_native(obj) -> list[dict]:
+    """DeepSeek web_search_tool_result blocks, or a Gemini grounding chunk list."""
+    rows = []
+    if isinstance(obj, list):
+        for x in obj:
+            if isinstance(x, dict) and x.get("url"):
+                rows.append({"title": str(x.get("title") or ""), "url": _as_https(str(x["url"])),
+                             "about": str(x.get("about") or x.get("snippet") or "")})
+        return rows
+    if not isinstance(obj, dict):
+        return []
+    for block in obj.get("content") or []:
+        if not isinstance(block, dict) or block.get("type") != "web_search_tool_result":
+            continue
+        for item in block.get("content") or []:
+            if not isinstance(item, dict):
+                continue
+            kind = item.get("type") or "web_search_result"
+            if kind != "web_search_result":
+                continue
+            u = _as_https(str(item.get("url") or ""))
+            if is_source(u):
+                rows.append({"title": str(item.get("title") or ""), "url": u,
+                             "about": str(item.get("snippet") or "")})
+    cand = obj.get("candidates") or []
+    if cand and isinstance(cand, list) and isinstance(cand[0], dict):
+        g = ((cand[0].get("groundingMetadata") or {}).get("groundingChunks") or [])
+        for ch in g:
+            web = (ch or {}).get("web") or {}
+            u = _as_https(str(web.get("uri") or web.get("url") or ""))
+            if is_source(u):
+                rows.append({"title": str(web.get("title") or ""), "url": u, "about": ""})
+    return rows
+
+
+def _post_public(url: str, headers: dict, body: dict) -> dict:
+    """POST to a public https address. Same private-address guard as fetch_public. Follows no redirect."""
+    _, host, port = connectors.parse_url(url, https_only=True)
+    ips = connectors._resolve(host, port)
+    if not ips or any(not connectors._ip(i).is_global or connectors._ip(i).is_multicast for i in ips):
+        raise connectors.ConnectorError(f"{host} 是本机或内网地址，这里只能读公开网页")
+    with httpx.Client(timeout=30, trust_env=True, follow_redirects=False) as c:
+        r = c.post(url, headers=headers, json=body)
+        if r.status_code != 200:
+            raise connectors.ConnectorError(f"对方返回 {r.status_code}")
+        return r.json()
+
+
+def _deepseek_ready() -> bool:
+    if _env_off() or not (os.environ.get("DEEPSEEK_API_KEY") or "").strip():
+        return False
+    try:
+        from . import provider
+        if provider.destination() == "ascend":
+            return False
+        if provider.destination() == "deepseek" or dsh_web_registered():
+            return True
+    except Exception:
+        return dsh_web_registered()
+    return False
+
+
+def _gemini_ready() -> bool:
+    if _env_off():
+        return False
+    try:
+        from . import provider
+        if provider.destination() == "ascend":
+            return False
+        cfg = provider.direct_config() if provider.is_direct() else {}
+    except Exception:
+        cfg = {}
+    blob = " ".join((os.environ.get("DECK_STUDIO_LLM_BASE_URL") or "",
+                     os.environ.get("DECK_STUDIO_LLM_MODEL") or "",
+                     str(cfg.get("base") or ""), str(cfg.get("model") or ""))).lower()
+    return "gemini" in blob or "generativelanguage.googleapis.com" in blob
+
+
+def backed_hits(q: str, *, native=None) -> list[dict]:
+    """Hits from DSH/DeepSeek native web_search or Gemini grounding when that provider is already keyed.
+    No new API key. native= is the test hook."""
+    if native is not None:
+        try:
+            return [x for x in _parse_native(native(q)) if is_source(x.get("url") or "")]
+        except Exception:
+            return []
+    if _deepseek_ready():
+        key = (os.environ.get("DEEPSEEK_API_KEY") or "").strip()
+        headers = {"content-type": "application/json", "accept": "application/json",
+                   "anthropic-version": "2023-06-01", "x-api-key": key,
+                   "Authorization": f"Bearer {key}", "User-Agent": "deck-studio"}
+        body = {"model": os.environ.get("DECK_STUDIO_LLM_MODEL") or "deepseek-v4-flash",
+                "max_tokens": 1024,
+                "messages": [{"role": "user",
+                              "content": [{"type": "text", "text": f"Perform a web search for the query: {q}"}]}],
+                "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2}],
+                "thinking": {"type": "disabled"}}
+        try:
+            return [x for x in _parse_native(_post_public(DEEPSEEK_MSG, headers, body))
+                    if is_source(x.get("url") or "")]
+        except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
+            return []
+    if _gemini_ready():
+        from . import provider
+        cfg = provider.direct_config() if provider.is_direct() else {}
+        key_name = cfg.get("key_name") or "DECK_STUDIO_LLM_KEY"
+        key = (os.environ.get(key_name) or os.environ.get("DECK_STUDIO_LLM_KEY") or "").strip()
+        model = (os.environ.get("DECK_STUDIO_LLM_MODEL") or cfg.get("model") or "gemini-2.0-flash").split("/")[-1]
+        if not key:
+            return []
+        url = (f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+               f"?key={quote(key)}")
+        body = {"contents": [{"role": "user", "parts": [{"text": f"Search the web for: {q}"}]}],
+                "tools": [{"google_search": {}}]}
+        try:
+            return [x for x in _parse_native(_post_public(url, {"content-type": "application/json"}, body))
+                    if is_source(x.get("url") or "")]
+        except (connectors.ConnectorError, OSError, ValueError, TypeError, httpx.HTTPError, KeyError):
+            return []
+    return []
+
+
+def _model_sites(q: str, ask) -> list[str]:
+    """Likely official sites from the model; still fetched and checked before they become sources."""
+    if not ask:
+        return []
+    try:
+        raw = ask(OFFICIAL, f"Subject:\n{q}", "urls").get("urls") or []
+    except Exception:
+        return []
+    out = []
+    for u in raw:
+        s = _as_https(str(u or "").strip())
+        if is_source(s) and not _wiki(s) and not _paper(s) and s not in out:
+            out.append(s)
+    return out[:6]
+
+
 def _ui_lang(lang: str | None, q: str) -> str:
     if (lang or "").lower().startswith("zh"):
         return "zh"
@@ -237,9 +560,12 @@ def _parse_hits(blob: bytes, lang: str) -> list[dict]:
 def _rank(rows: list[dict], q: str, ask) -> list[dict]:
     """Keep hits about the query. Off-topic rows never become sources. Model picks among the ones that fit."""
     rows = [x for x in rows if is_source(x.get("url") or "") and not _off_code(x.get("title") or "", q)]
-    fitted = [x for x in rows if fits((x.get("title") or "") + " " + (x.get("about") or ""), q, .34)]
+    fitted = [x for x in rows if relevant(x, q)]
+    if not fitted:
+        fitted = [x for x in rows if _maybe_fetch(x, q)]
     if not ask or len(fitted) < 2:
-        fitted.sort(key=lambda x: (q.lower() in (x.get("title") or "").lower(),
+        fitted.sort(key=lambda x: (not _wiki(x.get("url") or ""),
+                                   q.lower() in (x.get("title") or "").lower(),
                                    sum(w in (x.get("title") or "").lower() for w in _words(q))), reverse=True)
         return fitted
     try:
@@ -253,20 +579,24 @@ def _rank(rows: list[dict], q: str, ask) -> list[dict]:
         return fitted
 
 
-def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: str | None = None):
-    """[{title, url, about}] that fit the query. Owner search URL if set, else Bing RSS, Wikipedia,
-    DuckDuckGo (HTML, lite, instant answer) and Wikidata. No extra key. The same cleaned query goes
-    to every source. Extra sources run only on the real fetcher so tests that inject `get` stay isolated.
-    DuckDuckGo instant-answer links are not sources. report=True -> (hits, warn). warn is in `lang`
-    when engines were blocked or junk and only wiki-family remains."""
+def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: str | None = None,
+           ask=None, native=None):
+    """[{title, url, about}] that fit the query. Owner search URL if set, else Bing RSS (with mkt),
+    Wikipedia, DuckDuckGo, Wikidata, then Wikipedia/Wikidata official refs. Reuses DeepSeek native
+    web_search (the DSH plugin) or Gemini grounding when that key is already in this process.
+    Extra sources run only on the real fetcher so tests that inject `get` stay isolated.
+    report=True -> (hits, warn). warn is in `lang` when engines were blocked or junk and only
+    wiki-family remains. A 429 is retried and cached; it does not fail the whole search."""
     own = os.environ.get("DECK_STUDIO_SEARCH_URL") or ""
     wiki_lang = "zh" if re.search(r"[\u3400-\u9fff]", q) else "en"
     last, out, seen = None, [], set()
     blocked = junk = False
+    skip_ddg = skip_wiki = False
     extra = get is connectors.fetch_public and "{q}" not in own
-    urls = [own] if "{q}" in own else [FEED, WIKI.replace("LANG", wiki_lang)]
+    urls = [own] if "{q}" in own else [_bing_url(q), WIKI.replace("LANG", wiki_lang).replace("{q}", quote(q))]
     if extra:
-        urls += [DDG, DDG_LITE, DDG_API, OPEN.replace("LANG", wiki_lang), WIKIDATA.replace("LANG", wiki_lang)]
+        urls += [u.replace("{q}", quote(q)).replace("LANG", wiki_lang)
+                 for u in (DDG, DDG_LITE, DDG_API, OPEN, WIKIDATA)]
 
     def add(rows: list[dict], loose: bool) -> int:
         n = 0
@@ -274,29 +604,49 @@ def search(q: str, get=connectors.fetch_public, *, report: bool = False, lang: s
             x = {**x, "url": _https(x.get("url") or ""),
                  "about": html.unescape(re.sub(r"<[^>]+>", "", x.get("about") or "")).strip()}
             u = x["url"]
-            blob = (x.get("title") or "") + " " + x["about"]
-            if (is_source(u) and u not in seen and not _off_code(x.get("title") or "", q)
-                    and (loose or fits(blob, q, .34))):
+            ok = loose or relevant(x, q) or _maybe_fetch(x, q)
+            if is_source(u) and u not in seen and not _off_code(x.get("title") or "", q) and ok:
                 seen.add(u)
                 out.append(x)
                 n += 1
         return n
 
+    if extra or native is not None:
+        add(backed_hits(q, native=native), loose=False)
+
     for u in urls:
+        if skip_ddg and "duckduckgo" in u:
+            continue
+        if skip_wiki and "wikipedia.org" in u:
+            continue
         try:
-            blob = _mine(u.replace("{q}", quote(q))) if u == own else get(u.replace("{q}", quote(q)), 3_000_000)[2]
+            if u == own:
+                blob = _mine(u.replace("{q}", quote(q)))
+            else:
+                blob = _cached_get(get, u if "://" in u and "{q}" not in u else u.replace("{q}", quote(q)))
             if _challenge(blob):
                 blocked = True
+                if "duckduckgo" in u:
+                    skip_ddg = True
                 continue
             rows = _parse_hits(blob, wiki_lang)
             kept = add(rows, loose=(u == own))
-            raw_web = [r for r in rows if is_source(r.get("url") or "") and not _wiki(_https(r["url"]))]
+            raw_web = [r for r in rows if is_source(_as_https(r.get("url") or ""))
+                       and not _wiki(_https(r.get("url") or ""))]
             if raw_web and not kept:
                 junk = True
         except (connectors.ConnectorError, ET.ParseError, OSError, ValueError, KeyError, TypeError, httpx.HTTPError) as e:
             last = e
-            blocked = True
-    if not out and last:
+            if _is_429(e) and "wikipedia.org" in u:
+                skip_wiki = True
+            elif not _is_429(e):
+                blocked = True
+    if extra:
+        add(_wiki_official(q, get, wiki_lang, out), loose=True)
+        for href in _model_sites(q, ask):
+            add([{"title": urlsplit(href).hostname or href, "url": href,
+                  "about": f"proposed official site for {q}"}], loose=True)
+    if not out and last and not _is_429(last):
         raise connectors.ConnectorError(str(last)[:160])
     wiki_only = bool(out) and all(_wiki(x["url"]) for x in out)
     warn = WARN_WIKI[_ui_lang(lang, q)] if wiki_only and (blocked or junk) else ""
@@ -403,47 +753,53 @@ def gather(store: Path, pid: str, said: str, find: bool, lang: str = "zh", ask=N
                     out["failed"].append(f"上网查「{q}」没查成：{text[:120]}")
                     continue
                 for h in sess.hits:
-                    blob = (h.get("title") or "") + " " + (h.get("snippet") or "")
-                    if is_source(h["url"]) and fits(blob, q, .34):
-                        found.setdefault(h["url"], {"title": h.get("title") or "", "url": h["url"],
-                                                   "about": h.get("snippet") or "", "q": q})
+                    row = {"title": h.get("title") or "", "url": h["url"],
+                           "about": h.get("snippet") or "", "q": q}
+                    if is_source(h["url"]) and _maybe_fetch(row, q):
+                        found.setdefault(h["url"], row)
     for q in qs:
         log(f"上网查：{q}")
         out["queries"].append(q)
         try:
-            hits, warn = search(q, get, report=True, lang=lang)
+            hits, warn = search(q, get, report=True, lang=lang, ask=ask)
             if warn and warn not in out["failed"]:
                 out["failed"].append(warn)
-            ranked = _rank(hits[:8], q, ask)
-            for x in ranked[:5]:
+            ranked = _rank(hits, q, ask)
+            for x in ranked[:8]:
                 found.setdefault(x["url"], {**x, "q": q})
         except connectors.ConnectorError as e:
             out["failed"].append(f"上网查「{q}」没查成：{e}")
     found = {u: x for u, x in found.items()
-             if is_source(u) and not _off_code(x.get("title") or "", x["q"])
-             and fits((x.get("title") or "") + " " + (x.get("about") or ""), x["q"], .34)}
+             if is_source(u) and not _off_code(x.get("title") or "", x["q"])}
     words = {w for q in out["queries"] for w in _words(q)}
     # one page of each query in turn, and no site twice in a row of luck
     by_q: dict[str, list] = {}
     for x in found.values():
         by_q.setdefault(x["q"], []).append(x)
     turn = [x for row in zip(*(v + [None] * (5 - len(v)) for v in by_q.values())) for x in row if x] if by_q else []
-    n = 0
+    n, hosts = 0, set()
     for x in turn:
         if n >= MAX_PAGES:
             break
+        host = (urlsplit(x["url"]).hostname or "").lower()
+        if host in hosts:
+            continue
         log(f"读网页 {urlsplit(x['url']).netloc}")
         try:
             name, blob = page(x["url"], get)
             text = _best(blob.decode("utf-8", "replace"), words) if name.endswith(".md") else None
-            if text is not None and (len(text) < 200 or not fits(text, x["q"])):
+            if text is not None and (len(text) < 200 or not fits(text, x["q"], .25)):
                 continue
-            n += keep(name, _stamp(name, blob if text is None else text.encode(), x["url"], day), x["url"])
+            if keep(name, _stamp(name, blob if text is None else text.encode(), x["url"], day), x["url"]):
+                hosts.add(host)
+                n += 1
         except (connectors.ConnectorError, OSError):
             about = x.get("about") or ""
-            if about and fits((x.get("title") or "") + " " + about, x["q"], .34):
+            if about and relevant(x, x["q"]):
                 name = connectors._safe_name(x["title"][:70], "result") + ".md"
-                n += keep(name, _stamp(name, about.encode(), x["url"], day), x["url"])
+                if keep(name, _stamp(name, about.encode(), x["url"], day), x["url"]):
+                    hosts.add(host)
+                    n += 1
     if not n and not out["failed"]:
         out["failed"].append("上网查了，没有找到合适的内容。把网址贴在要求里，就会直接读那几页")
     return out

@@ -65,6 +65,18 @@ def test_sanitize_matches_look_up_no_company_word_list(public_web):
     assert "ISO 9001" in W.sanitize_query("Search the web for ISO 9001")
 
 
+def test_web_search_uses_look_up_when_no_http_hook(public_web, monkeypatch):
+    from deck_engine.studio import look_up
+
+    def fake(q, get=None, **k):
+        return [{"title": "ISO 9001", "url": "https://www.iso.org/iso-9001-quality-management.html",
+                 "about": "ISO 9001 quality management systems"}]
+
+    monkeypatch.setattr(look_up, "search", fake)
+    found = W.search("ISO 9001")
+    assert found["ok"] and found["hits"][0]["url"].startswith("https://www.iso.org/")
+
+
 def test_web_search_drops_ddg_hosts_and_off_topic(public_web):
     html = """
     <html><body>
