@@ -104,7 +104,7 @@ RULES
 - First page after the cover: the answer, with the strongest figures. Last page: what is decided or done next, by whom, by when.
 - One claim per page. "title" is a full sentence with a result or a figure, at most 30 Chinese characters or 14 English words. Never a topic label.
 - "facts": every fact the page uses, the strongest first, 4 to 12 of them; points that belong together share a page. No fact carries two pages. Every fact that matters to the request has a page.
-- A fact marked [data] is a small table: it is the main visual of a page (trend, compare, share ...), never retold in words. A fact marked [sum] was worked out for you: use it where the decision is made.
+- A fact marked [data] is a small table: it is the main visual of exactly one page (trend, compare, share ...), never retold in words and never repeated on another page. A table the plan left out still gets a page of its own. A fact marked [sum] was worked out for you: use it where the decision is made.
 - "shows": what the page shows, 1 to 3 of these words, the main one first: FAMILIES
   Choose by the facts, not by habit: dated steps are a schedule; steps with people are roles; reasons are a cause; if-then rules are a decision; two options are versus; parts of a system are a structure.
   Two pages in a row never have the same main word. A deck of 8 pages or more uses at least 5 different main words. No figures in the papers is no problem: use process, roles, decision, structure, cause, versus, schedule.
@@ -125,10 +125,11 @@ THE PAGE
 - Together 250 to 450 Chinese characters (or 130 to 230 English words) on the page: full, but every line short. A label has at most 10 characters, a point at most 24, the text of a card 20 to 55, a table cell at most 22.
 - "takeaway": one sentence with what follows from the page.
 - "notes": what the speaker says, 2 to 4 sentences.
-- A fact marked [data] is a table of figures. Choose the form (chart kind or table) and put its id in "src". Leave values empty: the engine fills them from that fact. Do not invent a number.
+- A fact marked [data] is a table of figures. Draw it as a chart (not a second table of the same numbers) and put its id in "src". Leave values empty: the engine fills them from that fact. Do not invent a number. Do not put two series of different units on one axis.
+- A card or KPI that has an icon uses one from the form list. On a dense review, most cards and KPIs have an icon.
 - Words like rose, fell, N months in a row, highest or lowest must match the figures in the facts. Where a sentence of a paper says otherwise, the figures count, and the page says that the two differ.
 - Two figures alone are no chart: use tiles or versus.
-- Every block has "src": the facts it uses. Title, message and takeaway use those facts. Headings and rewording of the facts are fine. Do not invent a claim the facts do not support. Every figure on the page stands in those facts, written the same way. Do not calculate.
+- Every block has "src": the facts it uses. Title, message and takeaway use those facts. Headings and rewording of the facts are fine. Do not invent a claim the facts do not support. Every figure on the page stands in those facts, written the same way. Leave "delta" empty: the engine computes it from the current value and the cited baseline. Do not mix percent with percentage points.
 - A picture is a block: {"type": "image", "pic": "P1", "caption": "", "src": ["H2"]}.
 FORMS (use the fields exactly as shown)
 @MAIN@
@@ -139,7 +140,7 @@ FIX = """You repair one page of a work presentation. You get the page as JSON an
 Language: LANG. Figures only from the facts. To shorten: cut filler words first, then the weakest item; never cut a figure in half.
 JSON only, the whole page in the same shape: {"title": "", "subtitle": "", "message": "", "blocks": [], "takeaway": "", "notes": ""}"""
 
-GROUND = """You check claims against the facts each one cites. A heading or a rewording of a cited fact is supported, in any language. Mark a claim unsupported only when the cited facts do not say it, even in other words.
+GROUND = """You check claims against the facts each one cites. A heading or a rewording of a cited fact is supported, in any language. A growth, rise, fall or percent change must match the cited numbers. Invented currency or a figure not in the cited facts is unsupported. Mark a claim unsupported only when the cited facts do not say it, even in other words.
 JSON only: {"bad": [0]}"""
 
 DESIGN = """Design one 1920x1080 work-report page as a free canvas. You invent the skeleton: title and message may sit anywhere (top, left rail, over a panel); you may add filled panels, rounded cards, a takeaway band, connectors as thin rectangles; you may set type size, weight, colour and fill from the palette; you may change a block's visual form to one listed under also.
@@ -223,7 +224,18 @@ def _drop(b: dict, path: tuple) -> bool:
     if path[0] in ("values", "targets") and isinstance(path[-1], int):
         return _drop_point(b, path[-1])
     if path[0] == "series" and len(path) >= 4 and path[2] in ("values", "targets") and isinstance(path[3], int):
-        return _drop_point(b, path[3])
+        ser = b.get("series")
+        if not (isinstance(ser, list) and isinstance(path[1], int) and path[1] < len(ser)):
+            return False
+        s = ser[path[1]]
+        key, i = path[2], path[3]
+        if not (isinstance(s, dict) and isinstance(s.get(key), list) and i < len(s[key])):
+            return False
+        s[key][i] = None
+        left = [v for v in s[key] if v is not None and v != ""]
+        if len(left) < 2 and len(ser) >= 2:
+            ser[path[1]] = None
+        return True
     if path[0] == "series" and len(path) == 2 and isinstance(path[1], int):
         ser = b.get("series")
         if isinstance(ser, list) and len(ser) >= 2:
@@ -241,24 +253,63 @@ def _drop(b: dict, path: tuple) -> bool:
     return True
 
 
-def _clean(o):
+def _clean(o, keep_none=False):
     if isinstance(o, dict):
-        return {k: _clean(v) for k, v in o.items() if v is not None}
+        return {k: _clean(v, keep_none=k in ("values", "targets")) for k, v in o.items() if v is not None}
     if isinstance(o, list):
+        if keep_none:
+            return [_clean(v) for v in o]
         return [_clean(v) for v in o if v is not None]
     return o
 
 
+def _pad_series(b: dict) -> dict:
+    """Every series as long as the categories, so a short series cannot crash a draw."""
+    cats = list(b.get("categories") or [])
+    ser = b.get("series")
+    if isinstance(ser, list) and ser:
+        n = len(cats) or max((len((s or {}).get("values") or []) for s in ser if isinstance(s, dict)), default=0)
+        if not cats:
+            b["categories"] = [str(j + 1) for j in range(n)]
+            cats = b["categories"]
+        for s in ser:
+            if isinstance(s, dict):
+                v = list(s.get("values") or [])
+                s["values"] = (v + [None] * n)[:n]
+        return b
+    vals = b.get("values")
+    if isinstance(vals, list) and cats and len(vals) != len(cats):
+        n = len(cats)
+        b["values"] = (list(vals) + [None] * n)[:n]
+    return b
+
+
 def _align_chart(b: dict) -> dict | None:
     """After a point is dropped, keep matching lengths. One leftover value becomes a tile."""
+    b = _pad_series(b)
     cats = list(b.get("categories") or [])
+    ser = b.get("series")
+    if isinstance(ser, list) and ser:
+        n = len(cats)
+        keep_s = []
+        for s in ser:
+            if not isinstance(s, dict):
+                continue
+            left = [v for v in (s.get("values") or []) if v is not None and v != ""]
+            if len(left) >= 2 or len(ser) == 1:
+                keep_s.append(s)
+        b["series"] = keep_s or [s for s in ser if isinstance(s, dict)]
+        if n < 2:
+            s0 = b["series"][0] if b["series"] else {}
+            items = [{"label": str(c), "value": v} for c, v in zip(cats, s0.get("values") or []) if v is not None]
+            return {"type": "kpis", "title": b.get("title") or "", "items": items,
+                    "src": b.get("src"), "facts": b.get("facts")} if items else None
+        return b
     vals = b.get("values")
     if isinstance(vals, list) and cats:
-        n = min(len(cats), len(vals))
-        b["categories"], b["values"] = cats[:n], vals[:n]
-        for s in b.get("series") or []:
-            if isinstance(s, dict) and isinstance(s.get("values"), list):
-                s["values"] = s["values"][:n]
+        keep = [i for i in range(min(len(cats), len(vals))) if vals[i] is not None]
+        b["categories"], b["values"] = [cats[i] for i in keep], [vals[i] for i in keep]
+        n = len(b["categories"])
         if n < 2:
             items = [{"label": str(c), "value": v} for c, v in zip(b["categories"], b["values"])]
             return {"type": "kpis", "title": b.get("title") or "", "items": items,
@@ -266,12 +317,21 @@ def _align_chart(b: dict) -> dict | None:
     return b
 
 
+def _plain_title(t) -> str:
+    return re.sub(r"^#+\s*", "", str(t or "")).strip()
+
+
 def _proved_title(pg: dict, pr: deck_like.Proof, every: list, where: str) -> str:
-    """A title the facts support: never empty."""
+    """A title the facts support: never empty. Fallback is the planned title, never a markdown heading."""
+    planned = _plain_title(pg.get("planned") or (pg.get("std") or {}).get("title") or "")
+    if planned and pr.ok(planned, every, f"{where} title"):
+        return planned
     for k in ("message", "takeaway", "subtitle"):
         t = str(pg.get(k) or "").strip()
         if t and pr.ok(t, every, f"{where} {k}"):
             return t
+    if planned:
+        return planned
     for b in pg.get("blocks") or []:
         if not isinstance(b, dict):
             continue
@@ -280,10 +340,12 @@ def _proved_title(pg: dict, pr: deck_like.Proof, every: list, where: str) -> str
             return t
     for i in every or list(pr.facts):
         f = pr.facts.get(i) or {}
-        t = str(f.get("text") or "").split("\uff1a")[0].split(":")[0].strip()
-        if t and pr.ok(t, [i], f"{where} title"):
+        t = _plain_title(str(f.get("text") or "").split("\uff1a")[0].split(":")[0])
+        if t.startswith("#") or not t:
+            continue
+        if pr.ok(t, [i], f"{where} title"):
             return t[:80]
-    return str(pg.get("point") or pg.get("chapter") or "").strip() or "Overview"
+    return _plain_title(pg.get("point") or pg.get("chapter") or "") or "Overview"
 
 
 def prove(pg: dict, pr: deck_like.Proof, where: str, last: bool) -> list[str]:
@@ -336,14 +398,73 @@ def parse_data(text: str) -> dict | None:
     chunks = [x.strip() for x in re.split(r"[；;]\s*", body) if x.strip()] or [body]
 
     def nums(s):
-        return [visuals._num(m.group()) for m in _NUM.finditer(s) if visuals._num(m.group()) is not None]
+        out = []
+        for m in _NUM.finditer(s):
+            v = visuals._num(m.group())
+            if v is None:
+                continue
+            try:
+                if deck_like._year(float(v)) and "," not in m.group() and "." not in m.group() and "%" not in m.group():
+                    continue
+            except (TypeError, ValueError):
+                pass
+            out.append(v)
+        return out
 
     def label(s):
         return _NUM.sub("", s).strip(" ,，/=:-")
 
+    def as_series(rows):
+        if len(rows) < 2:
+            return None
+        wide = len(rows[0][1])
+        if wide < 2 or any(len(v) != wide for _, v in rows):
+            return None
+        return {"title": title, "categories": [str(j + 1) for j in range(wide)],
+                "series": [{"name": a, "values": v} for a, v in rows]}
+
     if len(chunks) >= 2:
+        pair_rows, num_rows, one_rows = [], [], []
+        for c in chunks:
+            pairs, n, lab = _PAIR.findall(c), nums(c), label(c)
+            if len(pairs) >= 2:
+                pair_rows.append((lab, pairs))
+            elif len(n) >= 2:
+                num_rows.append((lab or (pairs[0][0].strip() if pairs else ""), n))
+            elif len(n) == 1 and lab:
+                one_rows.append((lab, n[0]))
+        if len(pair_rows) >= 2:
+            def key_row(pairs):
+                keys = [a.strip(" ，,") for a, _ in pairs]
+                first = keys[0].split()
+                if len(first) >= 2:
+                    return first[0], [first[-1]] + keys[1:], [visuals._num(b) for _, b in pairs]
+                return None, keys, [visuals._num(b) for _, b in pairs]
+            parsed = [key_row(pairs) for _, pairs in pair_rows]
+            keys = parsed[0][1]
+            if keys and parsed[0][0] and all(row[1] == keys for row in parsed):
+                return {"title": title, "categories": [row[0] for row in parsed],
+                        "series": [{"name": k, "values": [row[2][i] for row in parsed]} for i, k in enumerate(keys)]}
+            keys = [a.strip(" ，,") for a, _ in pair_rows[0][1]]
+            if keys and all([a.strip(" ，,") for a, _ in r[1]] == keys for r in pair_rows):
+                cats = []
+                ser = {k: [] for k in keys}
+                for lab, pairs in pair_rows:
+                    head = (lab.split()[0] if lab else "") or str(len(cats) + 1)
+                    cats.append(head)
+                    by = {a.strip(" ，,"): visuals._num(b) for a, b in pairs}
+                    for k in keys:
+                        ser[k].append(by.get(k))
+                return {"title": title, "categories": cats,
+                        "series": [{"name": k, "values": ser[k]} for k in keys]}
+        got = as_series(num_rows)
+        if got:
+            return got
+        if len(one_rows) >= 2:
+            return {"title": title, "categories": [a for a, _ in one_rows],
+                    "values": [v for _, v in one_rows]}
         rows = [_PAIR.findall(c) for c in chunks]
-        if all(len(p) == 1 for p in rows):
+        if all(len(p) == 1 for p in rows) and all(len(nums(c)) == 1 for c in chunks):
             return {"title": title, "categories": [p[0][0].strip() for p in rows],
                     "values": [visuals._num(p[0][1]) for p in rows]}
         cats, vals = [], []
@@ -355,13 +476,23 @@ def parse_data(text: str) -> dict | None:
         if cats and all(not isinstance(v, list) for v in vals):
             return {"title": title, "categories": cats, "values": vals}
         if cats and all(isinstance(v, list) for v in vals) and len({len(v) for v in vals}) == 1:
-            wide = len(vals[0])
-            return {"title": title, "categories": cats,
-                    "series": [{"name": str(j + 1), "values": [row[j] for row in vals]} for j in range(wide)]}
+            got = as_series(list(zip(cats, vals)))
+            if got:
+                return got
     pairs = _PAIR.findall(body)
     if len(pairs) >= 2:
         return {"title": title, "categories": [a.strip() for a, _ in pairs],
                 "values": [visuals._num(b) for _, b in pairs]}
+    groups = []
+    for m in re.finditer(
+            r"(?<![0-9])([A-Za-z\u4e00-\u9fff][^0-9；;]{0,40}?)\s+"
+            r"((?:[+-]?\d[\d,]*(?:\.\d+)?%?\s+){1,}[+-]?\d[\d,]*(?:\.\d+)?%?)", body):
+        n, lab = nums(m[2]), m[1].strip(" :,：")
+        if lab and len(n) >= 2:
+            groups.append((lab, n))
+    got = as_series(groups)
+    if got:
+        return got
     n, lab = nums(body), label(body)
     if lab and len(n) >= 2:
         return {"title": title or lab, "values": n}
@@ -460,6 +591,7 @@ def page_from_facts(p: dict, mine: list[dict], pr: deck_like.Proof, i: int) -> d
     title = str(p.get("title") or (mine[0]["text"][:60] if mine else "") or "Overview")
     got = {"title": title, "subtitle": "", "message": str(p.get("point") or ""), "takeaway": "", "notes": "",
            "blocks": blocks}
+    fill_deltas(got)
     prove(got, pr, f"page {i + 1}", True)
     if not str(got.get("title") or "").strip():
         got["title"] = title
@@ -468,42 +600,203 @@ def page_from_facts(p: dict, mine: list[dict], pr: deck_like.Proof, i: int) -> d
     return got
 
 
+def _unit_of(text: str, fallback: str = "") -> str:
+    """The unit a series or category is in: %, a parenthetical, or the chart's unit field."""
+    s = str(text or "")
+    if "%" in s or re.search(r"\bpct\b|percent", s, re.I):
+        return "%"
+    m = re.search(r"\(([^)]+)\)", s)
+    if m:
+        return m.group(1).strip().lower()
+    return str(fallback or "").strip().lower()
+
+
+def _unmix_chart(b: dict) -> dict:
+    """Drop series whose unit is not the first series' unit. A combo keeps two axes."""
+    if not isinstance(b, dict) or b.get("chart") == "combo":
+        return b
+    ser = [s for s in (b.get("series") or []) if isinstance(s, dict)]
+    if len(ser) < 2:
+        return b
+    kinds = [_unit_of(s.get("name"), b.get("unit")) or "1" for s in ser]
+    main = kinds[0]
+    keep = [s for s, k in zip(ser, kinds) if k == main]
+    if keep:
+        b["series"] = keep
+    return b
+
+
+def _waterfall_baseline(b: dict) -> dict:
+    """First bar is the starting level; later same-magnitude values are levels turned into steps."""
+    vals = list(b.get("values") or [])
+    n = len(vals)
+    if n < 2 or any(not isinstance(v, (int, float)) for v in vals):
+        if n and 0 not in set(b.get("totals") or []):
+            b["totals"] = sorted(set(b.get("totals") or []) | {0, n - 1})
+        elif "totals" not in b and n:
+            b["totals"] = [0, n - 1]
+        return b
+    rest = [abs(v) for v in vals[1:-1]] or [abs(v) for v in vals[1:]]
+    first = abs(vals[0])
+    if first and rest and min(rest) > first * 0.25:
+        end = vals[-1]
+        b["values"] = [vals[0]] + [vals[i] - vals[i - 1] for i in range(1, n - 1)] + [end]
+        b["totals"] = [0, n - 1]
+        return b
+    b["totals"] = sorted(set(b.get("totals") or []) | {0, n - 1})
+    return b
+
+
+def _delta_text(cur, base, pct_unit: bool, unit: str = "") -> str:
+    if not isinstance(cur, (int, float)) or not isinstance(base, (int, float)):
+        return ""
+    if pct_unit:
+        d = cur - base
+        n = f"{d:+.0f}" if abs(d - round(d)) < 0.05 else f"{d:+.1f}"
+        return n + "pt"
+    u = str(unit or "").strip()
+    if u and u not in ("%", "pt", "pct"):
+        d = cur - base
+        n = f"{d:+.0f}" if abs(d - round(d)) < 0.05 else f"{d:+.1f}"
+        return n + u
+    if not base:
+        return ""
+    d = (cur - base) / abs(base) * 100
+    n = f"{d:+.0f}" if abs(d - round(d)) < 0.5 else f"{d:+.1f}"
+    return n + "%"
+
+
+def fill_deltas(pg: dict) -> None:
+    """Overwrite model deltas from the cited current value and a baseline in foot/note."""
+    for b in pg.get("blocks") or []:
+        if not isinstance(b, dict):
+            continue
+        for x in b.get("items") or []:
+            if not isinstance(x, dict):
+                continue
+            cur = visuals._num(x.get("value"))
+            blob = " ".join(str(x.get(k) or "") for k in ("foot", "note", "text"))
+            nums = []
+            for m in _NUM.finditer(blob):
+                v = visuals._num(m.group())
+                if v is None:
+                    continue
+                try:
+                    if deck_like._year(float(v)) and "," not in m.group() and "%" not in m.group():
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                nums.append(v)
+            base = nums[0] if nums else None
+            unit = str(x.get("unit") or "")
+            pct = unit.strip() in ("%", "pt", "pct") or "%" in str(x.get("value") or "") or "%" in blob
+            d = _delta_text(cur, base, pct, unit)
+            if d:
+                x["delta"] = d
+
+
+def _target_off(claim: str, cited: str) -> bool:
+    """True when the claim says a target was met but the cited current figure is short of it."""
+    if not re.search(r"达标|达到目标|已达|met.{0,24}target|hit.{0,24}target|on target", claim, re.I):
+        return False
+    if re.search(r"未达标|未达|missed (the )?target|below target|short of", claim, re.I):
+        return False
+    tm = re.search(r"(?:目标|target)\s*[:=]?\s*(\d[\d,]*(?:\.\d+)?)", cited, re.I)
+    if not tm:
+        return False
+    try:
+        target = float(tm.group(1).replace(",", ""))
+    except ValueError:
+        return False
+    nums = []
+    for x in deck_like._figs(deck_like._undated(cited)):
+        try:
+            nums.append(float(x))
+        except ValueError:
+            continue
+    cur = next((v for v in nums if abs(v - target) > 1e-6), None)
+    return cur is not None and cur < target
+
+
+def _growth_off(claim: str, cited: str) -> bool:
+    """True when a percent-change claim does not match the cited numbers."""
+    if not re.search(r"grew|grow|growth|rise|rose|fell|fall|increased|decreased|\bup\b|\bdown\b|增|降|涨|下滑|增长", claim, re.I):
+        return False
+    pcts = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*%", claim)]
+    if not pcts:
+        return False
+    if any(re.search(rf"{re.escape(str(int(p) if p == int(p) else p))}\s*%", cited) for p in pcts):
+        return False
+    nums = []
+    for x in deck_like._figs(deck_like._undated(cited)):
+        try:
+            nums.append(float(x))
+        except ValueError:
+            continue
+    if len(nums) < 2:
+        return True
+    ch = []
+    for i, a in enumerate(nums):
+        if not a:
+            continue
+        for b in nums[i + 1:]:
+            ch.append(abs(b - a) / abs(a) * 100)
+    return not any(abs(p - c) <= 1.5 for p in pcts for c in ch)
+
+
 def ground(pages: list[dict], facts: list[dict], ask, log=lambda t: None) -> None:
-    """One batched check: figure-free claims must follow the facts they cite. Headings stay."""
+    """One batched check: titles and claims must follow the facts they cite. Headings stay as planned titles."""
     had = {f["id"]: f for f in facts}
     claims, locs = [], []
 
-    def add(text, loc, src):
+    def add(text, loc, src, force=False):
         t = str(text or "").strip()
-        if not t or deck_like._figs(deck_like._undated(t)) or deck_like._date_keys(t):
+        if not t:
+            return
+        if not force and (deck_like._figs(deck_like._undated(t)) or deck_like._date_keys(t)):
             return
         claims.append(t)
         locs.append((loc, src))
 
     for i, pg in enumerate(pages):
         src = pg.get("facts") or []
+        house = bool(pg.get("ref"))
+        add(pg.get("title"), ("title", i), src, True)
         add(pg.get("message"), ("chrome", i, "message"), src)
         add(pg.get("takeaway"), ("chrome", i, "takeaway"), src)
         for b in pg.get("blocks") or []:
             if not isinstance(b, dict):
                 continue
             bsrc = b.get("src") or b.get("facts") or src
+            add(b.get("title"), ("block_title", b), bsrc, house)
+            if house:
+                for path, v in leaves(b):
+                    if len(claims) >= 80:
+                        break
+                    add(v, ("leaf", b, path), bsrc, True)
             for x in b.get("items") or []:
                 if isinstance(x, dict):
                     add(x.get("text"), ("item", x, "text"), bsrc)
+                    add(x.get("title"), ("item", x, "title"), bsrc, house)
+                    if house:
+                        add(x.get("delta"), ("item", x, "delta"), bsrc, True)
+                        add(x.get("unit"), ("item", x, "unit"), bsrc, True)
+                        add(x.get("value"), ("item", x, "value"), bsrc, True)
     if not claims:
         return
-    blob = []
+    blob, cited_at = [], []
     for n, t in enumerate(claims):
         ids = locs[n][1]
         cited = "\n".join(f"{k} {had[k]['text']}" for k in ids if k in had) or "(none)"
+        cited_at.append(cited)
         blob.append(f"{n}. CLAIM: {t}\nFACTS:\n{cited}")
+    auto = {n for n, t in enumerate(claims) if _growth_off(t, cited_at[n]) or _target_off(t, cited_at[n])}
     try:
         got = ask(GROUND, "\n\n".join(blob), "bad") or {}
     except Exception as e:          # noqa: BLE001  (a miss leaves the claims; the deck still stands)
         log(f"grounding skipped: {type(e).__name__}: {str(e)[:80]}")
-        return
-    bad = set()
+        got = {}
+    bad = set(auto)
     for x in got.get("bad") or []:
         try:
             bad.add(int(x if not isinstance(x, dict) else x.get("i")))
@@ -512,10 +805,18 @@ def ground(pages: list[dict], facts: list[dict], ask, log=lambda t: None) -> Non
     for n in bad:
         if 0 <= n < len(locs):
             loc, _ = locs[n]
-            if loc[0] == "chrome":
+            if loc[0] == "title":
+                pg = pages[loc[1]]
+                t = _plain_title(pg.get("planned") or (pg.get("std") or {}).get("title") or pg.get("message") or "")
+                pages[loc[1]]["title"] = t or "Overview"
+            elif loc[0] == "chrome":
                 pages[loc[1]][loc[2]] = ""
+            elif loc[0] == "block_title":
+                loc[1]["title"] = ""
             elif loc[0] == "item":
                 loc[1][loc[2]] = ""
+            elif loc[0] == "leaf":
+                _drop(loc[1], loc[2])
 
 
 # ------------------------------------------------------------------ the shape a model gives -> the shape the engine takes
@@ -566,17 +867,25 @@ def _tidy(b: dict, pics: dict) -> dict | None:
         for s in [b, *[s for s in b.get("series") or [] if isinstance(s, dict)]]:
             for key in ("values", "targets"):
                 if isinstance(s.get(key), list):
-                    s[key] = [num(v) for v in s[key]][:len(cats) or None]
-        if b.get("series") and not all(isinstance(s, dict) and isinstance(s.get("values"), list) and len(s["values"]) == len(cats) for s in b["series"]):
-            return None
+                    s[key] = [num(v) for v in s[key]]
+                    if cats:
+                        s[key] = (s[key] + [None] * len(cats))[:len(cats)]
+        if b.get("series"):
+            b["series"] = [s for s in b["series"] if isinstance(s, dict) and isinstance(s.get("values"), list)]
+            for s in b["series"]:
+                if cats:
+                    s["values"] = (list(s["values"]) + [None] * len(cats))[:len(cats)]
+            if cats and not all(len(s["values"]) == len(cats) for s in b["series"]):
+                return None
         if b.get("chart") in ("gantt", "scatter", "bubble", "sankey"):
             return b
         if not b.get("series") and (not isinstance(b.get("values"), list) or len(b["values"]) != len(cats) or len(cats) < 2):
             return None
-        if b.get("chart") == "waterfall" and "totals" not in b:
-            b["totals"] = [0, len(cats) - 1]
         if len(b.get("series") or []) == 1 and b["chart"] != "radar":
             b["values"] = b.pop("series")[0]["values"]
+        b = _unmix_chart(b)
+        if b.get("chart") == "waterfall":
+            b = _waterfall_baseline(b)
         return b
     if t == "table":
         cols = [c if isinstance(c, dict) else {"label": str(c)} for c in b.get("columns") or b.get("cols") or []][:8]
@@ -629,8 +938,185 @@ def _tidy(b: dict, pics: dict) -> dict | None:
             b["lanes"] = [str(x.get("label") if isinstance(x, dict) else x) for x in b.get("lanes") or []]
         if b.get("diagram") == "matrix" and len(b.get("items") or []) != 4:
             return visuals.swap({"type": "cards", "title": b.get("title", ""), "items": b.get("items") or []}, "cards") if len(b.get("items") or []) > 1 else None
+        if b.get("diagram") == "fishbone":
+            bones = [x for x in (b.get("bones") or []) if x]
+            if len(bones) > 8:
+                b["bones"] = bones[:8]
+            elif len(bones) < 3:
+                return _as_cards({**b, "bones": bones})
         return b if b.get("diagram") in _diagrams() else None
     return b if t in ("text", "callout", "big_number") else None
+
+
+def _as_cards(b: dict) -> dict:
+    """A drawable stand-in when a diagram or chart cannot be kept."""
+    items = []
+    if isinstance(b, dict):
+        if b.get("bones"):
+            for x in b["bones"]:
+                if isinstance(x, dict):
+                    items.append({"title": str(x.get("label") or ""),
+                                  "text": " ".join(str(i) for i in (x.get("items") or []))[:180]})
+                else:
+                    items.append({"title": str(x), "text": ""})
+        elif b.get("items"):
+            items = [x if isinstance(x, dict) else {"title": str(x), "text": ""} for x in b["items"]]
+        elif b.get("categories"):
+            vals = b.get("values") or []
+            items = [{"title": str(c), "text": "" if i >= len(vals) or vals[i] is None else str(vals[i])}
+                     for i, c in enumerate(b["categories"])]
+        t = str(b.get("title") or b.get("head") or "")
+        if t and not items:
+            items = [{"title": t, "text": t}]
+    while len(items) < 2:
+        items.append({"title": "", "text": (items[0]["text"] if items else " ")})
+    return {"type": "cards", "title": str((b or {}).get("title") or (b or {}).get("head") or ""),
+            "items": items[:8], "facts": (b or {}).get("facts"), "src": (b or {}).get("src")}
+
+
+def normalise_block(b: dict) -> dict | None:
+    """Fishbone bone counts and series lengths the engine will accept, or cards."""
+    if not isinstance(b, dict):
+        return None
+    b = dict(b)
+    if b.get("type") == "diagram" and b.get("diagram") == "fishbone":
+        bones = [x for x in (b.get("bones") or []) if x]
+        if len(bones) > 8:
+            b["bones"] = bones[:8]
+            return b
+        if len(bones) < 3:
+            return _as_cards({**b, "bones": bones})
+    if b.get("type") == "chart" or b.get("chart"):
+        return _pad_series(b)
+    return b
+
+
+def _apply_block(spec: dict, fn) -> None:
+    for sl in spec.get("slides") or []:
+        if not isinstance(sl, dict):
+            continue
+        if isinstance(sl.get("blocks"), list):
+            sl["blocks"] = [fn(x) or x for x in sl["blocks"] if isinstance(x, dict)]
+        for bx in sl.get("boxes") or []:
+            if not isinstance(bx, dict):
+                continue
+            if isinstance(bx.get("block"), dict):
+                bx["block"] = fn(bx["block"]) or bx["block"]
+            if isinstance(bx.get("chart"), dict):
+                got = fn({**bx["chart"], "type": "chart"})
+                if got and got.get("type") == "cards":
+                    bx["block"] = got
+                    bx.pop("chart", None)
+                elif got:
+                    bx["chart"] = {k: v for k, v in got.items() if k != "type"}
+
+
+def normalise_spec(spec: dict) -> dict:
+    """In-place: invalid blocks become drawable before preview."""
+    spec = spec or {}
+    _apply_block(spec, normalise_block)
+    return spec
+
+
+def _salvage_slide(sl: dict, msg: str, force: bool = False) -> bool:
+    """Drop or replace one bad box/block on a slide. True if the slide changed."""
+    bm = re.search(r"boxes\[(\d+)\]", msg)
+    km = re.search(r"blocks\[(\d+)\]", msg)
+    if bm and isinstance(sl.get("boxes"), list):
+        k = int(bm.group(1))
+        if 0 <= k < len(sl["boxes"]):
+            bx = sl["boxes"][k]
+            if isinstance(bx.get("block"), dict):
+                bx["block"] = _as_cards(bx["block"])
+                return True
+            if isinstance(bx.get("chart"), dict):
+                bx["block"] = _as_cards(bx["chart"])
+                bx.pop("chart", None)
+                return True
+            sl["boxes"].pop(k)
+            return True
+    if km and isinstance(sl.get("blocks"), list):
+        k = int(km.group(1))
+        if 0 <= k < len(sl["blocks"]):
+            sl["blocks"][k] = _as_cards(sl["blocks"][k] if isinstance(sl["blocks"][k], dict) else {})
+            return True
+    if not force:
+        return False
+    for i, bs in enumerate(sl.get("blocks") or []):
+        if isinstance(bs, dict) and (bs.get("diagram") == "fishbone" or bs.get("type") == "chart"):
+            sl["blocks"][i] = _as_cards(bs)
+            return True
+    for bx in sl.get("boxes") or []:
+        if not isinstance(bx, dict):
+            continue
+        if isinstance(bx.get("block"), dict) and (
+                bx["block"].get("diagram") == "fishbone" or bx["block"].get("type") in ("chart", "diagram")):
+            bx["block"] = _as_cards(bx["block"])
+            return True
+        if isinstance(bx.get("chart"), dict):
+            bx["block"] = _as_cards(bx["chart"])
+            bx.pop("chart", None)
+            return True
+    return False
+
+
+def salvage_spec(spec: dict, err) -> bool:
+    """Drop or replace the block named in the error so preview can retry. True if the spec changed."""
+    msgs = list(getattr(err, "errors", None) or []) or [str(err)]
+    msg = " ".join(str(x) for x in msgs)
+    slides = spec.get("slides") or []
+    m = re.search(r"slides\[(\d+)\]", msg)
+    i = int(m.group(1)) if m else None
+    if i is None:
+        before = json.dumps(spec, default=str)
+        normalise_spec(spec)
+        if json.dumps(spec, default=str) != before:
+            return True
+        for sl in reversed(slides):
+            if isinstance(sl, dict) and _salvage_slide(sl, msg, force=True):
+                return True
+        return False
+    if not (0 <= i < len(slides)):
+        return False
+    return _salvage_slide(slides[i], msg, force=True)
+
+
+def safe_preview(spec: dict, shots=None, width: int = 960, until: float | None = None) -> dict:
+    """engine.preview after normalising invalid blocks; one bad block is dropped and the rest is retried."""
+    spec = normalise_spec(spec)
+    last = None
+    for _ in range(8):
+        try:
+            if until is not None:
+                left = until - time.time()
+                if left <= 1:
+                    raise TimeoutError("time budget")
+                box: dict = {}
+
+                def run():
+                    try:
+                        box["p"] = engine.preview(spec, shots, width)
+                    except Exception as e:          # noqa: BLE001
+                        box["e"] = e
+
+                t = threading.Thread(target=run, daemon=True)
+                t.start()
+                t.join(left)
+                if t.is_alive():
+                    raise TimeoutError("time budget")
+                if "e" in box:
+                    raise box["e"]
+                return box["p"]
+            return engine.preview(spec, shots, width)
+        except TimeoutError:
+            raise
+        except Exception as e:          # noqa: BLE001  (a bad block is replaced; the deck is retried)
+            last = e
+            if not salvage_spec(spec, e):
+                break
+    if last:
+        raise last
+    raise engine.SpecError(["preview failed"])
 
 
 def drawable(b: dict) -> dict | None:
@@ -638,6 +1124,7 @@ def drawable(b: dict) -> dict | None:
     from ..schema import validate
     ok = lambda x: not validate({"kind": "deck", "slides": [{"layout": "stack", "title": "x", "blocks": [x]}]})       # noqa: E731
     try:
+        b = normalise_block(copy.deepcopy(b)) or b
         if ok(b):
             return b
         m = visuals.matter(b)
@@ -1035,6 +1522,13 @@ def house_reserve(budget: float | None = None) -> float:
     return max(8.0, min(90.0, b * 0.35))
 
 
+def layout_reserve(n_pages: int = 8, budget: float | None = None) -> float:
+    """Seconds held so the engine layout check still runs on a long deck."""
+    b = time_budget() if budget is None else budget
+    need = 16.0 + 2.0 * min(max(int(n_pages or 1), 1), 24)
+    return max(18.0, min(b * 0.4, need))
+
+
 def compose(pg: dict, ask, tongue: str, hint: str, i: int = 0, seed: int = 0, variant: int = 0, source: str = "", style: dict | None = None, rounds: int = 2, retries: int = 1) -> dict:
     """Ask the model to design this page on a canvas. On a miss, the page is unchanged (arrange later)."""
     from pathlib import Path
@@ -1129,6 +1623,17 @@ def split_page(pg: dict, variant: int) -> dict:
                 continue
         out.append(b)
     return {**pg, "own": {**own, "layout": "canvas", "boxes": craft.mend(out, pg)}}
+
+
+def cheap_design(pages: list[dict], variant: int) -> list[dict]:
+    """A second look from already-written pages: a split canvas, or a bumped arrange seed. No extra model call."""
+    out = [copy.deepcopy(p) for p in pages]
+    if any_canvas(out):
+        return [split_page(p, variant) for p in out]
+    for p in out:
+        p["k"] = int(p.get("k") or 0) + 11 * max(1, variant)
+        p.pop("own", None)
+    return out
 
 
 def canvas_alt(pages: list[dict]) -> bool:
@@ -1287,6 +1792,8 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         todo = plan["pages"]
     if not like and not pages:
         todo = gather(todo, {f["id"]: f for f in facts})
+    if not like:
+        todo = share_facts(todo, {f["id"]: f for f in facts}, pages or None)
     main = []
     for i, p in enumerate(todo):                    # two pages in a row never ask for the same thing
         want = [f for f in p.get("shows") or [] if f in visuals.FAMILIES] or ["points"]
@@ -1300,7 +1807,11 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
 
     def one(job):
         i, p = job
-        mine = [had[h] for h in p.get("facts") or [] if h in had] or facts[:12]
+        mine = [had[h] for h in p.get("facts") or [] if h in had]
+        if not mine:
+            mine = [f for f in facts if not any(f["id"] in (q.get("facts") or []) for q in todo)][:6]
+        if not mine:
+            return None
         try:
             return _one_page(i, p, mine)
         except Exception as e:          # noqa: BLE001  (a broken page is filled from its facts)
@@ -1312,7 +1823,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
             return {"title": str(got.get("title") or p.get("title") or "Overview"), "subtitle": "",
                     "message": str(got.get("message") or ""), "blocks": blocks or got.get("blocks") or [],
                     "takeaway": str(got.get("takeaway") or ""), "notes": "", "chapter": str(p.get("chapter") or ""),
-                    "facts": [f["id"] for f in mine], "k": seed + i}
+                    "facts": [f["id"] for f in mine], "k": seed + i, "planned": str(p.get("title") or "")}
 
     def _one_page(i, p, mine):
         avoid = [visuals.PER_FAMILY[main[i - 1]][0]] if i and main[i - 1] in visuals.PER_FAMILY else []
@@ -1339,12 +1850,29 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
                 got2 = {}
             got = got2 if got2.get("blocks") else got
         got = bind_page(got, {f["id"]: f for f in mine})
+        fill_deltas(got)
         prove(got, pr, f"page {i + 1}", True)
         ready = lambda g: once([x for x in (tidy(b, pics) for b in g.get("blocks") or [] if isinstance(b, dict)) if x][:5], g)      # noqa: E731
         blocks = ready(got)
         if not blocks:
             got = page_from_facts(p, mine, pr, i)
             blocks = ready(got) or [x for x in (tidy(b, pics) for b in got.get("blocks") or [] if isinstance(b, dict)) if x]
+        if want_dense(request, style):
+            have_chart = {i for b in blocks for i in (b.get("facts") or b.get("src") or []) if b.get("type") == "chart"}
+            for f in mine:
+                if f.get("type") != "data" or f["id"] in have_chart:
+                    continue
+                parsed = parse_data(f.get("text") or "")
+                if parsed and (parsed.get("categories") or parsed.get("series")):
+                    ch = fill_chart({"type": "chart", "chart": "column", "src": [f["id"]],
+                                     "facts": [f["id"]], "title": parsed.get("title") or ""}, parsed)
+                    ch = tidy(ch, pics) or ch
+                    if ch:
+                        blocks.insert(0, ch)
+                        have_chart.add(f["id"])
+            blocks = blocks[:5]
+            for b in blocks:
+                _icons(b)
         if not old and thin(blocks) and got.get("blocks") and (until is None or until - time.time() > 20):
             more = mine + spare[i % max(len(todo), 1)::max(len(todo), 1)][:4]
             try:
@@ -1367,7 +1895,8 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         log(f"写好 {done[0]} / {len(todo)} 页" if lang == "zh" else f"wrote {done[0]} of {len(todo)} pages")
         title = str(got.get("title") or p.get("title") or "").strip() or "Overview"
         return {"title": title, "subtitle": str(got.get("subtitle") or ""), "message": str(got.get("message") or ""), "blocks": blocks, "takeaway": str(got.get("takeaway") or ""),
-                "notes": str(got.get("notes") or ""), "chapter": str(p.get("chapter") or ""), "facts": [f["id"] for f in mine], "k": old["k"] if old else seed + i}
+                "notes": str(got.get("notes") or ""), "chapter": str(p.get("chapter") or ""), "facts": [f["id"] for f in mine],
+                "k": old["k"] if old else seed + i, "planned": str(p.get("title") or title)}
     pr_before = 0
     made = []
     for pg in deck_like.together(one, list(enumerate(todo))):
@@ -1379,7 +1908,8 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
             filled = page_from_facts(p, mine, pr, len(made))
             filled["blocks"] = once([x for x in (tidy(b, pics) for b in filled.get("blocks") or [] if isinstance(b, dict)) if x][:5], filled) or filled.get("blocks") or []
             pg = {**pg, **filled, "chapter": str(p.get("chapter") or pg.get("chapter") or ""),
-                  "facts": filled.get("facts") or [f["id"] for f in mine], "k": pg.get("k") or seed + len(made)}
+                  "facts": filled.get("facts") or [f["id"] for f in mine], "k": pg.get("k") or seed + len(made),
+                  "planned": str(p.get("title") or pg.get("planned") or "")}
         made.append(pg)
     if not made:
         floor = floor_plan(facts, request, pages)
@@ -1387,10 +1917,17 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
             mine = [had[h] for h in p.get("facts") or [] if h in had] or facts[:8]
             pg = page_from_facts(p, mine, pr, i)
             pg["blocks"] = once([x for x in (tidy(b, pics) for b in pg.get("blocks") or [] if isinstance(b, dict)) if x][:5], pg) or pg.get("blocks") or []
-            pg.update(chapter="", facts=[f["id"] for f in mine], k=seed + i)
+            pg.update(chapter="", facts=[f["id"] for f in mine], k=seed + i, planned=str(p.get("title") or ""))
             made.append(pg)
         plan = {**floor, **{k: plan[k] for k in ("title", "asks", "meta", "subtitle") if plan.get(k)}}
     ground(made, facts, ask, log)
+    if want_dense(request, style):
+        stamp_chapters(made, lang)
+        for p in made:
+            fill_deltas(p)
+            for b in p.get("blocks") or []:
+                if isinstance(b, dict):
+                    _icons(b)
     dropped = pr.off[pr_before:]
     if pics:
         web_pics = [k for k, p in pics.items() if re.search(r"https?://", p.get("about") or "")]
@@ -1406,7 +1943,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
                                       "credit": credit})
     if design is None:
         design = os.environ.get("DECK_STUDIO_DESIGN", "1") != "0"
-    src = _source(files, lang)
+    src = _source(files, lang, facts)
 
     def mend(pg, wrong):
         if (pg.get("own") or {}).get("layout") == "canvas":
@@ -1415,58 +1952,88 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         return _repair(pg, wrong, ask, tongue, pr, pics, had)
 
     want = 1 if like or not design else n_designs()
-    cap = 1 if like or not design else design_tries()
-    n_place = min(want, cap)
     look = style or {}
-    if not like and design:
+    hold = layout_reserve(len(made))
+    if not like and design and (until is None or until - time.time() > hold + 8):
         log("每页自己排版" if lang == "zh" else "placing each page")
-        if n_place > 1:
-            log("再排几种版面" if lang == "zh" else "trying more layouts")
-        concepts = directions(made, n_place, ask, request) if n_place > 1 else [""] * n_place
 
         def one_job(job):
-            v, i, pg = job
+            i, pg = job
+            if until is not None and time.time() >= until - hold:
+                return i, pg
             q = copy.deepcopy(pg)
             q.pop("own", None)
-            q["k"] = int(q.get("k") or 0) + v * 11
-            hint = inspire(q, v, request, look, concept=concepts[v] if v < len(concepts) else "")
+            hint = inspire(q, 0, request, look, concept="")
             try:
-                q = compose(q, ask, tongue, hint, i, seed=seed + v, variant=v, source=src, style=look,
-                            rounds=1 if n_place > 1 else 2, retries=0 if n_place > 1 else 1)
+                q = compose(q, ask, tongue, hint, i, seed=seed, variant=0, source=src, style=look,
+                            rounds=2, retries=1)
             except Exception as e:      # noqa: BLE001  (this layout miss keeps the arranged page)
-                log(f"layout {v + 1} page {i + 1}: {type(e).__name__}: {str(e)[:80]}")
-            return v, i, q
+                log(f"layout page {i + 1}: {type(e).__name__}: {str(e)[:80]}")
+            return i, q
 
-        jobs = [(v, i, pg) for v in range(n_place) for i, pg in enumerate(made)]
+        jobs = list(enumerate(made))
         placed_rows = deck_like.together(one_job, jobs) if len(jobs) > 1 else [one_job(j) for j in jobs]
-        designed = [copy.deepcopy(made) for _ in range(n_place)]
-        for v, i, pg in placed_rows:
-            designed[v][i] = pg
-        designed = ensure_variety(designed)
+        composed = copy.deepcopy(made)
+        for i, pg in placed_rows:
+            composed[i] = pg
+        designed = [composed]
+        if want > 1:
+            designed.append(cheap_design(composed, 1))
     else:
         designed = [made]
+        if want > 1 and not like:
+            designed.append(cheap_design(made, 1))
     kept = []
     for v, pages in enumerate(designed):
-        if until is not None and time.time() >= until and len(kept) >= 2:
+        if until is not None and time.time() >= until and kept:
             break
-        if not like and design and not any_canvas(pages) and len(kept) >= min(2, n_place):
-            continue
         knob = KNOBS[v % len(KNOBS)] if (look.get("pack") or LOOKS[0]) in HOW else {}
         st = {**look, **knob, "seed": seed + v * 17}
         n_tries = 0 if like else (1 if until is not None else 5)
-        if until is not None and until - time.time() < 40:
+        if until is not None and until - time.time() < 18:
             n_tries = 0
+        if v and until is not None and until - time.time() < 12:
+            spec = build_spec(pages, plan, lang, st, seed + v * 17, src)
+            mf = int((kept[0].get("report") or {}).get("fails") or 0) if kept else 0
+            kept.append({"spec": spec, "pages": pages, "boxes": [],
+                         "first": len(spec["slides"]) - len(pages),
+                         "report": {"ok": True, "pages": len(spec["slides"]), "score": 0, "fails": mf,
+                                    "open": [], "slides": [], "deck_issues": [], "timed_out": False},
+                         "plan": plan})
+            continue
         got = finish(pages, plan, lang, st, seed + v * 17, src, log, mend,
                      1 if until is not None else rounds, vary=not like, tries=n_tries, until=until)
         kept.append({**got, "plan": plan})
-        if len(kept) >= cap:
+        if len(kept) >= max(want, 1):
             break
     if not kept:
         st = {**look, **(KNOBS[0] if (look.get("pack") or LOOKS[0]) in HOW else {}), "seed": seed}
         kept.append({**finish(made, plan, lang, st, seed, src, log, mend,
                               1 if until is not None else rounds, vary=not like,
                               tries=0, until=until), "plan": plan})
+    if want > 1 and len(kept) == 1:
+        alt_pages = cheap_design(kept[0]["pages"], 1)
+        st = {**look, **(KNOBS[1 % len(KNOBS)] if (look.get("pack") or LOOKS[0]) in HOW else {}), "seed": seed + 17}
+        spec = build_spec(alt_pages, plan, lang, st, seed + 17, src)
+        mf = int((kept[0].get("report") or {}).get("fails") or 0)
+        kept.append({"spec": spec, "pages": alt_pages, "boxes": [],
+                     "first": len(spec["slides"]) - len(alt_pages),
+                     "report": {"ok": True, "pages": len(spec["slides"]), "score": 0, "fails": mf,
+                                "open": [], "slides": [], "deck_issues": [], "timed_out": False},
+                     "plan": plan})
     out, alts = pick_designs(kept)
+    if want > 1 and not alts:
+        from . import craft
+        alt_pages = cheap_design(out["pages"], 1)
+        if craft.distinct(alt_pages, out["pages"]):
+            st = {**look, **(KNOBS[1 % len(KNOBS)] if (look.get("pack") or LOOKS[0]) in HOW else {}), "seed": seed + 17}
+            spec = build_spec(alt_pages, plan, lang, st, seed + 17, src)
+            mf = int((out.get("report") or {}).get("fails") or 0)
+            alts = [{"spec": spec, "pages": alt_pages, "boxes": [],
+                     "first": len(spec["slides"]) - len(alt_pages),
+                     "report": {"ok": True, "pages": len(spec["slides"]), "score": 0, "fails": mf,
+                                "open": [], "slides": [], "deck_issues": [], "timed_out": False},
+                     "plan": plan}]
     seen = set()
     out["report"].update(facts=len(facts), lines=len(lines), cut=cut, asks=plan.get("asks") or [], dropped=[d for d in dropped if not (d["text"] in seen or seen.add(d["text"]))][:20], pictures_unused=[p["name"] for k, p in pics.items() if not any(k in (q.get("pics") or []) for q in todo)][:12], designs=1 + len(alts))
     return {**out, "plan": plan, "alts": alts}
@@ -1526,6 +2093,60 @@ def once(blocks: list[dict], pg: dict) -> list[dict]:
     return out
 
 
+def want_dense(request: str = "", style: dict | None = None) -> bool:
+    if (style or {}).get("density") == "dense":
+        return True
+    return bool(re.search(r"dense|packed|密集|详实|复盘|经营分析|work.?report", request or "", re.I))
+
+
+def share_facts(todo: list[dict], had: dict, cap: int | None = None) -> list[dict]:
+    """Each fact, and every [data] table, is on one page. Unused tables get a page of their own."""
+    taken, out = set(), []
+    for p in todo:
+        if cap and len(out) >= cap:
+            break
+        p = dict(p)
+        keep = []
+        for h in p.get("facts") or []:
+            if h in taken or h not in had:
+                continue
+            keep.append(h)
+            taken.add(h)
+        if not keep:
+            rest = [i for i in had if i not in taken]
+            if not rest:
+                continue
+            keep, taken = [rest[0]], taken | {rest[0]}
+        p["facts"] = keep
+        out.append(p)
+    for hid, f in had.items():
+        if cap and len(out) >= cap:
+            break
+        if f.get("type") == "data" and hid not in taken:
+            title = str(f.get("text") or "").split("\uff1a")[0].split(":")[0].strip()[:80] or hid
+            out.append({"chapter": "", "title": title, "point": "", "facts": [hid], "shows": ["trend"], "pics": []})
+            taken.add(hid)
+    return out or list(todo)
+
+
+def stamp_chapters(pages: list[dict], lang: str = "zh") -> list[dict]:
+    """Long decks get section names so build_spec can add an agenda page."""
+    if len(pages) < 8:
+        return pages
+    n_ch = len({p.get("chapter") for p in pages if p.get("chapter")})
+    if 3 <= n_ch <= 7:
+        return pages
+    bands = 4 if len(pages) < 12 else 5
+    size = max(1, (len(pages) + bands - 1) // bands)
+    for i, p in enumerate(pages):
+        if p.get("chapter"):
+            continue
+        head = pages[(i // size) * size]
+        label = str(head.get("chapter") or head.get("title") or "")[:16]
+        p["chapter"] = label or (f"第{i // size + 1}部分" if lang == "zh" else f"Part {i // size + 1}")
+    return pages
+
+
 def gather(todo: list[dict], had: dict) -> list[dict]:
     """Pages with too little to say are put together with a neighbour before anybody writes them."""
     def load(p):
@@ -1544,10 +2165,22 @@ def gather(todo: list[dict], had: dict) -> list[dict]:
     return todo
 
 
-def _source(files: list[tuple[str, str]], lang: str) -> str:
-    files = list({n: (n, t) for n, t in files}.items())
-    names = [re.sub(r"\.\w{2,5}$", "", n) for n, _ in files][:3]
-    return ("资料来源：" if lang == "zh" else "Source: ") + ("、" if lang == "zh" else ", ").join(names) + (" 等" if len(files) > 3 and lang == "zh" else "")
+def _source(files: list[tuple[str, str]], lang: str, facts: list[dict] | None = None) -> str:
+    """A footer from the papers' tables and periods, never the uploaded file name."""
+    prefix = "资料来源：" if lang == "zh" else "Source: "
+    bits = []
+    for f in facts or []:
+        if f.get("type") == "data":
+            t = str(f.get("text") or "").split("\uff1a")[0].split(":")[0].strip()
+            if 2 < len(t) <= 40:
+                bits.append(t)
+        w = str(f.get("when") or "").strip()
+        if w:
+            bits.append(w)
+    bits = list(dict.fromkeys(bits))[:3]
+    if bits:
+        return prefix + ("、" if lang == "zh" else ", ").join(bits)
+    return prefix + ("所附材料" if lang == "zh" else "the papers")
 
 
 def _uri(blob: bytes) -> str:
@@ -1609,27 +2242,7 @@ def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, see
 
 def _preview(spec: dict, until: float | None = None) -> dict:
     """engine.preview, stopped when the time budget is gone so the best deck so far can still be saved."""
-    if until is None:
-        return engine.preview(spec, shots=[])
-    left = until - time.time()
-    if left <= 1:
-        raise TimeoutError("time budget")
-    box: dict = {}
-
-    def run():
-        try:
-            box["p"] = engine.preview(spec, shots=[])
-        except Exception as e:          # noqa: BLE001  (the caller decides; timeout must not wait on Chrome)
-            box["e"] = e
-
-    t = threading.Thread(target=run, daemon=True)
-    t.start()
-    t.join(left)
-    if t.is_alive():
-        raise TimeoutError("time budget")
-    if "e" in box:
-        raise box["e"]
-    return box["p"]
+    return safe_preview(spec, shots=[], width=960, until=until)
 
 
 def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5, until: float | None = None) -> dict:

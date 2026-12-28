@@ -374,6 +374,92 @@ def _money(new: dict, materials: str) -> list[str]:
     return []
 
 
+def _gantt(b: dict) -> bool:
+    return isinstance(b, dict) and (b.get("chart") == "gantt" or visuals.form(b) == "gantt")
+
+
+def _delta_from_series(pages: list[dict], want: float) -> bool:
+    for p in pages:
+        for b in (p.get("blocks") or []) if isinstance(p, dict) else []:
+            rows = [s.get("values") for s in (b.get("series") or []) if isinstance(s, dict)]
+            if b.get("values"):
+                rows.append(b["values"])
+            for vals in rows:
+                nums = [v for v in (vals or []) if isinstance(v, (int, float))]
+                if len(nums) >= 2 and abs((nums[-1] - nums[0]) - want) < 1e-6:
+                    return True
+                if len(nums) >= 2 and nums[0] and abs(((nums[-1] - nums[0]) / abs(nums[0]) * 100) - want) < 0.6:
+                    return True
+    return False
+
+
+def _scrub(q: dict, old: dict, facts: list[str]) -> dict:
+    """House pages keep the planned title and only slots the cited facts fill; invented money, deltas and gantts go."""
+    blob = "\n".join(facts) + "\n" + "\n".join(_lines(old))
+    q["title"] = str(old.get("title") or q.get("title") or "")
+    q["planned"] = old.get("planned") or old.get("title") or q.get("planned")
+    ok = K.Figures(blob)
+    dated_old = [copy.deepcopy(b) for b in old.get("blocks") or []
+                 if deck_like_dates(b)]
+    blocks, used_dates = [], False
+    for b in q.get("blocks") or []:
+        if _gantt(b):
+            if not deck_like_dates(b) or not deck_like_dates("\n".join(facts)):
+                if dated_old and not used_dates:
+                    blocks.extend(dated_old)
+                    used_dates = True
+                continue
+        if isinstance(b, dict) and b.get("type") == "kpis":
+            keep = []
+            for x in b.get("items") or []:
+                if not isinstance(x, dict):
+                    continue
+                x = dict(x)
+                if x.get("unit") and _CUR.search(str(x["unit"])) and not _CUR.search(blob):
+                    x["unit"] = ""
+                d = str(x.get("delta") or "")
+                if d:
+                    try:
+                        n = float(re.sub(r"[^\d.\-]", "", d) or "nan")
+                    except ValueError:
+                        n = float("nan")
+                    if d not in blob and not (n == n and _delta_from_series([old, q], n)):
+                        x["delta"] = ""
+                val = str(x.get("value") or "")
+                if val and re.search(r"\d", val):
+                    try:
+                        shown = re.sub(r"[^\d.,\-]", "", val) or val
+                        if not ok.ok(shown):
+                            continue
+                    except (ValueError, TypeError):
+                        pass
+                keep.append(x)
+            b = {**b, "items": keep}
+        blocks.append(b)
+    if dated_old and not used_dates:
+        from .. import deck_like
+        old_d = deck_like._date_keys(" ".join(_lines(old)))
+        new_d = deck_like._date_keys(" ".join(_lines({**q, "blocks": blocks})))
+        if old_d and not any(deck_like._date_fits(x, new_d) for x in old_d):
+            blocks.extend(dated_old)
+    q["blocks"] = blocks
+
+    def strip_cur(o):
+        if isinstance(o, dict):
+            return {k: strip_cur(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [strip_cur(v) for v in o]
+        if isinstance(o, str) and _CUR.search(o) and not _CUR.search(blob):
+            return _CUR.sub("", o).strip()
+        return o
+    return strip_cur(q)
+
+
+def deck_like_dates(o) -> bool:
+    from .. import deck_like
+    return bool(deck_like._date_keys(o if isinstance(o, str) else json.dumps(o, default=str)))
+
+
 def _keep(old: dict, new: dict) -> list[str]:
     """A house page still states this page's figures and dates, not a different story."""
     from .. import deck_like
@@ -421,7 +507,8 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
     zh = lang == "zh"
     for t in cands:
         notes = ""
-        for _ in range(2):
+        tries = 1 if until is not None and until - time.time() < 25 else 2
+        for _ in range(tries):
             hard = []
             try:
                 got = ask("You adapt finished slides exactly. JSON only.", K.ADAPT.format(deck=title, no=page, of=of, moment=t["moment"], title=p["title"], points="; ".join(body[:40]), facts="; ".join(facts[:40]) or "see the materials",
@@ -432,11 +519,16 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                 hard = [x for x in issues if "old words" in x or "lost blocks" in x or "too thin" in x]
                 hard += [f"figures not in the materials: {', '.join(bad[:8])}"] if bad else []
                 hard += _uneven(new) + _tiny(new, {"blocks": p["blocks"]})
-                hard += _mix(new) + _lists(new) + _money(new, "\n".join(body + facts)) + _keep(p, new)
+                hard += _mix(new) + _lists(new)
                 hard += [f"wrong language: {'; '.join(other[:3])}"] if other else []
                 own = {k: v for k, v in new.items() if k not in ("title", "subtitle", "message", "takeaway", "blocks", "kicker", "source")}
-                q = {**p, **{k: str(new.get(k) or p.get(k) or "") for k in ("title", "subtitle", "message", "takeaway")}, "blocks": new.get("blocks") or [], "own": own, "ref": t["ref"],
-                     "std": p.get("std") or {k: copy.deepcopy(p[k]) for k in ("title", "subtitle", "message", "takeaway", "blocks")}}
+                q = {**p, **{k: str(new.get(k) or p.get(k) or "") for k in ("subtitle", "message", "takeaway")},
+                     "title": str(p.get("title") or new.get("title") or ""),
+                     "blocks": new.get("blocks") or [], "own": own, "ref": t["ref"],
+                     "std": p.get("std") or {k: copy.deepcopy(p[k]) for k in ("title", "subtitle", "message", "takeaway", "blocks")},
+                     "planned": p.get("planned") or p.get("title")}
+                q = _scrub(q, p, facts)
+                hard += _money(q, "\n".join(body + facts)) + _keep(p, q)
                 if any(b.get("type") == "image" for b in K.walk_blocks(new)):
                     hard.append("lost blocks: leave out pictures")
                 from .. import craft

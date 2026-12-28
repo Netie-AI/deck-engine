@@ -488,6 +488,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         was_deadline = provider.deadline
         provider.deadline = until_place
         r = None
+        extra = []
         try:
             try:
                 r = pagewise.write(same._texts(d, p), _pictures(d, p, want, _ask(record) if ready() else None, bool(b.get("web"))), want, _ask(record), b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design="design" in sk_steps and not like and os.environ.get("DECK_STUDIO_DESIGN", "1") != "0", until=until_place)
@@ -497,25 +498,28 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
                     r = pagewise.write(same._texts(d, p), [], want, lambda *a, **k: {}, b["lang"], facts, known, guide, b.get("pages"), look, seed, log, like, design=False, until=until_place)
             r["_judge"] = "judge" in sk_steps and not like
             r["_ask"] = _ask(record)
+            r["_until"] = until
             if not look:
                 change_project(store, pid, look={"pack": r["spec"]["style"]["pack"]})
             provider.deadline = until
-            r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, until) if not like else r
+            r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"], facts), record, log, render, until) if not like else r
+            alts = r.pop("alts", None) or []
+            for a in alts:
+                a["_judge"] = r.get("_judge")
+                a["_ask"] = r.get("_ask")
+                a["_until"] = until
+            how = {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"], facts)}
+            rid = _deck(store, pid, r, how, meta, b["request"], record, t0, log, render)
+            for i, alt in enumerate(alts, 2):
+                if until is not None and time.time() >= until:
+                    break
+                try:
+                    extra.append(_deck(store, pid, alt, {**how, "seed": seed + (i - 1) * 17},
+                                       {**meta, "parent": rid, "what": f"版式 {i}"}, b["request"], record, t0, log, render))
+                except Exception as e:          # noqa: BLE001  (the first layout still stands)
+                    log(f"另一种排版没用上：{type(e).__name__}: {str(e)[:80]}")
         finally:
             provider.deadline = was_deadline
-        alts = r.pop("alts", None) or []
-        for a in alts:
-            a["_judge"] = r.get("_judge")
-            a["_ask"] = r.get("_ask")
-        how = {"seed": seed, "style": {"pack": r["spec"]["style"]["pack"]}, "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}
-        rid = _deck(store, pid, r, how, meta, b["request"], record, t0, log, render)
-        extra = []
-        for i, alt in enumerate(alts, 2):
-            try:
-                extra.append(_deck(store, pid, alt, {**how, "seed": seed + (i - 1) * 17},
-                                   {**meta, "parent": rid, "what": f"版式 {i}"}, b["request"], record, t0, log, render))
-            except Exception as e:          # noqa: BLE001  (the first layout still stands)
-                log(f"另一种排版没用上：{type(e).__name__}: {str(e)[:80]}")
         rd = _dir(store, "projects", pid) / "runs" / rid
         run = _read(rd / "run.json")
         run.setdefault("report", {})["designs"] = 1 + len(extra)
@@ -552,13 +556,27 @@ def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: s
             return r
         out = pagewise.finish(pages, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source, log, None, 0, False, 0, until)
         was, now = r["report"], out["report"]
+        orig = r["pages"]
+        first = out.get("first") or r.get("first") or 0
+        fail_pages = set()
+        for s in (now.get("slides") or []):
+            if any((x.get("severity") == "fail") for x in (s.get("issues") or [])):
+                fail_pages.add(int(s.get("i") or 0) - first)
+        if fail_pages:
+            mixed = []
+            for i, p in enumerate(out.get("pages") or orig):
+                mixed.append(orig[i] if i in fail_pages and i < len(orig) else p)
+            out["pages"] = mixed
+            try:
+                out["spec"] = pagewise.build_spec(mixed, r["plan"], lang, {k: r["spec"]["style"][k] for k in ("pack",)}, seed, source)
+            except Exception:
+                pass
         if now.get("timed_out"):
-            return r
+            out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": note}
+            return {**r, **out}
         if was.get("timed_out"):
             out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": note, "timed_out": False}
             return {**r, **out}
-        if (now.get("fails") or 0) > (was.get("fails") or 0):
-            return r
         out["report"] = {**was, **now, "asks": was.get("asks") or now.get("asks") or [], "kb": note}
         return {**r, **out}
     except Exception as e:                      # the deck is written already: a design that fails costs the look, never the deck
@@ -596,8 +614,10 @@ def pptx(rd: Path, render=None) -> Path:
     return f
 
 
-def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None) -> dict:
+def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None, until: float | None = None) -> dict:
     """Vision score after the first draw; a weak page is redesigned by the model and re-judged."""
+    if until is not None and time.time() >= until:
+        return r
     from .. import judge
     pages, first = r.get("pages") or [], r.get("first") or 0
     content = {i: shots[i + first] for i in range(len(pages)) if i + first in shots}
@@ -621,9 +641,10 @@ def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None) -> dict:
 
     try:
         out = pagewise.finish(pages, r["plan"], how.get("lang") or "zh", how.get("style"), how.get("seed") or 0,
-                              how.get("source") or "", log, mend if ask else None, 2 if ask else 0, vary=False)
+                              how.get("source") or "", log, mend if ask else None, 2 if ask else 0, vary=False,
+                              until=until)
         r = {**r, **out, "report": {**(r.get("report") or {}), **(out.get("report") or {}), "judge": r["report"]["judge"]}}
-        more = engine.preview(r["spec"], [i + r["first"] for i in j["redesign"]], 1600).get("images") or {}
+        more = pagewise.safe_preview(r["spec"], [i + r["first"] for i in j["redesign"]], 1600, until=until).get("images") or {}
         shots.update(more)
         reverted = False
         for i in j["redesign"]:
@@ -644,9 +665,10 @@ def _judge_deck(r: dict, shots: dict, how: dict, log, ask=None) -> dict:
                 reverted = True
         if reverted:
             out = pagewise.finish(r["pages"], r["plan"], how.get("lang") or "zh", how.get("style"), how.get("seed") or 0,
-                                  how.get("source") or "", log, mend if ask else None, 2 if ask else 0, vary=False)
+                                  how.get("source") or "", log, mend if ask else None, 2 if ask else 0, vary=False,
+                                  until=until)
             r = {**r, **out, "report": {**(r.get("report") or {}), **(out.get("report") or {}), "judge": r["report"]["judge"]}}
-            more = engine.preview(r["spec"], [i + r["first"] for i in j["redesign"]], 1600).get("images") or {}
+            more = pagewise.safe_preview(r["spec"], [i + r["first"] for i in j["redesign"]], 1600, until=until).get("images") or {}
             shots.update(more)
     except Exception as e:          # noqa: BLE001  (the first draw stands)
         log(f"看图重排没用上：{type(e).__name__}: {str(e)[:120]}")
@@ -664,8 +686,17 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
     log("画出来")
     n, was = len(r["spec"]["slides"]), _dir(store, "projects", pid) / "runs" / (meta.get("parent") or "-")
     keep = [i for i in range(1, n + 1) if only and i not in only and (was / f"p{i:02d}.jpg").is_file()]
-    with render or contextlib.nullcontext():
-        shots = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)["images"]
+    until = r.pop("_until", None)
+    try:
+        with render or contextlib.nullcontext():
+            shots = pagewise.safe_preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600, until=until)["images"]
+    except Exception as e:          # noqa: BLE001  (one bad block must not lose the deck)
+        log(f"preview: {type(e).__name__}: {str(e)[:120]}")
+        try:
+            r["spec"] = pagewise.normalise_spec(r["spec"])
+        except Exception:
+            pass
+        shots = {i: b"\xff\xd8\xff\xd9" for i in range(n) if (i + 1) not in keep}
     try:
         from .. import lessons, pagewise as PW
         issues = list((r.get("report") or {}).get("deck_issues") or [])
@@ -676,7 +707,7 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
     except Exception:
         pass
     if r.pop("_judge", False) and not only:
-        r = _judge_deck(r, shots, how, log, ask=r.pop("_ask", None))
+        r = _judge_deck(r, shots, how, log, ask=r.pop("_ask", None), until=until)
     r.pop("_ask", None)
     rd = _new_run(store, pid)
     for i, blob in shots.items():

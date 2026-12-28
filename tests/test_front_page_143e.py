@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import time
 from pathlib import Path
 
@@ -294,9 +295,10 @@ def test_write_places_at_most_design_tries(monkeypatch, tmp_path):
     out = P.write([("ferry-notes.md", NOTES)], [],
                   "Make a 4-page slide deck for the board on the Q3 operations review.",
                   ask, "en", facts, pages=2, style={"pack": "swiss-grid"}, seed=1, design=True)
-    assert len(placed) == 2 * 2
+    assert len(placed) == 2
     assert "480,000" in str(out.get("pages")) or "480,000" in str(out)
     alts = out.get("alts") or []
+    assert 1 + len(alts) >= 2
     assert all(int((a.get("report") or {}).get("fails") or 0) <= int((out.get("report") or {}).get("fails") or 0) for a in alts)
     if alts:
         assert all(craft.distinct(a["pages"], out["pages"]) for a in alts)
@@ -345,7 +347,7 @@ def test_write_uses_model_layouts_and_splits_only_as_last_resort(monkeypatch, tm
     monkeypatch.setattr(P, "finish", finish)
     P.write([("ferry-notes.md", NOTES)], [], "a Q3 review", ask, "en", facts, pages=1,
             style={"pack": "swiss-grid"}, seed=1, design=True)
-    assert split_at == []
+    assert split_at == [1]
 
 
 def test_english_skill_guide_has_no_leading_chinese(tmp_path):
@@ -516,15 +518,21 @@ def test_provider_timeout_is_capped_by_the_deadline(monkeypatch):
         provider.deadline = was
 
 
-def test_kb_first_refuses_a_timed_out_house(tmp_path, monkeypatch):
+def test_kb_first_keeps_dressed_pages_on_timeout(tmp_path, monkeypatch):
     r = {"pages": [_pg([{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "kpis"}])],
          "plan": {"title": "t"}, "first": 1, "spec": {"style": {"pack": "swiss-grid"}},
          "report": {"fails": 1, "ok": False}}
+    dressed = [{"title": "House", "ref": "h1", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}],
+                "own": {"layout": "canvas", "boxes": [{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5}]}}]
     monkeypatch.setattr(hand, "kb_first", lambda s: True)
     monkeypatch.setattr(hand, "dress", lambda *a, **k: ([1], 1, [], []))
     monkeypatch.setattr(P, "finish", lambda *a, **k: {
-        "pages": r["pages"], "report": {"timed_out": True, "fails": 4, "ok": False}})
-    assert desk._kb_first(tmp_path, r, "en", {}, 1, "src", [], lambda t: None, None) is r
+        "pages": dressed, "spec": {"style": {"pack": "swiss-grid"}, "slides": []},
+        "report": {"timed_out": True, "fails": 4, "ok": False}, "first": 1, "boxes": []})
+    got = desk._kb_first(tmp_path, r, "en", {}, 1, "src", [], lambda t: None, None)
+    assert got is not r
+    assert got["pages"][0].get("ref") == "h1"
+    assert got["report"]["kb"]["done"] == [1]
 
 
 def test_chart_fills_from_cited_data_fact_and_keeps_good_values():
@@ -542,12 +550,21 @@ def test_chart_fills_from_cited_data_fact_and_keeps_good_values():
 
 
 def test_ground_drops_unsupported_claims_and_keeps_headings():
-    pages = [{"title": "Q3 Operations", "message": "The board approved a dividend increase",
+    pages = [{"title": "Q3 Operations", "planned": "Q3 Operations",
+              "message": "The board approved a dividend increase",
               "takeaway": "Ticket revenue rose", "facts": ["H1"],
               "blocks": [{"type": "cards", "src": ["H1"],
                           "items": [{"title": "Fleet", "text": "Management will close the Old Quay route next spring."}]}]}]
     facts = [{"id": "H1", "type": "info", "text": "Ticket revenue in Q3: 2.76 million", "when": "", "src": ["L1"]}]
-    P.ground(pages, facts, lambda s, p, n: {"bad": [0, 2]})
+
+    def ask(s, p, n):
+        bad = []
+        for i, chunk in enumerate(p.split("\n\n")):
+            if "dividend" in chunk or "Old Quay" in chunk:
+                bad.append(i)
+        return {"bad": bad}
+
+    P.ground(pages, facts, ask)
     assert pages[0]["title"] == "Q3 Operations"
     assert pages[0]["message"] == ""
     assert pages[0]["takeaway"] == "Ticket revenue rose"
@@ -691,3 +708,256 @@ def test_photos_search_from_public_network():
         pytest.skip("no openly licensed ferry photo from this network")
     assert hits[0]["full"].startswith("https://")
     assert hits[0].get("licence")
+
+
+def test_parse_data_keeps_multi_series_and_skips_a_year_in_a_sentence():
+    got = P.parse_data("Monthly loans：Central 27000 28500 30000；Dockside 9800 10200 10600；Orchard 7400 7100 7900")
+    assert got and got.get("series") and len(got["series"]) == 3
+    assert all(len(s["values"]) == 3 for s in got["series"])
+    names = " ".join(s["name"] for s in got["series"])
+    assert "Central" in names and "Dockside" in names
+    crunch = P.parse_data("Monthly loans：Jun Central = 27000，Dockside = 9800；Jul Central = 28500，Dockside = 10200")
+    assert crunch and crunch.get("series")
+    keys = {s["name"] for s in crunch["series"]}
+    assert "Central" in keys and "Dockside" in keys
+    sent = P.parse_data("In 2025 Central loans reached 312000 versus 287000")
+    vals = list(sent.get("values") or []) if sent else []
+    vals += [v for s in (sent.get("series") or []) for v in s.get("values") or []] if sent else []
+    assert 2025 not in vals
+    if vals:
+        assert 312000 in vals and 287000 in vals
+
+
+def test_drop_one_series_point_keeps_the_category_for_the_rest():
+    b = {"type": "chart", "chart": "column", "categories": ["Jun", "Jul", "Aug"],
+         "series": [{"name": "Central", "values": [27000, 28500, 30000]},
+                    {"name": "Dockside", "values": [9800, 999, 10600]}]}
+    assert P._drop(b, ("series", 1, "values", 1))
+    b = P._clean(b)
+    b = P._align_chart(b)
+    assert b["categories"] == ["Jun", "Jul", "Aug"]
+    by = {s["name"]: s["values"] for s in b["series"]}
+    assert by["Central"][1] == 28500
+    assert by["Dockside"][1] is None
+
+
+def test_house_scrub_keeps_planned_title_and_drops_invented_slots():
+    old = {"title": "Roadmap with next steps",
+           "blocks": [{"type": "cards", "items": [
+               {"title": "Board", "text": "Approve Option A by 21 October 2026"},
+               {"title": "Ops", "text": "Open a second gate by 15 November 2026"}]}]}
+    new = {"title": "GBP 1.2m delta gantt mix",
+           "blocks": [
+               {"type": "kpis", "items": [
+                   {"label": "Revenue", "value": "1.2", "unit": "GBP", "delta": "+2100"}]},
+               {"type": "chart", "chart": "gantt", "categories": ["A"], "values": [1],
+                "items": [{"label": "Invented", "start": "Q1", "end": "Q2"}]}]}
+    got = hand._scrub(new, old, ["Ticket revenue in Q3: 2.76 million"])
+    assert got["title"] == "Roadmap with next steps"
+    assert "GBP" not in json.dumps(got)
+    assert not any(hand._gantt(b) for b in got.get("blocks") or [])
+    assert "October" in str(got) or "November" in str(got)
+    assert not any(str((x or {}).get("delta") or "") for b in got.get("blocks") or []
+                   for x in (b.get("items") or []) if isinstance(x, dict) and x.get("delta"))
+
+
+def test_ground_rejects_a_growth_percent_that_does_not_match():
+    pages = [{"title": "Loans grew 40%", "planned": "Branch performance", "facts": ["H1"],
+              "message": "", "takeaway": "", "blocks": []}]
+    facts = [{"id": "H1", "type": "info",
+              "text": "Central loans 312000 this year versus 287000 last year", "when": "", "src": ["L1"]}]
+    P.ground(pages, facts, lambda s, p, n: {"bad": []})
+    assert pages[0]["title"] == "Branch performance"
+    assert "#" not in pages[0]["title"]
+
+
+def test_proved_title_never_uses_a_markdown_heading():
+    facts = [{"id": "H1", "type": "info", "text": "# Source document heading\nCentral loans 312000",
+              "when": "", "src": ["L1"]}]
+    pr = deck_like.Proof(facts, {"L1": facts[0]["text"]}, "en")
+    pg = {"title": "not in the facts at all xyzzy", "planned": "Summary of loans",
+          "message": "", "blocks": [], "facts": ["H1"]}
+    got = P._proved_title(pg, pr, ["H1"], "page 1")
+    assert got == "Summary of loans"
+    assert not got.startswith("#")
+
+
+def test_cheap_design_is_distinct_without_a_second_compose():
+    left = [{"i": 0, "x": 0.05, "y": 0.3, "w": 0.4, "h": 0.5, "form": "table"},
+            {"role": "title", "x": 0.05, "y": 0.08, "w": 0.9, "h": 0.1, "size": 36}]
+    pages = [_pg(left), _pg(left, "B")]
+    alt = P.cheap_design(pages, 1)
+    assert craft.distinct(alt, pages)
+    arranged = [{"title": "A", "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}], "k": 1}]
+    bumped = P.cheap_design(arranged, 1)
+    assert bumped[0]["k"] != arranged[0]["k"]
+    assert craft.distinct(bumped, arranged)
+
+
+def test_normalise_fishbone_and_short_series():
+    thin = P.normalise_block({"type": "diagram", "diagram": "fishbone", "head": "why",
+                              "bones": [{"label": "A", "items": ["one"]}]})
+    assert thin["type"] == "cards"
+    assert len(thin["items"]) >= 2
+    long = P.normalise_block({"type": "diagram", "diagram": "fishbone", "head": "why",
+                              "bones": [{"label": str(i), "items": ["x"]} for i in range(12)]})
+    assert long["diagram"] == "fishbone" and len(long["bones"]) == 8
+    chart = P.normalise_block({"type": "chart", "chart": "column", "categories": ["A", "B", "C"],
+                               "series": [{"name": "s", "values": [1, 2]}]})
+    assert chart["series"][0]["values"] == [1, 2, None]
+
+
+def test_safe_preview_replaces_a_bad_block_and_keeps_the_deck(monkeypatch):
+    from deck_engine import engine
+    spec = {"kind": "deck", "style": {"pack": "swiss-grid"}, "slides": [
+        {"layout": "canvas", "title": "A", "boxes": [
+            {"x": 0.05, "y": 0.1, "w": 0.4, "h": 0.2, "text": "ok"},
+            {"x": 0.05, "y": 0.4, "w": 0.9, "h": 0.4,
+             "block": {"type": "diagram", "diagram": "fishbone", "head": "why",
+                       "bones": [{"label": "A", "items": ["one"]}]}}]}]}
+    n = {"i": 0}
+
+    def preview(s, shots=None, width=960):
+        n["i"] += 1
+        from deck_engine.schema import validate
+        errs = validate(s)
+        if errs:
+            raise engine.SpecError(errs)
+        return {"images": {0: b"\xff\xd8\xff\xd9"}, "report": {"ok": True, "fails": 0, "slides": []}}
+
+    monkeypatch.setattr(engine, "preview", preview)
+    got = P.safe_preview(spec, shots=[0], width=960)
+    assert got["images"][0]
+    assert n["i"] >= 1
+    bones = spec["slides"][0]["boxes"][1].get("block") or {}
+    assert bones.get("type") == "cards" or len(bones.get("bones") or []) >= 3
+
+
+def test_safe_preview_recovers_a_short_series_index_error(monkeypatch):
+    from deck_engine import engine
+    spec = {"kind": "deck", "style": {"pack": "swiss-grid"}, "slides": [
+        {"layout": "stack", "title": "A", "blocks": [
+            {"type": "chart", "chart": "column", "categories": ["Jun", "Jul", "Aug"],
+             "series": [{"name": "Central", "values": [1, 2]}]}]}]}
+    n = {"i": 0}
+
+    def preview(s, shots=None, width=960):
+        n["i"] += 1
+        ser = ((s.get("slides") or [{}])[0].get("blocks") or [{}])[0].get("series") or []
+        if ser and len(ser[0].get("values") or []) < 3:
+            raise IndexError("series[i]['values'][j]")
+        return {"images": {0: b"\xff\xd8\xff\xd9"}, "report": {"ok": True, "fails": 0, "slides": []}}
+
+    monkeypatch.setattr(engine, "preview", preview)
+    got = P.safe_preview(spec, shots=[0])
+    assert got["images"][0]
+    assert n["i"] >= 1
+    vals = spec["slides"][0]["blocks"][0]["series"][0]["values"]
+    assert len(vals) >= 3
+
+
+def test_bars_core_pads_a_short_series():
+    from deck_engine import charts
+    from deck_engine.style import resolve
+    spec = {"chart": "column", "categories": ["A", "B", "C"],
+            "series": [{"name": "s", "values": [10, 20]}]}
+    st = resolve({"pack": "swiss-grid", "lang": "en"})
+    svg = charts.render(spec, 400, 240, st, "x")
+    assert "svg" in svg or "<rect" in svg
+
+
+def test_desk_preview_salvage_does_not_raise(monkeypatch, tmp_path):
+    from deck_engine import engine
+    from deck_engine.studio import same
+    pid = same.new_project(tmp_path, "library", "")["id"]
+    r = {"spec": {"kind": "deck", "style": {"pack": "swiss-grid"}, "slides": [
+            {"layout": "stack", "title": "A", "blocks": [
+                {"type": "kpis", "items": [{"label": "a", "value": "1"}, {"label": "b", "value": "2"}]}]}]},
+         "pages": [{"title": "A", "blocks": []}], "plan": {"title": "t"}, "boxes": [],
+         "first": 0, "report": {"ok": True, "fails": 0, "slides": [], "deck_issues": []}}
+    monkeypatch.setattr(P, "safe_preview", lambda *a, **k: (_ for _ in ()).throw(engine.SpecError(
+        ["slides[0].boxes[4].block.bones: a fishbone needs 3 to 8 bones"])))
+    monkeypatch.setattr(engine, "render", lambda *a, **k: {"files": {"deck.pptx": b"PK\x03\x04"}})
+    monkeypatch.setattr(desk, "pptx", lambda rd, render=None: rd / "out.pptx")
+    rid = desk._deck(tmp_path, pid, r, {"seed": 1, "style": {"pack": "swiss-grid"}, "lang": "en", "source": "s"},
+                     {"title": "t"}, "req", [], time.time(), lambda t: None, None)
+    assert rid
+
+
+def test_share_facts_gives_each_table_one_page():
+    had = {
+        "H1": {"id": "H1", "type": "data", "text": "Quarterly plan：A = 1；B = 2"},
+        "H2": {"id": "H2", "type": "data", "text": "Trend：Jan = 10；Feb = 12"},
+        "H3": {"id": "H3", "type": "data", "text": "Cause：x = 3；y = 4"},
+        "H4": {"id": "H4", "type": "info", "text": "A customer case"},
+    }
+    todo = [
+        {"title": "Plan again", "facts": ["H1", "H4"], "shows": ["kpi"]},
+        {"title": "Plan copy", "facts": ["H1"], "shows": ["kpi"]},
+        {"title": "Plan third", "facts": ["H1"], "shows": ["trend"]},
+    ]
+    got = P.share_facts(todo, had)
+    data_pages = [[h for h in (p.get("facts") or []) if had.get(h, {}).get("type") == "data"] for p in got]
+    flat = [h for row in data_pages for h in row]
+    assert len(flat) == len(set(flat))
+    assert {"H1", "H2", "H3"} <= set(flat)
+
+
+def test_fill_deltas_uses_baseline_and_keeps_pt_vs_percent():
+    pg = {"blocks": [{"type": "kpis", "items": [
+        {"label": "win", "value": "47", "unit": "%", "delta": "+99%", "foot": "2025 31%"},
+        {"label": "days", "value": "68", "unit": "天", "delta": "-50%", "foot": "2025 91天"},
+        {"label": "rev", "value": "38.6", "unit": "亿元", "delta": "+9%", "foot": "30.4亿元"},
+    ]}]}
+    P.fill_deltas(pg)
+    d = [x["delta"] for x in pg["blocks"][0]["items"]]
+    assert d[0].endswith("pt") and "16" in d[0]
+    assert "天" in d[1] and d[1].startswith("-")
+    assert d[2].startswith("+") and "亿元" in d[2]
+
+
+def test_ground_rejects_a_false_target_met_claim():
+    pages = [{"title": "Revenue met the 36.0 target", "planned": "Revenue", "facts": ["H1"],
+              "message": "", "takeaway": "", "blocks": []}]
+    facts = [{"id": "H1", "type": "info",
+              "text": "New contracts 32.1 this year, target 36.0", "when": "", "src": ["L1"]}]
+    P.ground(pages, facts, lambda s, p, n: {"bad": []})
+    assert pages[0]["title"] == "Revenue"
+
+
+def test_unmix_chart_keeps_one_unit_and_waterfall_starts_at_baseline():
+    mixed = {"type": "chart", "chart": "column", "categories": ["A", "B"],
+             "series": [{"name": "win %", "values": [31, 47]},
+                        {"name": "days", "values": [91, 68]}]}
+    got = P._unmix_chart(mixed)
+    assert len(got["series"]) == 1 and "%" in got["series"][0]["name"]
+    wf = P._waterfall_baseline({"chart": "waterfall", "categories": ["2025", "win", "lose", "2026"],
+                                "values": [100, 110, 95, 120]})
+    assert wf["values"][0] == 100 and 0 in wf["totals"]
+    assert wf["values"][1] == 10 and wf["values"][-1] == 120
+
+
+def test_layout_reserve_covers_a_14_page_deck():
+    assert P.layout_reserve(14, 180) >= 18
+    assert P.layout_reserve(14, 180) + P.house_reserve(180) < 180
+    assert P.layout_reserve(8, 180) <= P.layout_reserve(14, 180)
+
+
+def test_source_line_is_not_the_uploaded_file_name():
+    facts = [{"id": "H1", "type": "data", "text": "Monthly loans：Central = 1", "when": "2026 Q3"}]
+    got = P._source([("ferry-notes.md", "x")], "en", facts)
+    assert "ferry-notes" not in got
+    assert "Monthly loans" in got or "2026 Q3" in got
+    empty = P._source([("secret-upload.xlsx", "x")], "zh", [])
+    assert "secret-upload" not in empty
+    assert "所附材料" in empty
+
+
+def test_stamp_chapters_makes_an_agenda_on_a_long_deck():
+    pages = [{"title": f"Page {i}", "chapter": "", "k": i,
+              "blocks": [{"type": "kpis", "items": [{"label": "a", "value": "1"}]}]} for i in range(10)]
+    P.stamp_chapters(pages, "en")
+    spec = P.build_spec(pages, {"title": "t"}, "en", {"pack": "swiss-grid"}, 1, "Source: the papers")
+    assert any(s.get("layout") == "agenda" for s in spec["slides"])
+    assert P.want_dense("Make a dense 2026 review", {})
+    assert P.want_dense("x", {"density": "dense"})

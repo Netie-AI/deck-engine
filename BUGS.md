@@ -13,3 +13,16 @@ No security holes, keys or customer data here.
 - 2026-12-28 | fixed | date-needs-year | real dates without a year were treated as invented figures | deck_like._date_keys
 - 2026-12-28 | fixed | prose-ungrounded | figure-free invented claims passed Proof.ok | Proof.ok
 - 2026-12-28 | fixed | mix-ferry-words | mixed units used a ferry word list instead of the units | hand._mix
+- 2026-12-28 | fixed | house-invents-slots | house adapt filled currency, deltas and a gantt the facts did not give | hand._scrub
+- 2026-12-28 | fixed | ground-skips-titles | ground skipped titles and house figures; a growth percent did not match the cited numbers | pagewise.ground
+- 2026-12-28 | fixed | house-timeout-discard | house layout timeout threw away dressed pages | desk._kb_first
+- 2026-12-28 | fixed | designs-second-pipeline | a second design repeated compose and timed out to designs 1 | pagewise.cheap_design
+- 2026-12-28 | fixed | deadline-before-judge | finally cleared the deadline so judge ran unbounded | desk._make
+- 2026-12-28 | fixed | parse-flat-years | a year in a sentence became a chart value; one bad cell dropped a category across series | pagewise.parse_data
+- 2026-12-28 | fixed | preview-bad-block | one fishbone or a short series crashed engine.preview and lost the deck | pagewise.safe_preview
+- 2026-12-28 | fixed | fact-table-repeat | the same source table was on five pages and other tables unused | pagewise.share_facts
+- 2026-12-28 | fixed | model-delta-units | KPI deltas trusted the model; % vs pt and target-met were wrong | pagewise.fill_deltas
+- 2026-12-28 | fixed | mixed-axis-waterfall | a chart mixed units on one axis; a waterfall started at zero not the baseline | pagewise._unmix_chart
+- 2026-12-28 | fixed | dense-review-thin | a dense review left pages thin, without icons, charts or an agenda | pagewise.want_dense
+- 2026-12-28 | fixed | layout-check-timeout | a 14-page layout check never finished so failures were not repaired | pagewise.layout_reserve
+- 2026-12-28 | fixed | source-filename | the source line was the uploaded file name | pagewise._source
