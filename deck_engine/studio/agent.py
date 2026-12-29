@@ -50,6 +50,7 @@ class Deck:
     steps: list[str] = field(default_factory=list)
     past: list[dict] = field(default_factory=list)
     say: str = ""
+    tried: list[str] = field(default_factory=list)
 
     def state(self) -> dict:
         return copy.deepcopy({"pages": self.pages, "style": self.style, "facts": self.facts})

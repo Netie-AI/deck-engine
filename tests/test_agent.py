@@ -156,9 +156,11 @@ def test_other_agents_use_the_same_tools_over_mcp():
 
 
 def test_what_a_person_types_under_a_deck_goes_to_the_tools(web, tmp_path, monkeypatch):  # noqa: F811
+    from deck_engine.studio.work import desk
     from tests.test_suite import make
     c = web
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setattr(desk.random, "randrange", lambda *_a, **_k: 7)
     pid, cid, rid, _ = make(c, PAPER, "变更周报.md")
 
     def hand(s, p, n, need):
@@ -168,6 +170,24 @@ def test_what_a_person_types_under_a_deck_goes_to_the_tools(web, tmp_path, monke
     assert out["run"] != rid and "换成了蓝色长台" in out["text"]
     p = json.loads((tmp_path / "same" / "projects" / pid / "project.json").read_text("utf-8"))
     assert p["look"]["stage"] == "shelf" and p["look"]["brand"]["accent"] == "#0B4F9E"
+
+
+def test_a_refused_design_is_said_and_the_page_is_kept(web, tmp_path, monkeypatch):  # noqa: F811
+    from deck_engine.studio.work import desk
+    from tests.test_suite import make
+    c = web
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setattr(desk.random, "randrange", lambda *_a, **_k: 7)
+    pid, cid, rid, _ = make(c, PAPER, "变更周报.md")
+    pages = json.loads((tmp_path / "same" / "projects" / pid / "runs" / rid / "pages.json").read_text("utf-8"))["pages"]
+
+    def hand(s, p, n, need):
+        return {"calls": [{"tool": "design", "args": {"accent": "#FFFFFF", "ground": "shelf"}}], "say": "换成了白色", "done": True} if need == "calls" else model(s, p, n, need)
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", hand)
+    out = done(c, c.post(f"/api/work/projects/{pid}/chats/{cid}/say", json={"text": "第2页调整成白色的", "files": []}))
+    assert out["run"] == rid and "这个改动做不成" in out["text"] and "这一页没有改" in out["text"] and "改好了第" not in out["text"]
+    now = json.loads((tmp_path / "same" / "projects" / pid / "runs" / rid / "pages.json").read_text("utf-8"))["pages"]
+    assert [p["title"] for p in now] == [p["title"] for p in pages]
 
 
 # ------------------------------------------------------------------ forms that grow
