@@ -20,6 +20,7 @@
     python -m deck_engine hub token add|revoke --root DIR --alias NAME          add prints the token once
     python -m deck_engine dsh install|uninstall|status [--home DIR]            DeepSeek Harness MCP (reversible)
     python -m deck_engine dsh mcp                                              stdio MCP server (DSH launches this)
+    python -m deck_engine memory demo|map|retrieve                             local structured memory
     python -m deck_engine project demo [-o out/project-demo]                   project space: papers, ontology, cited ask, two-page map
 
 A spec with `data` (see sources.py) is bound before it renders. DMS tables are read from --dms or
@@ -141,6 +142,12 @@ def main(argv=None):
     ht.add_argument("action", choices=("add", "revoke"))
     ht.add_argument("--root", required=True)
     ht.add_argument("--alias", required=True)
+    mem = sub.add_parser("memory", help="local structured memory: demo, map, retrieve")
+    mem.add_argument("action", choices=("demo", "map", "retrieve"))
+    mem.add_argument("query", nargs="?", default="")
+    mem.add_argument("--store", default="")
+    mem.add_argument("--project", default="")
+    mem.add_argument("--budget", type=int, default=400)
     pj = sub.add_parser("project", help="project spaces: dump papers, cite answers, two-page action map")
     pj.add_argument("project_args", nargs=argparse.REMAINDER)
     dsh = sub.add_parser("dsh", help="register Deck Engine with DeepSeek Harness (MCP, reversible)")
@@ -202,6 +209,18 @@ def main(argv=None):
         for t in dms["tables"]:
             print(f"  {t['table']:<24} {t.get('row_count', '?'):>7} rows  {', '.join(t.get('columns') or []) or t.get('error', '')}")
         return 0
+    if a.cmd == "memory":
+        from .memory.__main__ import main as memory_main
+        argv2 = [a.action]
+        if a.action == "retrieve":
+            argv2.append(a.query or "")
+        if a.store:
+            argv2 += ["--store", a.store]
+        if a.action == "retrieve":
+            if a.project:
+                argv2 += ["--project", a.project]
+            argv2 += ["--budget", str(a.budget)]
+        return memory_main(argv2)
     if a.cmd == "project":
         from .project.__main__ import main as project_main
         return project_main(a.project_args)

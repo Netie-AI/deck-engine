@@ -118,6 +118,15 @@ def test_excel_brings_a_new_fact_and_the_design_goes_over_the_whole_deck(tmp_pat
     assert s["style"]["stage"] == "mast" and s["style"]["brand"]["accent"] == "#0B4F9E" and s["slides"][0]["layout"] == "canvas"
 
 
+def test_design_of_accent_and_ground_keeps_the_title_and_card_the_pages_were_fitted_to():
+    d = deck()
+    d.style.update(stage="fold", title_style="kicker", card="top", msg_style="rail", cover="page:window")
+    A.call(d, "design", {"accent": "#0B4F9E", "ground": "shelf"})
+    assert d.style["stage"] == "shelf" and d.style["brand"]["accent"] == "#0B4F9E"
+    assert d.style["title_style"] == "kicker" and d.style["card"] == "top" and d.style["msg_style"] == "rail"
+
+
+
 # ------------------------------------------------------------------ the loop
 
 def test_the_loop_tells_the_model_what_failed_and_stops_when_it_is_done():
@@ -172,6 +181,28 @@ def test_what_a_person_types_under_a_deck_goes_to_the_tools(web, tmp_path, monke
     assert p["look"]["stage"] == "shelf" and p["look"]["brand"]["accent"] == "#0B4F9E"
 
 
+def test_blue_shelf_holds_when_the_weekly_report_was_fitted_to_fold(web, tmp_path, monkeypatch):  # noqa: F811
+    """Seed 0 deals huawei-review fold. Asking only for blue and shelf must not re-roll the title into a 3px table overflow."""
+    import random
+    from tests.test_suite import make
+    c = web
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    real = random.randrange
+    monkeypatch.setattr(random, "randrange", lambda n, *a, **k: 0 if n == 1000 and not a and not k else real(n, *a, **k))
+    pid, cid, rid, _ = make(c, PAPER, "变更周报.md")
+    g = json.loads((tmp_path / "same" / "projects" / pid / "runs" / rid / "pages.json").read_text("utf-8"))
+    assert g["seed"] == 0 and g["style"].get("pack") == "huawei-review" and g["style"].get("stage") == "fold"
+
+    def hand(s, p, n, need):
+        return {"calls": [{"tool": "design", "args": {"accent": "#0B4F9E", "ground": "shelf"}}], "say": "换成了蓝色长台", "done": True} if need == "calls" else model(s, p, n, need)
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", hand)
+    out = done(c, c.post(f"/api/work/projects/{pid}/chats/{cid}/say", json={"text": "第2页调整成蓝色的，稳重一点", "files": []}))
+    assert out["run"] != rid and "换成了蓝色长台" in out["text"]
+    p = json.loads((tmp_path / "same" / "projects" / pid / "project.json").read_text("utf-8"))
+    assert p["look"]["stage"] == "shelf" and p["look"]["brand"]["accent"] == "#0B4F9E"
+    assert p["look"].get("title_style") == g["style"].get("title_style") and p["look"].get("card") == g["style"].get("card")
+
+
 def test_a_refused_design_is_said_and_the_page_is_kept(web, tmp_path, monkeypatch):  # noqa: F811
     from deck_engine.studio.work import desk
     from tests.test_suite import make
@@ -188,6 +219,7 @@ def test_a_refused_design_is_said_and_the_page_is_kept(web, tmp_path, monkeypatc
     assert out["run"] == rid and "这个改动做不成" in out["text"] and "这一页没有改" in out["text"] and "改好了第" not in out["text"]
     now = json.loads((tmp_path / "same" / "projects" / pid / "runs" / rid / "pages.json").read_text("utf-8"))["pages"]
     assert [p["title"] for p in now] == [p["title"] for p in pages]
+
 
 
 # ------------------------------------------------------------------ forms that grow

@@ -173,7 +173,7 @@ def read_brief(x: Brief):
 def plan_brief(x: Brief):
     """The model words the poster; the person sees it in the fields before anything is made."""
     try:
-        s, usage = plan.by_model(x.brief, {k: v for k, v in (x.want or {}).items() if v})
+        s, usage = plan.by_model(x.brief, {k: v for k, v in (x.want or {}).items() if v}, store=store())
         return {"spec": s, "by": usage.get("model"), "note": usage.get("fallback") or ""}
     except (plan.PlanError, model.ModelError) as e:
         _err(e)

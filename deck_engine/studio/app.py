@@ -180,6 +180,8 @@ def _opts(p: dict) -> dict:
         o.update({k: v for k, v in (p.get("style") or {}).items() if v not in (None, "")})
     o["roles"] = model.info(_settings())["roles"]
     pid = p.get("id")
+    o["project"] = pid or ""
+    o["store"] = str(STORE)
     metas = _notes(pid, p) if pid else []
     if metas:
         root = _nroot(pid)
@@ -1150,6 +1152,8 @@ def create_app() -> FastAPI:
     app.include_router(annotate_router(RENDER, STATIC))
     from .work.router import build as work_router
     app.include_router(work_router(lambda: STORE, POOL, RENDER))
+    from .memory_page import build as memory_router
+    app.include_router(memory_router(lambda: STORE, STATIC))
 
     # Films need ffmpeg: the exe fetches it once, after it has opened (media_engine/getff.py)
     if os.environ.get("DECK_STUDIO_GET_FFMPEG") == "1":

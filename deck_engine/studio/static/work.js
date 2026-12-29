@@ -190,7 +190,7 @@ async function talk(pid, cid) {
   ctx.kind = (runs[([...v.chat.messages].reverse().find((m) => m.run) || {}).run] || {}).kind;
   const list = h("div", {}), scroller = h("div", { class: "thread2" }, list);
   const last = [...v.chat.messages].reverse().find((m) => m.run);
-  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), m.tool ? toMedia(m) : null, sources(m), usedRow(pid, cid, m.used, (x) => W(`/projects/${pid}/chats/${cid}/messages/${m.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })), kept(m, pid, cid)));
+  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), m.tool ? toMedia(m) : null, sources(m), usedRow(pid, cid, m.used, (x) => W(`/projects/${pid}/chats/${cid}/messages/${m.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })), kept(m, pid, cid), askKeep(m, pid, cid)));
   if (v.busy) list.append(liveCard(v.busy));
   const err = S.failed && S.failed.cid === cid ? S.failed : null;
   if (err) list.append(h("div", { class: "note bad" }, tell(err.error)));
@@ -230,6 +230,14 @@ function kept(m, pid) {
   if (!m.kept || !m.kept.length) return null;
   const box = h("div", { class: "kept" }, L("记住了：", "Remembered: "), m.kept.map((k) => { const b = h("span", { class: "badge", title: k.for === "me" ? L("所有项目都用", "Used in every project") : L("只在这个项目用", "Only in this project") }, k.text, h("button", { title: L("不要记", "Forget"), onclick: act(async () => { await W(`/memory/${k.id}${k.for === "me" ? "" : `?project=${pid}`}`, "DELETE"); b.remove(); }) }, "×")); return b; }));
   return box;
+}
+function askKeep(m, pid, cid) {
+  const a = m.ask_keep;
+  if (!a || a.answered) return null;
+  const pick = (keep) => act(async () => { await W(`/memory/${a.id}/keep`, "POST", { keep, project: pid || "", chat: cid || "", message: m.id }); await talk(pid, cid); });
+  return h("div", { class: "kept" }, L("只这一次，还是以后都这样？", "Only this time, or always?"),
+    h("button", { class: "btn sm", onclick: pick("once") }, L("只这一次", "Only this time")),
+    h("button", { class: "btn primary sm", onclick: pick("always") }, L("以后都这样", "Always")));
 }
 function joinBox(pid, cid, hint, title) {
   const n = h("input", { class: "field", value: title || "", maxlength: 80 });
@@ -350,7 +358,7 @@ function result(v, cid, m, r, newest) {
     R.web ? list(L("网上没有读到的", "Not reached on the internet"), R.web.failed) : null, list(L("照样例原文保留的话，请看还对不对", "Standard wording kept from the sample: still true?"), R.kept), list(L("没有数字、也没有写出处的句子，请看一眼", "Sentences without a figure or a source: please read"), R.loose),
     list(L("还没改好的", "Not solved yet"), R.open, true), list(L("字压在字上，请改短", "Text over text: shorten it"), R.over, true), list(L("放不下的", "Left out for room"), R.no_room, true), list(L("样例的内容还留着，请删掉", "Words of the sample still there"), R.left, true), list(L("去掉了：资料里没有依据", "Left out: not in the papers"), R.dropped), R.asks && R.asks.length ? list(L("文件里写着待确认的", "Marked to confirm in the file"), R.confirm) : null, list(L("资料里有，没写进去", "In the papers, not in the report"), R.skipped), list(L("听错的词，已改正", "Misheard words put right"), (R.fixes || []).map((x) => `${x.was} → ${x.now}`)), list(L("没有用上的图片", "Unused pictures"), R.pictures_unused),
     usedRow(pid, cid, r.used, (x) => W(`/projects/${pid}/runs/${r.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })),
-    h("details", {}, h("summary", {}, L("过程", "How it was made")), h("p", { class: "muted", style: "margin:4px 0" }, `${r.what ? tell(r.what) + L("。", ". ") : ""}${L("用时", "Took")} ${r.seconds} s，${L("问模型", "model calls")} ${r.calls}。`, h("a", { href: runUrl(pid, r.id, "record.md") }, L("下载全部提示词和回答", "Download all prompts and answers"))))), kept(m, pid));
+    h("details", {}, h("summary", {}, L("过程", "How it was made")), h("p", { class: "muted", style: "margin:4px 0" }, `${r.what ? tell(r.what) + L("。", ". ") : ""}${L("用时", "Took")} ${r.seconds} s，${L("问模型", "model calls")} ${r.calls}。`, h("a", { href: runUrl(pid, r.id, "record.md") }, L("下载全部提示词和回答", "Download all prompts and answers"))))), kept(m, pid), askKeep(m, pid, cid));
 }
 
 /* the viewer: click a visual, pick another form; say what to change on this page */
@@ -486,7 +494,7 @@ function memoryList(items, pid, again) {
 }
 async function memoryPage() {
   const m = await W("/memory");
-  show(h("div", { class: "wrap wide" }, customTabs("memory"), h("p", { class: "muted" }, L("这里是关于你的，所有项目都会用。每个项目自己的记忆在项目页里，不会串到别的项目。密码、密钥、证件号不会被记住。", "This is about you and is used everywhere. Each project keeps its own memory on its page. Passwords, keys and ID numbers are never kept.")), memoryList(m.me, null, memoryPage),
+  show(h("div", { class: "wrap wide" }, customTabs("memory"), h("p", { class: "muted" }, L("这里是关于你的，所有项目都会用。每个项目自己的记忆在项目页里，不会串到别的项目。密码、密钥、证件号不会被记住。", "This is about you and is used everywhere. Each project keeps its own memory on its page. Passwords, keys and ID numbers are never kept."), " ", h("a", { href: "/memory/" }, L("打开记忆地图", "Open the memory map"))), memoryList(m.me, null, memoryPage),
     S.home.projects.length ? [h("div", { class: "sect2" }, h("h2", {}, L("各项目的记忆", "Project memory"))), h("div", { class: "rows2" }, S.home.projects.map((p) => h("a", { href: `#/p/${p.id}/memory` }, ic("folder"), h("div", { class: "g" }, p.name))))] : null));
 }
 

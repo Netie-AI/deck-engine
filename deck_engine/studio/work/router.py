@@ -82,6 +82,13 @@ class Note(BaseModel):
     project: str = Field("", max_length=12)
 
 
+class Keep(BaseModel):
+    keep: str = Field("once", max_length=10)
+    project: str = Field("", max_length=12)
+    chat: str = Field("", max_length=12)
+    message: str = Field("", max_length=12)
+
+
 class Take(BaseModel):
     token: str = Field(max_length=80)
 
@@ -339,6 +346,18 @@ def build(store, pool, render) -> APIRouter:
         got = M.add(store(), shelf(x.project), x.kind, x.text)
         if not got:
             raise HTTPException(422, {"error": "这句不能记：已经有了、太短，或者像密码、密钥、证件号"})
+        return got
+
+    @r.post("/api/work/memory/{i}/keep")
+    def keep_line(i: str, x: Keep):
+        got = M.keep(store(), shelf(x.project), i, x.keep)
+        if not got:
+            raise HTTPException(404, {"error": "这一条已经不在了"})
+        if x.project and x.chat and x.message:
+            try:
+                desk._edit(store(), x.project, x.chat, x.message, ask_keep={"id": i, "keep": got["keep"], "answered": True, "rule": got.get("rule") or got["text"]})
+            except Exception:
+                pass
         return got
 
     @r.patch("/api/work/memory/{i}")

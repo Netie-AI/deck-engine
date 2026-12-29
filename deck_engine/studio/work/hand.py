@@ -183,7 +183,11 @@ def edit(store: Path, pid: str, cid: str | None, rid: str, page: int, sets: list
     text = f"改好了第 {page} 页。" + (f"请看一下：{left}，要不要一起改？" if left else "")
     from . import front as FR
     FR.touch(g, page, 0.5)
-    return desk._tell(store, pid, cid, out, text, pages=[page])
+    before = "；".join(str(a)[:40] for a, b in was[:3] if a != b) or "page"
+    after = "；".join(str(b)[:40] for a, b in was[:3] if a != b) or say
+    rule = say if say and say != "改了行" else f"page {page}: {after}"
+    ask_keep = desk._ask_keep(store, pid, before, after, rule)
+    return desk._tell(store, pid, cid, out, text, pages=[page], ask_keep=ask_keep)
 
 
 def arrange(store: Path, pid: str, cid: str | None, rid: str, page: int, do: str, to: int = 0, log=lambda t: None, render=None) -> dict:
@@ -210,7 +214,8 @@ def arrange(store: Path, pid: str, cid: str | None, rid: str, page: int, do: str
     else:
         raise Err("不认识这个动作")
     log("重新排一遍")
-    return desk._tell(store, pid, cid, _rebuild(store, pid, rid, pages, g, r, what, t0, log, render), what + "。内容没有变。")
+    ask_keep = desk._ask_keep(store, pid, f"page {page}", what, what)
+    return desk._tell(store, pid, cid, _rebuild(store, pid, rid, pages, g, r, what, t0, log, render), what + "。内容没有变。", ask_keep=ask_keep)
 
 
 def relayout(store: Path, pid: str, cid: str | None, rid: str, page: int, log=lambda t: None, render=None) -> dict:
@@ -239,7 +244,8 @@ def relayout(store: Path, pid: str, cid: str | None, rid: str, page: int, log=la
         q["std"] = {k: copy.deepcopy(q.get(k)) for k in ("title", "subtitle", "message", "takeaway", "blocks")}
         q.update(blocks=sl.pop("blocks"), takeaway="", own={k: v for k, v in sl.items() if k not in ("title", "subtitle", "message", "notes", "kicker")})
     out = desk._again(store, pid, rid, pages, g, r, f"第 {page} 页换了排法", [], t0, log, render, tries=0, only=[page])
-    return desk._tell(store, pid, cid, out, f"第 {page} 页换了排法。数字和文字没有变。", pages=[page])
+    ask_keep = desk._ask_keep(store, pid, f"page {page} layout", f"page {page} laid out another way", f"page {page}: lay the page out another way")
+    return desk._tell(store, pid, cid, out, f"第 {page} 页换了排法。数字和文字没有变。", pages=[page], ask_keep=ask_keep)
 
 
 def undo(store: Path, pid: str, cid: str | None, rid: str) -> dict:
@@ -472,4 +478,5 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
     LK.note_feedback(store, [pages[i] for i in range(len(pages)) if i not in skipped], "keep",
                      parent=rid, child=out)
     say = f"{len(done)} 页换上了新版式" + (f"，其中 {kb} 页来自你的资料库" if kb else "，来自自带的版式库（这台机器上还没有资料库）" if not any(t.get("polished") for t in designs(store)) else "") + "。"
-    return desk._tell(store, pid, cid, out, say + (f"第 {'、'.join(map(str, kept))} 页没有合适的，保持原样。" if kept else ""), pages=done)
+    ask_keep = desk._ask_keep(store, pid, "old layout", "knowledge-base layout", "pages use a knowledge-base layout")
+    return desk._tell(store, pid, cid, out, say + (f"第 {'、'.join(map(str, kept))} 页没有合适的，保持原样。" if kept else ""), pages=done, ask_keep=ask_keep)
