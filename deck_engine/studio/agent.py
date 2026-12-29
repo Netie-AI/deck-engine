@@ -429,6 +429,8 @@ def call(d: Deck, name: str, args: dict | None) -> str:
     was = d.state()
     if name in FREE:
         return t["run"](d, **args)
+    if "page" in args:
+        d.page(args["page"])
     here = [args["page"]] if t["page"] else None
     before = d.measure(here) if name != "pages" else {}
     try:

@@ -84,7 +84,7 @@ JSON only, the whole page in the same shape: {"title": "", "subtitle": "", "mess
 
 # keys whose words or numbers are not content
 STYLE = {"type", "chart", "diagram", "style", "src", "pic", "icon", "tone", "kind", "format", "key", "id", "from", "to", "lane", "decimals", "highlight", "totals", "start", "end", "at", "col", "weight", "col_weight", "across",
-         "panel", "check", "current", "active", "connect", "numbered", "cards", "quadrants", "x", "y", "align", "width", "better", "targets_label", "image", "legend", "labels", "axis", "zero", "size"}
+         "panel", "check", "current", "active", "connect", "numbered", "cards", "quadrants", "x", "y", "align", "width", "better", "targets_label", "image", "legend", "labels", "axis", "zero", "size", "gap", "y_min", "y_max"}
 
 
 def leaves(o, path=()):

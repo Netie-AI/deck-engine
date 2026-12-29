@@ -139,6 +139,23 @@ spec a model wrote from the `/skills` prompt. The engine still calls no model (l
 - `studio/redraw.py`: what comes before them. `notes` (words and tables to the content bloom draws from; figures proved, missing facts asked for) and
   `picture` (a dense page to an editable panorama; every figure read is listed for a person to check). Any model. Not on the front page yet.
 
+## One design for a whole deck, recipes, and the harness
+
+- `stage.py`: `style.stage` (mast, side, shelf, tray, arc, fold, scene) puts a ground behind dense pages and every block on a sheet in front of it.
+  Native shapes, drawn first; `slide.stage` changes or drops it on one page. A ground is not content: the empty-area check ignores it.
+- `studio/suite.py`: colour, ground, cover, title and card style chosen together for the whole deck. `draw` deals them (red leads, the request and what the
+  person kept tilt the rest), `ask_for` lets a model design its own, `offers` draws them on the real pages and shows only those that pass. `check` guards
+  suites from outside. The front page restyles a finished deck without a model (`desk.restyle`), and the project keeps the design.
+- `studio/recipe.py`: a finished deck as a way of working: design, pages, forms, and which paper feeds which page. The person's own copy keeps titles and
+  file names; `share` builds the travelling copy from an allow list and `check` reads it back (no title, file name, header or figure).
+- `studio/fit.py`: the data decides how many. A form drawn for five that gets six draws the sixth (row, column or ring of a PowerPoint page too) or takes the
+  shape that carries six; candidates are drawn and measured; what does not fit is said (`short`), never dropped.
+- `studio/agent.py`: the harness. A model gets tools on a deck (forms, charts, parts, panels, words, design, tables by SELECT, web, pictures); every step is
+  measured and taken back when it breaks a page, and every figure is proved. What a person types under a deck goes here first (`desk._hands`), and a
+  new deck gets one look at its weakest pages (`desk._better`). Other agents use the same tools: `python -m deck_engine.studio.agent mcp RUN_FOLDER`.
+  A new ability is a `@tool` with a rule in it and a test that the rule holds; never a rule only in the prompt.
+- Tests: tests/test_suite.py, tests/test_agent.py. After a change draw two examples in three designs and look.
+
 ## Brand
 
 `style.brand = {name, logo, logo_place top-right|footer|none, accent, accent2, font, font_ea}` sits on

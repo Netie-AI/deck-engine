@@ -40,7 +40,7 @@ def test_a_sixth_part_makes_the_sixth_circle_or_a_better_shape():
 def test_figures_nobody_gave_and_axes_that_lie_are_refused():
     d = deck()
     was = d.state()
-    for name, args, why in (("parts", {"page": 2, "block": 0, "do": "add", "part": {"label": "岛区", "value": 77}}, "not in the facts"),
+    for name, args, why in (("parts", {"page": 2, "block": 0, "do": "add", "part": {"label": "岛区", "value": 99}}, "not in the facts"),
                             ("words", {"page": 2, "title": "完成率提升 45%"}, "not in the facts"),
                             ("chart", {"page": 3, "block": 0, "start": 30}, "starts at 0"),
                             ("chart", {"page": 3, "block": 0, "end": 40}, "largest value is 42"),
@@ -63,6 +63,26 @@ def test_a_chart_is_set_with_care():
     assert d.pages[1]["blocks"][1]["y_min"] == 95
     A.call(d, "points", {"page": "3", "block": "0", "categories": ["北区", "东区", "南区", "西区", "中区", "港区"], "series": [{"name": "完成", "values": [42, 38, 35, 31, 27, 12]}]})
     assert fit.count(d.pages[1]["blocks"][0]) == 6 and len(d.steps) == 3
+
+
+def test_a_range_that_was_set_is_the_range_that_is_drawn():
+    import io
+    import re
+    import zipfile
+
+    from deck_engine import engine
+    d = deck()
+    A.call(d, "chart", {"page": 3, "block": 1, "start": 95.5, "end": 98.5})
+    f = engine.render(d.spec(), formats=("pptx", "html"))["files"]
+    assert all(f">{t}<" in f["deck.html"].decode() for t in ("95.5", "96.5", "97.5", "98.5"))
+    z = zipfile.ZipFile(io.BytesIO(f["deck.pptx"]))
+    ax = [re.findall(r'<c:(?:min|max) val="([\d.]+)"', z.read(n).decode()) for n in z.namelist() if re.search(r"charts/chart[^/]*\.xml$", n)]
+    assert any(sorted(map(float, x)) == [95.5, 98.5] for x in ax), ax
+    d = deck()
+    A.call(d, "chart", {"page": 3, "block": 0, "gap": 40, "end": 60})
+    z = zipfile.ZipFile(io.BytesIO(engine.render(d.spec(), formats=("pptx",))["files"]["deck.pptx"]))
+    bars = next(x for n in z.namelist() if re.search(r"charts/chart[^/]*\.xml$", n) and "<c:barChart>" in (x := z.read(n).decode()))
+    assert re.search(r'gapWidth val="(\d+)"', bars)[1] == "40" and '<c:max val="60' in bars
 
 
 def test_a_step_that_breaks_the_page_is_taken_back(monkeypatch):
