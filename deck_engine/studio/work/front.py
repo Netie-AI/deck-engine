@@ -359,7 +359,7 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
                 log(f"没有加上多种页面：{type(e).__name__}: {str(e)[:80]}")
             r["picks"] = best_of(r["picks"], 4, log)
             return packed(r, b.get("title") or want[:40], b.get("lang") or "zh", seed)
-    if many or len(re.sub(r"\s+", "", notes)) >= 12:
+    if many:
         log("一句话多种页面")
         try:
             r = from_notes(notes, sets, ask, 8, seed, "zh" if (b.get("lang") or "zh").startswith("zh") else "en")

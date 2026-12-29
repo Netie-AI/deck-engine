@@ -159,6 +159,15 @@ def test_notes_without_claim_still_make_four_looks(tmp_path, monkeypatch):
     assert "图书馆" in (r["content"].get("claim") or "")
 
 
+def test_a_normal_deck_request_with_papers_does_not_take_bloom(tmp_path, monkeypatch):
+    """A clumsy 'make a ppt' line plus a report is pagewise, not four bloom thumbs."""
+    monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
+    facts = [{"text": "12 月共提了 48 单变更，其中 6 单没有回退方案。提交变更要写清楚影响范围。"}]
+    r = front.try_deck(tmp_path, {"files": []}, facts, "帮我弄个ppt", must_have(GOOD),
+                       {"title": "汇报", "lang": "zh", "said": "帮我弄个ppt"}, 1)
+    assert r is None
+
+
 def test_one_line_many_pages_request_is_a_deck_and_returns_picks(tmp_path, monkeypatch):
     monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
     b = B.rules("一句话多种页面：做一个介绍", [], [], tmp_path)
