@@ -62,6 +62,7 @@ def test_cited_answer_without_a_model_and_bad_json_falls_back(tmp_path):
     got = space.ask(d, "late kits rollback", lang="en")
     assert got["cites"] and got["cites"][0]["quote"]
     assert got["how"] == "rules"
+    assert got["used"] and got["used"][0]["kind"] == "paper" and got["used"][0]["quote"]
     counted = space.ask(d, "How many orders have no rollback plan?", lang="en")
     assert counted["answer"].startswith("2 ") and counted["cites"]
 
@@ -162,6 +163,13 @@ def test_project_memory_goes_through_shared_open(tmp_path):
     from deck_engine.project import shared_memory
     assert "two pages" in shared_memory.prompt(tmp_path, "two pages", pid)
     assert not (Path(__file__).resolve().parents[1] / "deck_engine" / "project" / "memory_port.py").exists()
+    for name, blob in papers().items():
+        space.add_file(tmp_path, pid, name, blob)
+    d, _ = store.load(tmp_path, pid)
+    got = space.ask(d, "two pages late kits", lang="en")
+    kinds = {u["kind"] for u in got["used"]}
+    assert "paper" in kinds and "memory" in kinds
+    assert any("two pages" in (u.get("text") or "") for u in got["used"])
 
 
 def test_cli_store_before_the_subcommand(tmp_path, capsys):
@@ -209,5 +217,6 @@ def test_front_page_dump_asks_and_a_question_is_cited(web, tmp_path):
     onto = json.loads((tmp_path / "same" / "projects" / pid / "ontology.json").read_text("utf-8"))
     assert onto["facts"]
     assert any("harbour-notes.md" in (s or "") for s in ans["src"])
+    assert ans.get("used") and ans["used"][0]["kind"] == "paper"
     kept = done(c, c.post(f"/api/work/projects/{pid}/chats/{cid}/go", json={"message": plan["id"], "change": {"answers": [{"q": "Which past deck or format should this follow?", "a": "do not make a file yet"}]}}))
     assert kept["kind"] == "text" and "项目" in kept["text"]

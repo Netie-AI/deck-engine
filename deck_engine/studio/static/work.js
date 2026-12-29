@@ -216,7 +216,12 @@ async function talk(pid, cid) {
 const mine = (m) => h("div", { class: "me2" }, m.text, m.files && m.files.length ? h("div", { class: "files" }, m.files.map((f) => h("span", { class: "fchip" }, ic("file"), h("span", {}, f.name)))) : null);
 /* a picture or a voice line is made on the media page: the words go along */
 const toMedia = (m) => h("div", { style: "margin-top:10px" }, h("button", { class: "btn accent", onclick: () => { try { sessionStorage.setItem("ds-say", JSON.stringify({ tool: m.tool, text: m.said })); } catch (e) { /* private window: the page opens empty */ } location.href = "/media/#/" + m.tool; } }, m.tool === "voice" ? L("去配音", "Open voice") : L("去做图片", "Open pictures")));
-const sources = (m) => (m.src && m.src.length ? h("details", { class: "small muted", style: "margin-top:8px" }, h("summary", {}, L("依据", "Based on")), h("ul", { style: "margin:4px 0;padding-left:18px" }, m.src.map((t) => h("li", {}, t)))) : null);
+const sources = (m) => {
+  const used = (m.used && m.used.length) ? m.used.map((u) => u.text || u) : (m.src || []);
+  if (!used.length) return null;
+  const label = (m.used && m.used.length) ? L(`我用了这 ${used.length} 条`, `I used these ${used.length} things`) : L("依据", "Based on");
+  return h("details", { class: "small muted", style: "margin-top:8px", open: m.used && m.used.length ? true : null }, h("summary", {}, label), h("ul", { style: "margin:4px 0;padding-left:18px" }, used.map((t) => h("li", {}, t))));
+};
 function kept(m, pid) {
   if (!m.kept || !m.kept.length) return null;
   const box = h("div", { class: "kept" }, L("记住了：", "Remembered: "), m.kept.map((k) => { const b = h("span", { class: "badge", title: k.for === "me" ? L("所有项目都用", "Used in every project") : L("只在这个项目用", "Only in this project") }, k.text, h("button", { title: L("不要记", "Forget"), onclick: act(async () => { await W(`/memory/${k.id}${k.for === "me" ? "" : `?project=${pid}`}`, "DELETE"); b.remove(); }) }, "×")); return b; }));

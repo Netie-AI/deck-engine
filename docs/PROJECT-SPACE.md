@@ -20,11 +20,11 @@ Each fact names the file, the page or paragraph, and a quote copied from that pl
 
 ## Memory
 
-Project spaces call `deck_engine.memory.open(store)` only. They keep no memory store of their own. Papers stay in the ontology, with file, place and quote; they are not copied into memory.
+Project spaces call `deck_engine.memory.open(store)` only. They keep no memory store of their own. Papers stay in the ontology, with file, place and quote; they are not copied into memory. An answer lists what it used: the paper lines, then the memory lines `retrieve` found.
 
 ## Front page
 
-One input, no toggles. `@Project name` sends the line to that project. A dump with no request asks what the papers are for and which past deck or format to follow. A `.pptx` offers "make slides like this file" or "improve it". Answers cite file, place and quote. A dump can become a two-page map (items to actions, then tracking) and a workbook whose Track sheet points at Plan.
+One input, no toggles. `@Project name` sends the line to that project. A dump with no request asks what the papers are for and which past deck or format to follow. A `.pptx` offers "make slides like this file" or "improve it". Answers say "I used these N things" and name each paper line and memory line. A dump can become a two-page map (items to actions, then tracking) and a workbook whose Track sheet points at Plan.
 
 The project's last look is reused unless the request names another style.
 

@@ -320,9 +320,10 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, reply
             index_same(d)
         lang = B.lang_of(text)
         cited = cite_answer(d, text, lang)
-        src = [f"{c.get('file')} {c.get('loc')}: {c.get('quote')}" for c in cited.get("cites") or []][:6]
+        used = list(cited.get("used") or [])
+        src = [u.get("text") or "" for u in used if u.get("text")][:8] or [f"{c.get('file')} {c.get('loc')}: {c.get('quote')}" for c in cited.get("cites") or []][:6]
         if cited.get("answer") and src:
-            return _say(store, reply_pid or pid, cid, role="desk", kind="text", text=str(cited["answer"]), src=src, cites=cited.get("cites") or [])
+            return _say(store, reply_pid or pid, cid, role="desk", kind="text", text=str(cited["answer"]), src=src, cites=cited.get("cites") or [], used=used)
     except Exception:
         pass
     if not ready():

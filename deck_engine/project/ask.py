@@ -5,7 +5,7 @@ import re
 
 from .harness import ask_json
 from .ontology import NUM, _tokens
-from .shared_memory import prompt as memory_prompt
+from .shared_memory import retrieve as memory_retrieve
 
 COUNT = re.compile(r"how many|几[个单条份]?|多少", re.I)
 NO = re.compile(r"\bno\b|没有|无|不是", re.I)
@@ -37,6 +37,20 @@ def cites_of(facts: list[dict], ids: list[str]) -> list[dict]:
         f = by.get(i)
         if f:
             out.append({"id": f["id"], "file": f.get("name") or "", "loc": f.get("loc") or "", "quote": f.get("quote") or f["text"]})
+    return out
+
+
+def used_of(cites: list[dict], memories: list[dict]) -> list[dict]:
+    """What this answer used: paper lines with file and quote, then memory lines."""
+    out = []
+    for c in cites:
+        text = f"{c.get('file') or ''} {c.get('loc') or ''}: {c.get('quote') or ''}".strip()
+        out.append({"kind": "paper", "id": c.get("id") or "", "text": text,
+                    "file": c.get("file") or "", "loc": c.get("loc") or "", "quote": c.get("quote") or ""})
+    for r in memories:
+        if r.get("text"):
+            out.append({"kind": "memory", "id": r.get("id") or "", "text": r["text"],
+                        "scope": r.get("scope") or "", "type": r.get("type") or ""})
     return out
 
 
@@ -80,7 +94,8 @@ def answer(onto: dict, query: str, ask=None, project_id: str | None = None, lang
            store=None) -> dict:
     facts = list(onto.get("facts") or [])
     hits = rank(facts, query)
-    mem = memory_prompt(store, query, project_id or "")
+    remembered = memory_retrieve(store, query, project_id or "")
+    mem = ("Remembered (follow it, never quote it as a source; for project):\n" + "\n".join(f"- {r['text']}" for r in remembered)) if remembered else ""
 
     def fallback():
         return rules_answer(query, hits, lang, facts)
@@ -104,4 +119,5 @@ def answer(onto: dict, query: str, ask=None, project_id: str | None = None, lang
             else:
                 got = {"answer": text, "src": src, "cites": cites_of(facts, src), "how": "model"}
     got["cites"] = got.get("cites") or cites_of(facts, got.get("src") or [])
+    got["used"] = used_of(got["cites"], remembered)
     return got

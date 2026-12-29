@@ -32,7 +32,31 @@ def shared(store: Path | None):
         return None
 
 
+def retrieve(store: Path | None, query: str, project_id: str = "") -> list[dict]:
+    """Memory lines this question found. Empty when the shared package is not on the tree."""
+    mem = shared(store)
+    if mem is None:
+        return []
+    try:
+        scopes = [("user", "")]
+        if project_id:
+            scopes.append(("project", project_id))
+        rows = mem.retrieve(query, scopes=scopes, budget=800) or []
+    except Exception:
+        return []
+    out = []
+    for r in rows:
+        text = str(r.get("text") or "").strip()
+        if text:
+            out.append({"id": r.get("id") or "", "text": text, "scope": r.get("scope") or "",
+                        "type": r.get("type") or "", "kind": "memory"})
+    return out
+
+
 def prompt(store: Path | None, query: str, project_id: str = "") -> str:
+    rows = retrieve(store, query, project_id)
+    if rows:
+        return "Remembered (follow it, never quote it as a source; for project):\n" + "\n".join(f"- {r['text']}" for r in rows)
     mem = shared(store)
     if mem is None:
         return ""
