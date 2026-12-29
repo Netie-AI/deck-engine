@@ -97,12 +97,18 @@ const next = (kind) => ({ film: L("继续说：第 2 句改成「…」；加一
 /** The box to type in. ctx: {pid, cid} of an open talk, or {pid} of a project, or nothing: then a talk is made with the first file or word. */
 function composer(ctx, big) {
   const d = S.draft, chips = h("div", { class: "files" });
-  const ta = h("textarea", { rows: big ? 3 : 1, "aria-label": L("要做什么", "What to make"), placeholder: big ? L("说要做什么，随便写。例：转正答辩胶片；照着这份做我的；这个月人力分析", "Say what you need, in any words. e.g. probation deck; make mine like this file; this month's staffing analysis") : next(ctx.kind),
+  const ta = h("textarea", { rows: big ? 3 : 1, "aria-label": L("要做什么", "What to make"), placeholder: big ? L("说要做什么，随便写。例：@销售 这周风险；转正答辩胶片；照着这份做我的", "Say what you need. e.g. @sales this week's risks; probation deck; make mine like this file") : next(ctx.kind),
     oninput: () => { d.text = ta.value; grow(); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }, onpaste: (e) => { const f = [...(e.clipboardData.files || [])]; if (f.length) { e.preventDefault(); add(f); } } });
   ta.value = d.text;
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 260) + "px"; };
   setTimeout(grow);
-  const where = async () => { if (!ctx.cid) Object.assign(ctx, await W("/chats" + (ctx.pid ? `?pid=${ctx.pid}` : ""), "POST")); return ctx; };
+  const where = async () => {
+    const rest = ((d.text || "").match(/@(.+)/) || [])[1] || "";
+    const hit = rest && ((S.home && S.home.projects) || []).slice().sort((a, b) => b.name.length - a.name.length).find((p) => { const n = p.name.toLowerCase(), r = rest.toLowerCase(); return r === n || r.startsWith(n) && " \t,，:：?？!！".includes(r[n.length] || ""); });
+    if (hit && hit.id !== ctx.pid) { ctx.pid = hit.id; delete ctx.cid; }
+    if (!ctx.cid) Object.assign(ctx, await W("/chats" + (ctx.pid ? `?pid=${ctx.pid}` : ""), "POST"));
+    return ctx;
+  };
   const paint = () => chips.replaceChildren(...d.files.map((f) => h("span", { class: "fchip" + (f.bad ? " bad" : ""), title: f.bad || f.name }, ic("file"), h("span", {}, f.name), h("i", {}, f.bad ? L("没读成", "failed") : f.state || ""), h("button", { "aria-label": L("去掉", "Remove"), onclick: act(async () => { d.files = d.files.filter((x) => x !== f); paint(); if (f.ids) for (const i of f.ids) await api(`/api/same/projects/${ctx.pid}/files/${i}`, "DELETE"); }) }, "×"))));
   let chain = Promise.resolve();
   function add(list) {
@@ -121,7 +127,7 @@ function composer(ctx, big) {
     try {
       await chain;
       const c = await where(), name = { deck: "胶片", doc: "Word 文档", sheet: "Excel 表格", app: "数据应用", poster: "海报", film: "短片" }[d.make], text = d.text.trim();
-      await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
+      await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && text && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
       S.draft = { text: "", make: "", files: [], kind: "" };
       await load();
       if (location.hash === `#/c/${c.pid}/${c.cid}`) await talk(c.pid, c.cid); else go(`#/c/${c.pid}/${c.cid}`);
@@ -184,7 +190,7 @@ async function talk(pid, cid) {
   ctx.kind = (runs[([...v.chat.messages].reverse().find((m) => m.run) || {}).run] || {}).kind;
   const list = h("div", {}), scroller = h("div", { class: "thread2" }, list);
   const last = [...v.chat.messages].reverse().find((m) => m.run);
-  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), m.tool ? toMedia(m) : null, sources(m), kept(m, pid, cid)));
+  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), m.tool ? toMedia(m) : null, sources(m), usedRow(pid, cid, m.used, (x) => W(`/projects/${pid}/chats/${cid}/messages/${m.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })), kept(m, pid, cid)));
   if (v.busy) list.append(liveCard(v.busy));
   const err = S.failed && S.failed.cid === cid ? S.failed : null;
   if (err) list.append(h("div", { class: "note bad" }, tell(err.error)));
@@ -211,6 +217,15 @@ const mine = (m) => h("div", { class: "me2" }, m.text, m.files && m.files.length
 /* a picture or a voice line is made on the media page: the words go along */
 const toMedia = (m) => h("div", { style: "margin-top:10px" }, h("button", { class: "btn accent", onclick: () => { try { sessionStorage.setItem("ds-say", JSON.stringify({ tool: m.tool, text: m.said })); } catch (e) { /* private window: the page opens empty */ } location.href = "/media/#/" + m.tool; } }, m.tool === "voice" ? L("去配音", "Open voice") : L("去做图片", "Open pictures")));
 const sources = (m) => (m.src && m.src.length ? h("details", { class: "small muted", style: "margin-top:8px" }, h("summary", {}, L("依据", "Based on")), h("ul", { style: "margin:4px 0;padding-left:18px" }, m.src.map((t) => h("li", {}, t)))) : null);
+function usedRow(pid, cid, xs, drop) {
+  const rows = (xs || []).filter((x) => x && x.open);
+  if (!rows.length) return null;
+  const kind = { memory: L("记忆", "memory"), file: L("资料", "paper"), sample: L("样例", "sample") };
+  return h("details", { class: "used2", open: true }, h("summary", {}, L(`用了这 ${rows.length} 条`, `I used these ${rows.length}`)),
+    h("div", { class: "usedrow" }, rows.map((x) => h("span", { class: "fchip" }, h("span", { title: x.name }, `${kind[x.kind] || x.kind} · ${x.name}`),
+      h("a", { href: x.open, target: /^https?:|^\/api\//.test(x.open || "") ? "_blank" : null, rel: "noopener noreferrer" }, L("打开", "Open")),
+      h("button", { "aria-label": L("去掉 ", "Remove ") + x.name, onclick: act(async () => { await drop(x); await talk(pid, cid); }) }, L("去掉", "Remove"))))));
+}
 function kept(m, pid) {
   if (!m.kept || !m.kept.length) return null;
   const box = h("div", { class: "kept" }, L("记住了：", "Remembered: "), m.kept.map((k) => { const b = h("span", { class: "badge", title: k.for === "me" ? L("所有项目都用", "Used in every project") : L("只在这个项目用", "Only in this project") }, k.text, h("button", { title: L("不要记", "Forget"), onclick: act(async () => { await W(`/memory/${k.id}${k.for === "me" ? "" : `?project=${pid}`}`, "DELETE"); b.remove(); }) }, "×")); return b; }));
@@ -334,6 +349,7 @@ function result(v, cid, m, r, newest) {
     R.web && R.web.pages.length ? h("details", { open: true }, h("summary", {}, L(`网上来的内容（${R.web.pages.length} 页），请核对`, `From the internet (${R.web.pages.length} pages), please check`)), h("ul", { style: "margin:4px 0;padding-left:18px" }, R.web.pages.map((x) => h("li", {}, h("a", { href: /^https:/.test(x.url) ? x.url : "#", target: "_blank", rel: "noopener noreferrer" }, x.title), ` ${x.at}`)))) : null,
     R.web ? list(L("网上没有读到的", "Not reached on the internet"), R.web.failed) : null, list(L("照样例原文保留的话，请看还对不对", "Standard wording kept from the sample: still true?"), R.kept), list(L("没有数字、也没有写出处的句子，请看一眼", "Sentences without a figure or a source: please read"), R.loose),
     list(L("还没改好的", "Not solved yet"), R.open, true), list(L("字压在字上，请改短", "Text over text: shorten it"), R.over, true), list(L("放不下的", "Left out for room"), R.no_room, true), list(L("样例的内容还留着，请删掉", "Words of the sample still there"), R.left, true), list(L("去掉了：资料里没有依据", "Left out: not in the papers"), R.dropped), R.asks && R.asks.length ? list(L("文件里写着待确认的", "Marked to confirm in the file"), R.confirm) : null, list(L("资料里有，没写进去", "In the papers, not in the report"), R.skipped), list(L("听错的词，已改正", "Misheard words put right"), (R.fixes || []).map((x) => `${x.was} → ${x.now}`)), list(L("没有用上的图片", "Unused pictures"), R.pictures_unused),
+    usedRow(pid, cid, r.used, (x) => W(`/projects/${pid}/runs/${r.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })),
     h("details", {}, h("summary", {}, L("过程", "How it was made")), h("p", { class: "muted", style: "margin:4px 0" }, `${r.what ? tell(r.what) + L("。", ". ") : ""}${L("用时", "Took")} ${r.seconds} s，${L("问模型", "model calls")} ${r.calls}。`, h("a", { href: runUrl(pid, r.id, "record.md") }, L("下载全部提示词和回答", "Download all prompts and answers"))))), kept(m, pid));
 }
 

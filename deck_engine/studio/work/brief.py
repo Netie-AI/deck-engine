@@ -96,8 +96,12 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     looks = bool(LOOKS.search(t))
     if looks:
         make = "deck"
+    if re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b|presentation|keynote", t, re.I):
+        make = "deck"
+    elif re.search(r"\bdocx?\b|word文档|(?:^|[^a-z])文档", t, re.I) and make != "deck":
+        make = "doc"
     named = bool(make)
-    same, last = bool(SAME.search(t)), bool(LAST.search(t)) and bool(runs)
+    same, last = bool(SAME.search(t)), bool(LAST.search(t))
     if not make and skill and skill.get("output") in MAKES:
         make = skill["output"]
     from app_studio import ready
@@ -128,7 +132,11 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     if lang == "en" and len(t.split()) < 8 and files:           # three English words over Chinese papers
         lang = lang_of(" ".join(f.get("head") or f["name"] for f in files))
     near = None
-    if not here:
+    from deck_engine.project.space import take_mention
+    mentioned, _clean = take_mention(t, projects)
+    if mentioned:
+        near = next((p for p in projects if p["id"] == mentioned), None)
+    if not here and not near:
         words = lambda s: {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]{2,}", s)} | {r[i:i + 2] for r in re.findall(r"[\u3400-\u9fff]{2,}", s) for i in range(len(r) - 1)}      # noqa: E731
         hay = words(t + " " + " ".join(f["name"] for f in files)) - words("项目 胶片 报告 材料 帮我 一个 做个 周报 评审 分析")
         score = sorted(((len(hay & words(p["name"] + " " + (p.get("about") or ""))), p) for p in projects), key=lambda x: -x[0])

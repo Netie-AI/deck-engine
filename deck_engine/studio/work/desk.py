@@ -3,7 +3,7 @@
 A talk belongs to a project, or to none: then it has a small shelf of its own ("loose") that can move into a project later with
 its files and results. A project is the one of studio/same.py: papers read once into facts, pictures, tables in a local
 database, results. Added here: the talks, the memory, the look the project keeps. A result is never overwritten: a change makes
-a new one that names its parent, so every step back is one click."""
+a new one that names its parent, so every step back is one click. A result names the memories, papers and samples it used."""
 from __future__ import annotations
 
 import contextlib
@@ -224,13 +224,26 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     mine = _say(store, pid, cid, role="me", text=text, files=[{"id": f["id"], "name": f["name"]} for f in p["files"] if f["id"] in files])
     kept = M.heard(store, d, text, c["title"] or text[:30])
     run = next((m["run"] for m in reversed(c["messages"]) if m.get("run")), None)
+    from deck_engine.project import space as PS
+    from deck_engine.project.space import take_mention
+    mentioned, cleaned = take_mention(text, same.projects(store))
+    if mentioned:
+        text = cleaned or text
     what = B.intent(text, _read(d / "runs" / run / "run.json", {}).get("kind", "") if run else "", bool(files))
     if kept and len(M.KEEP.sub("", text).strip(" 。；;，,.!")) < 6:
         return _say(store, pid, cid, role="desk", kind="text", text="记住了。", kept=kept, to=mine["id"])
     if what == "change":
         return change(store, pid, cid, run, text, log, kept, render, files)
+    if mentioned and mentioned != pid and what == "ask":
+        return answer(store, mentioned, cid, text, log, reply_pid=pid)
     if what == "ask":
         return answer(store, pid, cid, text, log)
+    if files and PS.is_dump(text) and not B.CHANGE.search(text):
+        rec = {**p, "id": pid}
+        added = [f for f in p["files"] if f["id"] in files]
+        b = PS.dump_brief(rec, added, B.lang_of(" ".join(f["name"] for f in added) or "中"))
+        b["here"], b["said"] = not p.get("loose"), text
+        return _say(store, pid, cid, role="desk", kind="plan", brief=b, kept=kept, state="open")
     if not files and (tool := B.media(text)):           # a picture or a voice line has its own page: say so, do not make slides of it
         return _say(store, pid, cid, role="desk", kind="text", text={"picture": "图片在「海报和视频」里做，点下面打开，你写的话已经带过去了。", "voice": "配音在「海报和视频」里做，点下面打开，你写的话已经带过去了。"}[tool], tool=tool, said=B.media_words(text))
     log("看你要做什么")
@@ -239,6 +252,32 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
     b["pages"] = B.page_count(b.get("pages"))
     b["here"], b["said"] = not p.get("loose"), text
+    if re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b|presentation|keynote", text, re.I):
+        b["make"], b["sure"] = "deck", True
+    if (B.LAST.search(text) or B.SAME.search(text)) and not b.get("sample") and not b.get("sample_lib"):
+        from ..project_space import previous_sample
+        hit = previous_sample(store, text, b.get("make") or "")
+        if hit:
+            b["way"] = "same"
+            if hit.get("id"):
+                b["sample_lib"] = hit["id"]
+            elif hit.get("project") and hit.get("fid"):
+                src = store / "same" / "projects" / hit["project"]
+                blob_path = next((x for x in (src / "files").glob(f"{hit['fid']}.*") if x.suffix.lower() == Path(hit["name"]).suffix.lower()), None)
+                if blob_path:
+                    try:
+                        sid = same.add_sample(store, hit["name"], blob_path.read_bytes(), hit.get("kind") or b.get("make") or "")["id"]
+                        b["sample_lib"] = sid
+                    except Exception:
+                        pass
+            if b.get("make") == "doc" and re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b", text, re.I):
+                b["make"] = "deck"
+    decks = [f for f in p["files"] if f["id"] in files and str(f.get("name") or "").lower().endswith(".pptx")]
+    if decks and not any("照着" in (q.get("q") or "") or "like" in (q.get("q") or "").lower() for q in b.get("questions") or []):
+        name = decks[0]["name"]
+        b.setdefault("questions", []).append({"q": f"刚放进了演示「{name}」。照着它做，还是改进它？", "options": [f"照着 {name} 做胶片", f"改进 {name}", "只当作资料"]})
+        b["questions"] = b["questions"][:3]
+        b["offer_deck"] = decks[0]["id"]
     if b.get("looks") or B.LOOKS.search(text):
         b["make"], b["sure"], b["looks"] = "deck", True, True
     from .. import same_learn as SL
@@ -291,24 +330,80 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     return _say(store, pid, cid, role="desk", kind="plan", brief=b, kept=kept, state="open")
 
 
-def _facts(store: Path, pid: str, log, record: list) -> tuple[list[dict], dict[str, str]]:
+def _leave(b: dict | None) -> tuple[set[str], set[str]]:
+    xs = [x for x in (b or {}).get("without") or [] if isinstance(x, dict)]
+    return {x["id"] for x in xs if x.get("kind") in ("file", "sample") and x.get("id")}, {x["id"] for x in xs if x.get("kind") == "memory" and x.get("id")}
+
+
+def _held(store: Path, pid: str, b: dict | None = None) -> dict:
+    p = _read(_dir(store, "projects", pid) / "project.json")
+    skip, _ = _leave(b)
+    return {**p, "files": [f for f in p.get("files") or [] if f.get("id") not in skip]} if skip else p
+
+
+def used_of(store: Path, pid: str, b: dict | None = None) -> list[dict]:
+    """Memories, papers and samples that went into this result, each with a place to open it."""
+    d, p = _dir(store, "projects", pid), _held(store, pid, b)
+    skip_f, skip_m = _leave(b)
+    out = [{"kind": "memory", "id": x["id"], "name": x["text"], "for": x["for"], "open": f"#/p/{pid}/memory" if x["for"] == "project" else "#/memory"} for x in M.shown(store, d, skip=skip_m)]
+    for f in p.get("files") or []:
+        kind = "sample" if f.get("role") == "sample" else "file"
+        if f["id"] in skip_f:
+            continue
+        out.append({"kind": kind, "id": f["id"], "name": f["name"], "open": f"/api/same/projects/{pid}/files/{f['id']}"})
+    if (b or {}).get("sample_lib") and b["sample_lib"] not in skip_f:
+        s = next((x for x in same.samples(store) if x["id"] == b["sample_lib"]), None)
+        if s:
+            out.append({"kind": "sample", "id": s["id"], "name": s.get("name") or s["id"], "open": f"/api/same/samples/{s['id']}"})
+    return out
+
+
+def _stamp(store: Path, pid: str, rid: str, b: dict | None = None, parent: str = "") -> None:
+    rd = _dir(store, "projects", pid) / "runs" / rid
+    r = _read(rd / "run.json")
+    if parent:
+        was = _read(_dir(store, "projects", pid) / "runs" / parent / "run.json", {})
+        r["used"], r["without"] = was.get("used") or used_of(store, pid, b), was.get("without") or (b or {}).get("without") or []
+    else:
+        r["used"], r["without"] = used_of(store, pid, b), (b or {}).get("without") or []
+    _write(rd / "run.json", r)
+
+
+def _facts(store: Path, pid: str, log, record: list, skip=()) -> tuple[list[dict], dict[str, str]]:
     from doc_studio.like import number
-    facts = same.read_facts(store, pid, log, record)
-    d = _dir(store, "projects", pid)
-    return facts, number(same._texts(d, _read(d / "project.json")), "")[0]
-
-
-def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None) -> dict:
+    facts = same.read_facts(store, pid, log, record, skip=skip)
     d = _dir(store, "projects", pid)
     p = _read(d / "project.json")
+    if skip:
+        p = {**p, "files": [f for f in p.get("files") or [] if f.get("id") not in set(skip)]}
+    return facts, number(same._texts(d, p), "")[0]
+
+
+def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, without=None, reply_pid: str | None = None) -> dict:
+    d = _dir(store, "projects", pid)
+    b = {"without": without or []}
+    p = _held(store, pid, b)
+    skip_f, skip_m = _leave(b)
     record: list = []
-    if not ready():
-        return _say(store, pid, cid, role="desk", kind="text", text="要先连上模型才能回答问题。请在「连接」里填自己的 key。")
-    facts = _facts(store, pid, log, record)[0] if same._papers(p) else []
     log("找答案")
-    got = _ask(record)(ANSWER, f"Question: {text}\n\nRemembered:\n{M.told(store, d) or 'nothing'}\n\nFacts:\n" + ("\n".join(f"{f['id']} {f['when']} {f['text']}" for f in facts) or "none"), "answer")
+    try:
+        from ..project_space import cite_answer, index_same
+        if not (d / "ontology.json").is_file():
+            index_same(d)
+        lang = B.lang_of(text)
+        cited = cite_answer(d, text, lang)
+        cited_used = list(cited.get("used") or [])
+        src = [u.get("text") or "" for u in cited_used if u.get("text")][:8] or [f"{c.get('file')} {c.get('loc')}: {c.get('quote')}" for c in cited.get("cites") or []][:6]
+        if cited.get("answer") and src:
+            return _say(store, reply_pid or pid, cid, role="desk", kind="text", text=str(cited["answer"]), src=src, cites=cited.get("cites") or [], used=cited_used + used_of(store, pid, b), without=without or [], ask=text)
+    except Exception:
+        pass
+    if not ready():
+        return _say(store, reply_pid or pid, cid, role="desk", kind="text", text="这些资料里还没有能引用的句子。先把纪要、周报或表格放进项目。")
+    facts = _facts(store, pid, log, record, skip=skip_f)[0] if same._papers(p) else []
+    got = _ask(record)(ANSWER, f"Question: {text}\n\nRemembered:\n{M.told(store, d, skip=skip_m) or 'nothing'}\n\nFacts:\n" + ("\n".join(f"{f['id']} {f['when']} {f['text']}" for f in facts) or "none"), "answer")
     src = [f["text"] for f in facts if f["id"] in (got.get("src") or [])][:4]
-    return _say(store, pid, cid, role="desk", kind="text", text=str(got["answer"]), src=src)
+    return _say(store, reply_pid or pid, cid, role="desk", kind="text", text=str(got["answer"]), src=src, used=used_of(store, pid, b), without=without or [], ask=text)
 
 
 # ------------------------------------------------------------------ making
@@ -360,17 +455,44 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
         p = _read(d / "project.json")
     if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
         said_ok = len(_matter(said)) >= 12
-        if not ((b["way"] == "same" and said_ok) or b.get("looks")):
+        if not ((b["way"] == "same" and (said_ok or b.get("sample") or b.get("sample_lib"))) or b.get("looks")):
             raise Err(("上网没有查到内容：" + "；".join(net["failed"])[:300] + "。" if net and net["failed"] else "还没有资料。") + "把周报、纪要、方案、表格或照片拖进来，再点开始")
         _own_words(store, pid, said)                        # a form or a letter, or one sentence for four looks
         p = _read(d / "project.json")
     b["answers"] = [a for a in b.get("answers") or [] if isinstance(a, dict)]
     told = "\n".join(f"- {a['q']} {a['a']}" for a in b["answers"] if a.get("a"))
+    for a in b["answers"]:
+        said_a = str(a.get("a") or "")
+        low = said_a.lower()
+        if said_a.startswith("照着 ") or said_a.startswith("改进 ") or low.startswith("make slides like ") or low.startswith("improve "):
+            b["way"] = "same"
+            name = said_a.replace("照着 ", "").replace("改进 ", "").replace(" 做胶片", "")
+            name = re.sub(r"^(make slides like|improve)\s+", "", name, flags=re.I).strip()
+            hit = next((f for f in p["files"] if f["name"] == name or name in f["name"]), None)
+            if hit:
+                b["sample"] = hit["id"]
+                b["map"] = False
+        if said_a in ("只当作资料", "先不做成文件") or low in ("keep as papers only", "do not make a file yet"):
+            b["keep"] = True
+        if said_a in ("项目里已有的胶片",) or low == "a deck already in the project":
+            hit = next((f for f in p["files"] if str(f.get("name") or "").lower().endswith(".pptx")), None)
+            if hit:
+                b["way"], b["sample"], b["map"] = "same", hit["id"], False
+        if "两页" in said_a or "行动图" in said_a or "two-page" in low or "action map" in low:
+            b["map"] = True
+        if a.get("a") and not p.get("about") and ("做什么" in str(a.get("q") or "") or "for?" in str(a.get("q") or "").lower()):
+            change_project(store, pid, about=said_a[:600])
+    if b.get("keep"):
+        return _say(store, pid, cid, role="desk", kind="text", text="资料已放进项目。要做成文件时再说一句。")
+    if b["way"] == "same" and b.get("sample"):
+        b["map"] = False
+        role(store, pid, b["sample"], "sample")
     notes = _workspace_notes(d)
     same_plan = b.get("way") == "same" and B.page_count(b.get("pages")) == 2
     if notes and not same_plan:
         told = (told + "\n" if told else "") + notes
     rid = _make(store, pid, b, told, log, render)
+    _stamp(store, pid, rid, b)
     r = _read(d / "runs" / rid / "run.json")
     if net:
         r["report"]["web"] = net
@@ -516,11 +638,46 @@ def _done(r: dict) -> str:
 
 def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     d = _dir(store, "projects", pid)
-    p = _read(d / "project.json")
-    known = M.told(store, d)
+    p = _held(store, pid, b)
+    skip_f, skip_m = _leave(b)
+    known = M.told(store, d, skip=skip_m)
     raw = str(b.get("said") or b["request"])
     want = (raw if b.get("looks") or B.LOOKS.search(raw) else b["request"]) + (f"\nAnswers of the person:\n{told}" if told else "")
     meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about", "said", "looks")}, "told": told}
+    if b.get("map"):
+        from deck_engine.project.space import index_folder, make_map
+        from ..project_space import style_of
+        t0, rd = time.time(), _new_run(store, pid)
+        if not (d / "ontology.json").is_file():
+            index_folder(d)
+        look = style_of(d)
+        got = make_map(d, rd, b.get("title") or p.get("name") or "", b.get("lang") or "zh", look=look, render=True)
+        spec = got["spec"]
+        _write(rd / "spec.json", spec)
+        pptx_path = rd / "deck.pptx"
+        if pptx_path.is_file():
+            pptx_path.replace(rd / "out.pptx")
+        xlsx = rd / "map.xlsx"
+        if xlsx.is_file():
+            shutil.copyfile(xlsx, rd / "out.xlsx")
+        shots = sorted(rd.glob("*.png")) or sorted((rd / "slides").glob("*.png") if (rd / "slides").is_dir() else [])
+        n = 0
+        for i, png in enumerate(shots[:2], 1):
+            try:
+                from PIL import Image
+                im = Image.open(png).convert("RGB")
+                im.save(rd / f"p{i:02d}.jpg", quality=85)
+                n += 1
+            except Exception:
+                pass
+        report = got.get("report") or {}
+        report.setdefault("ok", (report.get("fails") or 0) == 0)
+        report["map_xlsx"] = "out.xlsx"
+        rid = _keep(store, pid, "pptx", report, meta, b["request"], [], t0, n or 2, rd)
+        run = _read(rd / "run.json")
+        run["report"]["more"] = [{"name": "Excel（行动和跟踪）", "en": "Excel (plan and track)", "url": f"/api/same/projects/{pid}/runs/{rid}/table?download=1"}]
+        _write(rd / "run.json", run)
+        return rid
     if b["make"] == "app":
         return _app(store, pid, b, want, meta, log)
     if b["make"] == "poster":
@@ -564,20 +721,20 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         saved = (b.get("said") or b.get("request") or want).strip()
         if told and not same_plan:
             saved = (saved + f"\nAnswers of the person:\n{told}").strip()
-        run = same.make(store, pid, same.Make(sample=sid, request=(saved + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=B.page_count(b.get("pages"))), log, known, meta)
+        run = same.make(store, pid, same.Make(sample=sid, request=(saved + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=B.page_count(b.get("pages"))), log, known, meta, skip=skip_f)
         return run["id"]
     record, t0 = [], time.time()
     if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
         return _form(store, pid, form, b, want, known, meta, record, t0, log, render)
     if b["make"] == "deck" and b["way"] != "same" and not b.get("recipe") and (b.get("dense") or os.environ.get("DECK_STUDIO_DENSE") == "1"):
         from .. import dense_mode                           # the long way: every section and every table of the papers gets a page, packed like the house examples
-        p, seed = _read(d / "project.json"), random.randrange(1000)
+        p, seed = _held(store, pid, b), random.randrange(1000)
         r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], B.page_count(b.get("pages")), seed, log)
         rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(dense_mode.STYLE), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
         suites(store, pid, rid, log, render, ask=_ask(record))
         return rid
-    facts, lines = _facts(store, pid, log, record)
-    p = _read(d / "project.json")
+    facts, lines = _facts(store, pid, log, record, skip=skip_f)
+    p = _held(store, pid, b)
     if b["make"] == "deck":
         last = d / "runs" / (b.get("like_run") or "-") / "pages.json"
         like = _read(last) if b["way"] == "same" else None
@@ -841,6 +998,7 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
     _write(rd / "pages.json", {"pages": r["pages"], "plan": r["plan"], "boxes": r["boxes"], "first": r["first"], **how})
     _write(rd / "spec.json", r["spec"])
     rid = _keep(store, pid, "pptx", r["report"], meta, request, record, t0, n, rd)
+    _stamp(store, pid, rid, meta.get("brief"), meta.get("parent") or "")
     if only:
         threading.Thread(target=pptx, args=(rd, render), daemon=True).start()
     else:
@@ -853,7 +1011,9 @@ def _file(store, pid, ext, blob, report, meta, request, record, t0, log) -> str:
     rd = _new_run(store, pid)
     (rd / f"out.{ext}").write_bytes(blob)
     log("画预览图")
-    return _keep(store, pid, ext, report, meta, request, record, t0, same._previews(rd, ext, blob), rd)
+    rid = _keep(store, pid, ext, report, meta, request, record, t0, same._previews(rd, ext, blob), rd)
+    _stamp(store, pid, rid, meta.get("brief"), meta.get("parent") or "")
+    return rid
 
 
 CHANGED = "What the person wants changed against the last version, the newest last:"
@@ -871,7 +1031,7 @@ def _form(store, pid, form, b, want, known, meta, record, t0, log, render) -> st
     if not ready():
         raise Err("需要模型来写：" + ai.ready()[1])
     d, zh = _dir(store, "projects", pid), b["lang"] == "zh"
-    p = _read(d / "project.json")
+    p = _held(store, pid, b)
     files = [(n, f"[{'资料' if zh else 'file'}: {n}]\n{t}") for n, t in same._texts(d, p)]
     olds = sorted((x for f in (d / "runs").glob("*/form.json") if (x := _read(f)) and x.get("form") == form and x.get("lang") == b["lang"]), key=lambda x: -x["at"])
     last, wish, before = None, "", ""
@@ -921,8 +1081,9 @@ def _doc(store, pid, b, want, known, meta, record, t0, log, render) -> str:
     if not ready():
         raise Err("需要模型来写：" + ai.ready()[1])
     d = _dir(store, "projects", pid)
-    files = same._texts(d, _read(d / "project.json"))
-    sums = [f["text"] for f in same.read_facts(store, pid, log, record) if f["type"] == "sum"] if fmt_wants_sums(want) else []
+    skip_f, _ = _leave(b)
+    files = same._texts(d, _held(store, pid, b))
+    sums = [f["text"] for f in same.read_facts(store, pid, log, record, skip=skip_f) if f["type"] == "sum"] if fmt_wants_sums(want) else []
     if sums:
         files = [*files, ("系统算出的数" if b["lang"] == "zh" else "Worked out by the system", "\n".join(sums))]
     text = "\n\n".join(f"## {n}\n{t}" for n, t in files)
@@ -957,7 +1118,9 @@ def _doc_out(store, pid, spec, rep, meta, request, record, t0, log, render) -> s
     for i, k in enumerate(shots[:40], 1):
         Image.open(io.BytesIO(out["files"][k])).convert("RGB").save(rd / f"p{i:02d}.jpg", "JPEG", quality=84)
     _write(rd / "spec.json", spec)
-    return _keep(store, pid, "docx", rep, meta, request, record, t0, len(shots[:40]), rd)
+    rid = _keep(store, pid, "docx", rep, meta, request, record, t0, len(shots[:40]), rd)
+    _stamp(store, pid, rid, meta.get("brief"), meta.get("parent") or "")
+    return rid
 
 
 def _app(store, pid, b, want, meta, log) -> str:
@@ -965,7 +1128,7 @@ def _app(store, pid, b, want, meta, log) -> str:
     from app_studio import router as AR
     from .. import notes, privacy, shape, app as studio
     d = _dir(store, "projects", pid)
-    p, t0 = _read(d / "project.json"), time.time()
+    p, t0 = _held(store, pid, b), time.time()
     if b.get("ready") and not same._papers(p):
         empty = any(re.match(r"空的|empty", str(a.get("a") or ""), re.I) for a in b.get("answers") or [])
         aid, _ = AR.make_ready(b["ready"], b["lang"], not empty, lambda k, s="", t="", *a: log("搭应用"))
@@ -1004,7 +1167,9 @@ def _app_done(store, pid, aid, meta, b, want, t0) -> str:
     for i, f in enumerate(shots[:8], 1):
         im = Image.open(f).convert("RGB")
         im.crop((0, 0, im.width, min(im.height, int(im.width * .75)))).save(rd / f"p{i:02d}.jpg", "JPEG", quality=86)
-    return _keep(store, pid, "app", {"ok": not r.get("fails"), "score": r.get("score"), "app": f"/api/app/versions/{vid}/run/", "zip": f"/api/app/versions/{vid}/app.zip", "edit": f"/app/#/p/{aid}"}, meta, b["request"], [], t0, len(shots[:8]), rd)
+    rid = _keep(store, pid, "app", {"ok": not r.get("fails"), "score": r.get("score"), "app": f"/api/app/versions/{vid}/run/", "zip": f"/api/app/versions/{vid}/app.zip", "edit": f"/app/#/p/{aid}"}, meta, b["request"], [], t0, len(shots[:8]), rd)
+    _stamp(store, pid, rid, meta.get("brief"), meta.get("parent") or "")
+    return rid
 
 
 # ------------------------------------------------------------------ changing
@@ -1171,7 +1336,8 @@ def _hands(store: Path, pid: str, g: dict, facts: list, lines: dict, wish: str, 
         return [{"text": f"{x['title']}: {x['about']}", "url": x["url"]} for x in look_up.search(q)]
     x = AG.Deck(copy.deepcopy(g["pages"]), g["plan"], g["lang"], copy.deepcopy(g["style"]), g["seed"], g["source"], copy.deepcopy(facts), lines, g["first"], db, look_outside if look_up.wants(wish) else None, lambda q, ratio: find(q, ratio))
     try:
-        x.say = AG.work(x, wish, ask, only, rounds, log)["say"]
+        got = AG.work(x, wish, ask, only, rounds, log)
+        x.say, x.tried = got["say"], got["tried"]
     except Exception as e:                                # a model that answers rubbish, a drawing that fails: the deck stays as it was
         log(f"换一种改法：{type(e).__name__}: {str(e)[:100]}")
         return None
@@ -1249,6 +1415,7 @@ def rebuild_same(store: Path, pid: str, rid: str, r: dict, g: dict, what: str, t
     _write(nd / "pages.json", {**g, "drawn": s.drawn})
     shutil.copyfile(_dir(store, "projects", pid) / "runs" / rid / "record.md", nd / "record.md")
     _write(nd / "run.json", {**{k: v for k, v in r.items() if k != "id"}, "at": time.time(), "parent": rid, "what": what, "calls": 0, "previews": same._previews(nd, "pptx", blob), "seconds": round(time.time() - t0)})
+    _stamp(store, pid, nd.name, r.get("brief"), rid)
     return nd.name
 
 
@@ -1346,6 +1513,7 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
             shutil.rmtree(nd, ignore_errors=True)
             raise
         _keep(store, pid, x["ext"], x["report"], {"title": x["title"], "make": "poster", "skill": "", "brief": r.get("brief"), "parent": rid, "what": text[:80]}, r["request"], [], t0, x["previews"], nd)
+        _stamp(store, pid, nd.name, r.get("brief"), rid)
         return _tell(store, pid, cid, nd.name, _done(_read(nd / "run.json")), kept=list(kept))
     if r["kind"] == "film":
         nd = _new_run(store, pid)
@@ -1355,6 +1523,7 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
             shutil.rmtree(nd, ignore_errors=True)
             raise
         _keep(store, pid, "mp4", x["report"], {"title": x["title"], "make": "film", "kind": "film", "skill": "", "brief": r.get("brief"), "parent": rid, "what": text[:80]}, r["request"], [], t0, x["previews"], nd)
+        _stamp(store, pid, nd.name, r.get("brief"), rid)
         return _tell(store, pid, cid, nd.name, _done(_read(nd / "run.json")), kept=list(kept))
     nums = B.page_of(text)
     if g:
@@ -1383,8 +1552,9 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         rid2 = _make(store, pid, b, (r.get("told") or "") + f"\n{CHANGED}\n" + "\n".join(f"- {w}" for w in wish), log, render)
         f = _dir(store, "projects", pid) / "runs" / rid2 / "run.json"
         _write(f, {**_read(f), "parent": rid, "wishes": wish, "what": text[:80], "request": b["request"], "brief": r.get("brief"), "told": r.get("told", "")})
+        _stamp(store, pid, rid2, b)
         return _tell(store, pid, cid, rid2, "按你说的重新做了一版。", kept=list(kept))
-    facts, lines = _facts(store, pid, log, record)
+    facts, lines = _facts(store, pid, log, record, skip=_leave(r.get("brief") or {"without": r.get("without")})[0])
     pages, d = g["pages"], _dir(store, "projects", pid)
     todo = [n for n in nums if first <= n <= last]
     do, say = "pages", ""
@@ -1432,6 +1602,9 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         if cid:
             _learned(store, pid, cid, out["id"], [text])
         return out
+    elif d2 is not None and d2.tried:                       # every tool was refused: say so and keep the page
+        why = "；".join(d2.tried)[:240]
+        return _tell(store, pid, cid, rid, f"这个改动做不成：{why}。这一页没有改。", pages=todo, kept=list(kept))
     else:
         def one(n):
             return n, pagewise.rewrite(pages[n - first], text, ask, g["lang"], facts, lines, pics)
@@ -1448,3 +1621,36 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     if cid:
         _learned(store, pid, cid, out["id"], [text])
     return out
+
+
+def without(store: Path, pid: str, cid: str | None, rid: str, kind: str, iid: str, log=lambda t: None, render=None) -> dict:
+    """Leave one used memory, paper or sample out, and make the file again."""
+    rd, r = _run(store, pid, rid)
+    had = {(x.get("kind"), x.get("id")) for x in r.get("used") or []}
+    if (kind, iid) not in had:
+        raise Err("没有这一条可用的记忆、资料或样例")
+    b = {**(r.get("brief") or {}), "without": [*(r.get("without") or []), {"kind": kind, "id": iid}]}
+    if kind == "sample":
+        b["way"], b["sample"] = "new", ""
+        if b.get("sample_lib") == iid:
+            b["sample_lib"] = ""
+    if kind in ("file", "sample") and not same._papers(_held(store, pid, b)) and (b.get("make") or r.get("kind")) not in ("poster", "film"):
+        raise Err("去掉这份之后就没有资料了。先放一份别的资料，再去掉这一份")
+    told = r.get("told") or ""
+    rid2 = _make(store, pid, b, told, log, render)
+    f = _dir(store, "projects", pid) / "runs" / rid2 / "run.json"
+    _write(f, {**_read(f), "parent": rid, "what": "去掉一条再做", "brief": b, "told": told})
+    _stamp(store, pid, rid2, b)
+    return _tell(store, pid, cid, rid2, "去掉这一条后重新做了一版。")
+
+
+def answer_without(store: Path, pid: str, cid: str, mid: str, kind: str, iid: str, log=lambda t: None) -> dict:
+    """Leave one used memory, paper or sample out, and answer the same question again."""
+    _, c = _chat(store, pid, cid)
+    m = next((x for x in c["messages"] if x["id"] == mid), None)
+    if not m or not m.get("ask"):
+        raise Err("没有这一条可用的记忆、资料或样例")
+    had = {(x.get("kind"), x.get("id")) for x in m.get("used") or []}
+    if (kind, iid) not in had:
+        raise Err("没有这一条可用的记忆、资料或样例")
+    return answer(store, pid, cid, m["ask"], log, [*(m.get("without") or []), {"kind": kind, "id": iid}])
