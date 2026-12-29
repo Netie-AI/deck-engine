@@ -403,7 +403,10 @@ def picture_path(store: Path, it: dict, pid: str | None) -> tuple[Path | None, d
 
 def look_of(spec: dict, row: dict) -> dict:
     j = row.get("judged") or {}
-    return {"tone": j.get("tone", "dark"), "scrim": j.get("scrim", .5), "focus": j.get("focus", "50% 50%"), "align": j.get("align"), "ai": row.get("from") == "generated"}
+    tone = j.get("tone", "dark")
+    if spec.get("style") in ("flat", "paper", "clay") and not row:
+        tone = "light"
+    return {"tone": tone, "scrim": j.get("scrim", .35 if tone == "light" else .5), "focus": j.get("focus", "50% 50%"), "align": j.get("align"), "ai": row.get("from") == "generated"}
 
 
 # ---------------------------------------------------------------- jobs

@@ -472,7 +472,8 @@ class Sample:
                 if x.near:
                     d["caption"] = x.near
             out.append(d)
-        return out
+        from .learnkit import hook as LK
+        return LK.after_outline(out)
 
 
 def learn(blob: bytes, name: str = "") -> dict:

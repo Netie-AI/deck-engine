@@ -171,6 +171,8 @@ def edit(store: Path, pid: str, cid: str | None, rid: str, page: int, sets: list
     log("重新画这一页")
     say = "；".join(f"{str(a)[:24]} 改成{str(b)[:24]}" for a, b in was[:3] if a != b) or "改了行"
     out = _rebuild(store, pid, rid, pages, g, r, f"手工改第 {page} 页：{say}"[:120], t0, log, render, [page])
+    from ..learnkit import hook as LK
+    LK.note_change(store, pages, p, "edit", parent=rid, child=out)
     old = {f for a, _ in was for f in FIGURE.findall(str(a)) if len(re.sub(r"\D", "", f)) > 1} - {f for _, b in was for f in FIGURE.findall(str(b))}
     still = {}
     for i, q in enumerate(pages):
@@ -241,11 +243,14 @@ def relayout(store: Path, pid: str, cid: str | None, rid: str, page: int, log=la
 
 
 def undo(store: Path, pid: str, cid: str | None, rid: str) -> dict:
-    _, r = desk._run(store, pid, rid)
+    rd, r = desk._run(store, pid, rid)
     up = r.get("parent")
     if not up:
         raise Err("这已经是第一版了")
+    pages = (desk._read(rd / "pages.json") or {}).get("pages")
     desk._run(store, pid, up)
+    from ..learnkit import hook as LK
+    LK.note_feedback(store, pages, "undo", parent=up, child=rid)
     return desk._tell(store, pid, cid, up, "回到了上一版。")
 
 
@@ -266,8 +271,17 @@ class Shelf(K.Ledger):
 
 def designs(store: Path) -> list[dict]:
     """The redrawn pages of the knowledge base (native, editable), then the dense pages every studio has."""
-    state = Path(os.environ.get("DECK_STUDIO_KB_STATE") or Path(store) / "cases" / "templates")
-    return [t for t in K.polished(state) + K.label_patterns(K.patterns(), state) if t["moment"] not in FIXED]
+    from ..learnkit.pack import attach_pack, template_dirs
+    seen, out = set(), []
+    dirs = template_dirs(store)
+    state = dirs[0] if dirs else Path(store) / "cases" / "templates"
+    for d in dirs:
+        for t in attach_pack(K.polished(d), d):
+            if t["ref"] in seen:
+                continue
+            seen.add(t["ref"])
+            out.append(t)
+    return [t for t in out + K.label_patterns(K.patterns(), state) if t["moment"] not in FIXED]
 
 
 def _lines(p: dict) -> list[str]:
@@ -334,8 +348,14 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
             try:
                 got = ask("You adapt finished slides exactly. JSON only.", K.ADAPT.format(deck=title, no=page, of=of, moment=t["moment"], title=p["title"], points="; ".join(body[:40]), facts="; ".join(facts[:40]) or "see the materials",
                           missing="nothing", materials="\n".join(body + facts), page=json.dumps(t["native"], ensure_ascii=False), lang="Chinese (keep product names)" if zh else "English",
-                          icons=", ".join(sorted(icons.NAMES)[:140]), label="", notes=notes), "slide")
+                          icons=", ".join(sorted(icons.NAMES)[:140]), label="", notes=notes, slots=K.slot_context(t)), "slide")
                 new, issues = K.adapt(t, got)
+                try:
+                    from ..learnkit.pack import restore_chrome, reuse_pictures
+                    new = restore_chrome(new, t.get("native") or {})
+                    new = reuse_pictures(new, None)
+                except Exception:
+                    pass
                 bad, other = K.untraced(new, ok) + _filler(new, ok), K.foreign(new, lang)
                 hard = [x for x in issues if "old words" in x or "lost blocks" in x or "too thin" in x]
                 hard += [f"figures not in the materials: {', '.join(bad[:8])}"] if bad else []
@@ -370,14 +390,38 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
     pool, shelf = designs(store), Shelf(Path(store) / "same" / "designs.json")
     if not pool:
         raise Err("资料库里还没有可用的版式")
+    from ..learnkit import catalog as C
+    from ..learnkit import feedback as FB
+    cards, weights = C.load(store), FB.weights(store)
+    blocked = {c["ref"] for c in cards if not C.is_usable(c)}
+    pool = [t for t in pool if t.get("ref") not in blocked]
+    by_ref = {t["ref"]: t for t in pool}
+    seed = int((style or {}).get("seed") or 0)
     taken = {p.get("ref") for p in pages if p.get("ref")}
     plan, prev = [], []
     for i in todo:
         p = pages[i]
         base = {**p, **(p.get("std") or {})}
         seen = set(p.get("tried") or [])
-        order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, [t for t in pool if t["ref"] not in taken | seen], shelf, "", prev)
-        order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]          # among the best fits the company's own pages go first
+        avail = [t for t in pool if t["ref"] not in taken | seen]
+        role = C.role_of_page(base)
+        linked = [c for c in cards if c.get("ref") in {t["ref"] for t in avail}]
+        order = []
+        if linked:
+            picked = C.pick_n(linked, topic=str(base.get("title") or ""), role=role,
+                              seed=seed + i * 17, used=taken | seen, n=3, weights=weights)
+            for c in picked:
+                t = by_ref.get(c["ref"])
+                if t:
+                    cs = c.get("slots")
+                    slots = cs if isinstance(cs, list) and cs else t.get("slots")
+                    extra = {**t, "slots": slots, "ref": c["ref"]}
+                    if isinstance(slots, dict) and isinstance(cs, list):
+                        extra["catalog_slots"] = cs
+                    order.append(extra)
+        if not order:
+            order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, avail, shelf, "", prev)
+            order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]
         taken |= {t["ref"] for t in order}
         prev = (prev + order[:1])[-3:]
         plan.append((i, base, order))
@@ -415,11 +459,17 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
         raise Err("用资料库版式要用模型。没有模型时可以点「换个排法」")
     first = g["first"] + 1
     todo = [_index(g, r, n) for n in only] if only else list(range(len(pages)))
+    old_pages = [copy.deepcopy(pages[i]) for i in todo]
     known = {} if g.get("own") else {f["id"]: f["text"] for f in desk._facts(store, pid, log, record)[0]}
     style = desk._read(desk._run(store, pid, rid)[0] / "spec.json")["style"]
     done, kb, kept = dress(pages, todo, first, g["plan"].get("title") or "", g["lang"], style, known, store, desk._ask(record), render, log)
     if not done:
         raise Err("这几页试了三种版式都放不好，保持原样。可以再点一次换别的版式")
     out = desk._again(store, pid, rid, pages, g, r, f"第 {'、'.join(map(str, done))} 页用了资料库版式", record, t0, log, render, tries=0, only=done)
+    from ..learnkit import hook as LK
+    LK.note_feedback(store, old_pages, "replace", parent=rid, child=out)
+    skipped = set(todo)
+    LK.note_feedback(store, [pages[i] for i in range(len(pages)) if i not in skipped], "keep",
+                     parent=rid, child=out)
     say = f"{len(done)} 页换上了新版式" + (f"，其中 {kb} 页来自你的资料库" if kb else "，来自自带的版式库（这台机器上还没有资料库）" if not any(t.get("polished") for t in designs(store)) else "") + "。"
     return desk._tell(store, pid, cid, out, say + (f"第 {'、'.join(map(str, kept))} 页没有合适的，保持原样。" if kept else ""), pages=done)

@@ -154,6 +154,12 @@ def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
             f.unlink(missing_ok=True)
     if not added:
         raise SameError("；".join(bad) or f"{name}：里面没有能读的文件")
+    try:
+        from .learnkit import hook as LK
+        blob = path.read_bytes() if path.is_file() else None
+        LK.after_upload(store, name, blob, "reference")
+    except Exception:
+        pass
     return {"added": added, "skipped": bad}
 
 
@@ -293,6 +299,11 @@ def add_sample(store: Path, name: str, blob: bytes, want: str = "", log=lambda t
     m = {"name": got.get("name") or Path(name).stem, "file": given, "note": note, "kind": kind, "say": say, "at": time.time(), "rules": [], "requests": [], "doc": {k: got.get(k) for k in ("kind", "lang")} if kind == "doc" else None,
          "struct": struct, "has_struct": bool(struct or page_pngs), "pages_n": len(page_pngs) or (got.get("pages") if kind == "deck" else None)}
     _write(d / "sample.json", m)
+    try:
+        from .learnkit import hook as LK
+        LK.after_upload(store, given or name, blob, "same")
+    except Exception:
+        pass
     out = {**m, "id": d.name}
     out.pop("struct", None)
     return out

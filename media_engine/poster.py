@@ -249,7 +249,7 @@ def _duo(spec: dict, logo: str | None, *parts: str) -> str:
 
 def _own_art(spec: dict, c: dict) -> str:
     z = plan.SIZES[spec["size"]]
-    kind = plan.USES[spec["use"]][5]
+    kind = spec.get("art") if spec.get("art") in art.KINDS else plan.USES[spec["use"]][5]
     pal = {"paper": c["paper"], "ink": c["ink"], "accent": c["accent"], "accent2": c["muted"], "muted": c["muted"], "line": mix(c["paper"], c["ink"], .15),
            "card": c["soft"], "accent_soft": c["soft"]}
     return art.svg(kind, z["w"], z["h"], pal, str(spec.get("seed") or 1))
