@@ -2,7 +2,7 @@
    No framework, no build. Projects hold papers, memory, talks and results; a talk outside a project has a shelf of its own. */
 "use strict";
 const $ = (s, r) => (r || document).querySelector(s);
-const S = { home: null, v: null, lang: window.dsShell.lang(), draft: { text: "", make: "", files: [] }, poll: null, open: {} };
+const S = { home: null, v: null, lang: window.dsShell.lang(), draft: { text: "", make: "", files: [], kind: "" }, poll: null, open: {} };
 addEventListener("ds-lang", (e) => { S.lang = e.detail; route(); });
 const L = (zh, en) => (S.lang === "en" ? en : zh);
 // What the server says while it works, in the language of the page: [pattern, Chinese, English]
@@ -52,7 +52,7 @@ const day = (t) => { const d = new Date(t * 1000), n = new Date(); return d.toDa
 const runUrl = (pid, rid, what) => `/api/same/projects/${pid}/runs/${rid}/${what}`;
 const pageJpg = (pid, r, n) => runUrl(pid, r.id, `p${String(n).padStart(2, "0")}.jpg`);
 const go = (x) => { location.hash = x; };
-const customTabs = (on) => h("div", { class: "tabs2", role: "tablist", style: "margin-top:0" }, [["skills", L("技能", "Skills")], ["memory", L("记忆", "Memory")], ["connect", L("连接", "Connections")]].map(([k, t]) => h("button", { role: "tab", "aria-selected": k === on, class: k === on ? "on" : null, onclick: () => go("#/" + k) }, t)));
+const customTabs = (on) => h("div", { class: "tabs2", role: "tablist", style: "margin-top:0" }, [["skills", L("技能", "Skills")], ["memory", L("记忆", "Memory")], ["learn", L("学习包", "Learning pack")], ["connect", L("连接", "Connections")]].map(([k, t]) => h("button", { role: "tab", "aria-selected": k === on, class: k === on ? "on" : null, onclick: () => go("#/" + k) }, t)));
 function modal(title, ...kids) { const box = h("div", { role: "dialog", "aria-label": title }, h("div", { class: "rh", style: "display:flex;align-items:center" }, h("h2", {}, title), h("span", { style: "flex:1" }), h("button", { class: "mini", "aria-label": L("关闭", "Close"), html: ICON.x, onclick: () => m.remove() })), ...kids); const m = h("div", { class: "modal", onclick: (e) => { if (e.target === m) m.remove(); } }, box); document.body.append(m); return m; }
 document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; const m = [...document.querySelectorAll(".modal")].pop(); if (m) m.remove(); else if ($(".viewer")) closeViewer(); });
 function drops(el, send) {
@@ -121,8 +121,8 @@ function composer(ctx, big) {
     try {
       await chain;
       const c = await where(), name = { deck: "胶片", doc: "Word 文档", sheet: "Excel 表格", app: "数据应用", poster: "海报", film: "短片" }[d.make], text = d.text.trim();
-      await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []) });
-      S.draft = { text: "", make: "", files: [] };
+      await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
+      S.draft = { text: "", make: "", files: [], kind: "" };
       await load();
       if (location.hash === `#/c/${c.pid}/${c.cid}`) await talk(c.pid, c.cid); else go(`#/c/${c.pid}/${c.cid}`);
     } catch (e) { btn.disabled = false; fail(e); }
@@ -150,8 +150,29 @@ function home() {
   show(h("div", { class: "wrap" }, h("div", { class: "hello" }, h("h1", {}, L("今天要做什么？", "What do you need today?")), h("p", {}, L("说一句，把资料拖进来。胶片、文档、表格、应用、海报、短片都在这里做。", "Say it in a line and drop your papers. Slides, documents, workbooks, apps, posters and films are all made here."))), noModel(), c,
     h("div", { class: "sect2" }, h("h2", {}, L("用示例试一次", "Try an example")), h("span", { class: "muted small" }, L("资料是虚构的，已经备好。点一下，再按发送", "Invented papers, ready to use. Click one, then send")), h("a", { class: "small", style: "margin-left:auto", href: "#/play" }, L("全部例子和教程", "All examples and the guide"))),
     h("div", { class: "cards3" }, examples(H.demos).map((x) => h("button", { class: "tile", onclick: act(async () => { const r = await W(`/demos/${x.id}`, "POST"); S.draft = { text: r.say, make: "", files: x.files.map((n, i) => ({ name: n, ids: [r.files[i]] })) }; go(`#/c/${r.pid}/${r.cid}`); }) }, h("b", {}, L(x.title, x.title_en)), h("p", {}, "「" + x.say + "」"), h("div", { class: "foot" }, h("span", { class: "badge" }, MAKES()[x.make]), x.files.length ? h("span", { class: "badge" }, L(`${x.files.length} 份资料`, `${x.files.length} file${x.files.length > 1 ? "s" : ""}`)) : null)))),
+    kindsBlock(H),
     H.chats.length ? [h("div", { class: "sect2" }, h("h2", {}, L("接着做", "Go on"))), h("div", { class: "rows2" }, H.chats.slice(0, 6).map((t) => h("a", { href: `#/c/${t.pid}/${t.id}` }, ic("chat"), h("div", { class: "g" }, t.title), t.project ? h("span", { class: "badge" }, t.project) : null, h("span", { class: "muted small" }, day(t.at)))))] : null));
   c.focusIn();
+}
+function kindsBlock(H) {
+  const kinds = (H.kinds || []).filter((k) => k.class !== "style");
+  const styles = (H.kinds || []).filter((k) => k.class === "style");
+  const topics = H.topics || [];
+  if (!kinds.length && !styles.length && !topics.length) return null;
+  const tile = (k) => h("button", { class: "tile", onclick: act(async () => startKind(k)) }, h("b", {}, k.zh || k.id), h("p", {}, ((k.needs || []).slice(0, 3).join(" · ")) || k.topic || (k.class === "style" ? L("样子", "Look") : "")), h("div", { class: "foot" }, h("span", { class: "badge" }, k.origin === "same" ? L("学会的", "Learned") : L("自带", "Built in")), k.class === "style" ? h("span", { class: "badge" }, L("样子", "Look")) : null, k.topic ? h("span", { class: "badge" }, k.topic) : null, k.pages ? h("span", { class: "badge" }, L(`${k.pages} 页`, `${k.pages} pages`)) : null));
+  return [h("div", { class: "sect2" }, h("h2", {}, L("学会的类型和样子", "Learned types and looks")), h("span", { class: "muted small" }, L("照着样例做过的，可以再选。类型和样子分开。", "From samples you used. Types and looks stay separate."))),
+    kinds.length ? h("div", { class: "cards3" }, kinds.slice(0, 8).map(tile)) : null,
+    styles.length ? h("div", { class: "cards3", style: "margin-top:8px" }, styles.slice(0, 8).map(tile)) : null,
+    topics.length ? h("p", { class: "small muted", style: "margin-top:8px" }, L("按题目：", "By topic: "), ...topics.slice(0, 8).map((t) => h("span", { class: "badge", style: "margin-right:6px" }, t.zh || t.slug))) : null];
+}
+async function startKind(k) {
+  const n = await api(`/api/same/kinds/${k.id}/needs`).catch(() => ({ sources: [], ideas: [] }));
+  const src = n.sources || [], ideas = n.ideas || [];
+  const m = modal(k.zh || k.id,
+    h("p", {}, k.class === "style" ? L("选这个样子时，下一份胶片会用它的配色和对齐。", "When you pick this look, the next deck uses its colours and alignment.") : L("选这个类型时请准备这些资料：", "When you pick this type, please provide:")),
+    k.class === "style" ? null : h("ul", {}, ...(src.length ? src.map((s) => h("li", {}, s.zh || s.id, s.why ? " - " + s.why : "")) : [h("li", {}, L("和这个题目有关的报告、纪要、表格", "Reports, minutes and tables about this topic"))])),
+    ideas.length ? h("p", { class: "muted small" }, L("想法和章节：", "Ideas and sections: ") + ideas.map((x) => x.zh || x.id).join("、")) : null,
+    h("div", {}, h("button", { class: "btn primary", onclick: () => { S.draft = { text: (L("按「", "Using \"") + (k.zh || k.id) + L("」做一份胶片", "\", make a deck")), make: "deck", files: [], kind: k.id }; m.remove(); home(); } }, k.class === "style" ? L("用这个样子", "Use this look") : L("用这个类型", "Use this type"))));
 }
 
 /** The card of the work in progress of a talk: the same element with every answer. */
@@ -219,9 +240,10 @@ function plan(v, cid, m) {
     if (b.like_run) opts.push(["run:" + b.like_run, L("和上次一样", "Same as last time")]);
     for (const f of office) if (EXT[b.make] && (EXT[b.make].test(f.name) || LOOSE.test(f.name) && (f.id === b.sample || f.role === "sample" || office.length < 4))) opts.push(["f:" + f.id, L("照着 ", "Like ") + f.name]);
     for (const s of S.home.samples.filter((s) => s.kind === b.make).slice(0, 5)) if (!office.some((f) => f.name === s.file)) opts.push(["s:" + s.id, L("照着模板 ", "Template ") + s.name]);
-    const cur = () => (b.way !== "same" ? "new" : b.sample ? "f:" + b.sample : b.sample_lib ? "s:" + b.sample_lib : b.like_run ? "run:" + b.like_run : "new");
+    if (b.make === "deck") for (const x of (S.home.recipes || []).filter((x) => x.id === b.recipe).concat((S.home.recipes || []).filter((x) => x.id !== b.recipe)).slice(0, 5)) opts.push(["r:" + x.id, L("按做法 ", "Recipe ") + x.zh]);
+    const cur = () => (b.way !== "same" ? "new" : b.recipe ? "r:" + b.recipe : b.sample ? "f:" + b.sample : b.sample_lib ? "s:" + b.sample_lib : b.like_run ? "run:" + b.like_run : "new");
     if (!opts.some(([k]) => k === cur())) b.way = "new";
-    ways.replaceChildren(pills(opts, cur, (k) => { const [t, i] = k.split(":"); b.way = t === "new" ? "new" : "same"; b.sample = t === "f" ? i : ""; b.sample_lib = t === "s" ? i : ""; if (t !== "run" && t !== "new") b.like_run = b.like_run; }));
+    ways.replaceChildren(pills(opts, cur, (k) => { const [t, i] = k.split(":"); b.way = t === "new" ? "new" : "same"; b.sample = t === "f" ? i : ""; b.sample_lib = t === "s" ? i : ""; b.recipe = t === "r" ? i : ""; if (t !== "run" && t !== "new") b.like_run = b.like_run; }));
   };
   const ask = b.questions.length ? h("div", { class: "ask2" }, b.questions.map((q, i) => {
     const a = b.answers[i] = { q: q.q, a: q.default || "" }, inp = h("input", { class: "pill-in", placeholder: L("或者自己写", "or type it"), oninput: () => { a.a = inp.value; box.paint(); } });
@@ -229,8 +251,10 @@ function plan(v, cid, m) {
     return h("div", {}, h("p", {}, q.q, q.why ? h("small", { class: "muted", style: "font-weight:400;display:block" }, q.why) : null), h("div", { class: "choice2" }, box, inp)); })) : null;
   const req = h("textarea", { class: "field", rows: 2, oninput: () => { b.request = req.value; } }); req.value = b.request;
   const pages = h("input", { class: "pill-in", style: "width:92px", type: "number", min: 2, max: 24, value: b.pages || "", placeholder: L("自动", "auto"), oninput: () => { b.pages = +pages.value || null; } });
-  const extra = h("div", { class: "kv", hidden: true, style: "margin-top:10px" }, h("span", {}, L("页数", "Pages")), h("div", { class: "choice2" }, pages), h("span", {}, L("语言", "Language")), pills([["zh", "中文"], ["en", "English"]], () => b.lang, (k) => { b.lang = k; }));
-  const reqBox = h("div", { hidden: true, style: "margin-top:12px" }, h("span", { class: "muted small" }, L("要求（可以改）", "Request (editable)")), req);
+  const extra = h("div", { class: "kv", style: "margin-top:10px" }, h("span", {}, L("页数", "Pages")), h("div", { class: "choice2" }, pages), h("span", {}, L("语言", "Language")), pills([["zh", "中文"], ["en", "English"]], () => b.lang, (k) => { b.lang = k; }));
+  if (b.web === undefined) b.web = true;
+  if (b.find === undefined) b.find = true;
+  if (b.learn === undefined) b.learn = true;
   const start = act(async () => { const { questions, here, ...rest } = b; await W(`/projects/${S.v.id}/chats/${cid}/go`, "POST", { message: m.id, change: rest }); await talk(S.v.id, cid); });
   const target = b.project && S.home.projects.find((p) => p.id === b.project);
   const mv = (q) => act(async () => { const r = await W(`/projects/${pid}/move?${q}`, "POST"); await load(); go(`#/c/${r.pid}/${cid}`); });
@@ -249,22 +273,37 @@ function plan(v, cid, m) {
   const words = h("div", { class: "note", style: "margin-top:12px" }, h("span", {}, L("海报上只写你说的字。", "Only your words go on the poster. "), v.pictures.length ? L("会用你放进来的照片。", "Your photo is used. ") : h("button", { class: "btn sm", style: "margin-right:8px", onclick: () => pickFiles(more, "image/*") }, L("加一张照片", "Add a photo")), null));
   const paperRow = h("div", { style: "display:contents" }, h("span", {}, L("资料", "Papers")), samples.length ? h("div", { class: "choice2" }, samples.slice(0, 8).map((f) => h("span", { class: "fchip" }, ic("file"), h("span", {}, f.name))), samples.length > 8 ? h("span", { class: "muted small" }, `+${samples.length - 8}`) : null, h("button", { class: "btn ghost sm", onclick: () => pickFiles(more) }, L("再加", "Add"))) : drop);
   const whole = () => b.make === "app" && b.ready && !samples.length;        // a ready-made app brings its own tables: no papers, no model
-  const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length && !whole() && !b.web && !(b.way === "same" && (b.said || "").length > 20); };
+  // "this month's staffing, for the boss": the figures are in the team's own papers. The web cannot know them, so it does not start on the web alone.
+  const ownFigures = () => { const t = `${b.said || ""} ${b.request || ""}`; return b.way !== "same" && !/\d/.test(t) && /这个月|本月|上个?月|这周|本周|上周|(this|last) (week|month)/i.test(t) && /分析|报告|周报|月报|日报|汇报|report|analysis|review/i.test(t); };
+  const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length && !whole() && ownFigures() ? true : !samples.length && !whole() && !b.web && !(b.way === "same" && (b.said || "").length > 20) && !b.looks; };
   const paintMake = () => {
-    const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; webRow.style.display = o ? "none" : "contents"; if (ask) ask.hidden = p || f;
+    const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; denseRow.style.display = b.make === "deck" ? "contents" : "none"; if (ask) ask.hidden = p || f;
     if (f && b.script === undefined) b.script = b.said || b.request;
     if (p || f) { own.value = f ? (Array.isArray(b.script) ? b.script.join("\n") : b.script) : b.said ?? b.request; own.setAttribute("aria-label", f ? L("短片的字", "Words of the film") : L("海报上的字", "Words on the poster")); own.placeholder = f ? L("安全周从周一开始\n进门先戴好安全帽\n有问题马上说", "Safety week starts Monday\nHelmet on before the gate\nSee it, say it") : L("标题\n时间：…\n地点：…", "Title\nWhen: ...\nWhere: ..."); }
     paintStart(); };
-  const web = pills([["", L("不上网", "Off")], ["1", L("上网查", "Search the web")]], () => (b.web ? "1" : ""), (k) => { b.web = !!k; paintStart(); });
+  const web = pills([["1", L("上网查", "Search the web")], ["", L("不上网", "Off")]], () => (b.web ? "1" : ""), (k) => { b.web = !!k; paintStart(); });
   const webRow = h("div", { style: "display:contents" }, h("span", {}, L("上网", "Internet")), h("div", { class: "choice2" }, web, h("span", { class: "muted small" }, L("只发出你打的字，文件内容不会发出去。查到的网页会列出来", "Only the words you typed are sent, never your files. Every page used is listed"))));
+  const find = pills([["1", L("找图", "Find photos")], ["", L("不找", "Off")]], () => (b.find !== false ? "1" : ""), (k) => { b.find = !!k; });
+  const learnOn = pills([["1", L("学习", "Learn")], ["", L("不学", "Off")]], () => (b.learn !== false ? "1" : ""), (k) => { b.learn = !!k; });
+  const reqBox = h("div", { hidden: true, style: "margin-top:12px" }, h("span", { class: "muted small" }, L("要求（可以改）", "Request (editable)")), req,
+    h("div", { class: "kv", style: "margin-top:10px" }, webRow, h("span", {}, L("找图", "Photos")), find, h("span", {}, L("学习", "Learn")), learnOn), extra);
   const sizeRow = h("div", { style: "display:contents" }, h("span", {}, L("尺寸", "Size")), size);
+  const denseRow = h("div", { style: "display:contents" }, h("span", {}, L("排法", "Layout")), h("div", { class: "choice2" }, pills([["", L("普通", "Usual")], ["1", L("密排", "Dense")]], () => (b.dense ? "1" : ""), (k) => { b.dense = !!k; }), h("span", { class: "muted small" }, L("密排把资料的每一节、每张表都排上去，要多等几分钟", "Dense gives every section and table of your papers a place, and takes a few minutes more"))));
   paintMake();
   return h("div", { class: "plan" }, h("p", { class: "lead2" }, b.about || b.request),
     b.no_model ? h("div", { class: "note warn", style: "margin:0 0 12px" }, h("span", {}, L("现在连不上模型，先按规则读了这句话。胶片和文档要连上才能写。", "The model does not answer, so this was read by rules. Slides and documents need it. "), h("a", { href: "#/connect" }, L("看连接", "Check the connection")))) : null,
     h("div", { class: "kv" }, h("span", {}, L("做成", "Make")), pills(Object.entries(MAKES()).slice(1), () => b.make, (k) => { b.make = k; b.way = "new"; paintWays(); paintMake(); }), h("span", {}, L("样子", "Look")), ways,
-      sizeRow, paperRow, webRow), own, shots, words,
-    b.kind_name ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L(`会用到技能「${b.kind_name}」`, `Uses the skill "${b.kind_name}"`)) : null, ask, join,
-    h("div", { class: "go" }, startBtn, h("button", { class: "btn ghost sm", onclick: () => { extra.hidden = !extra.hidden; reqBox.hidden = extra.hidden; } }, L("改细节", "Details")), h("span", { class: "muted small" }, b.questions.length ? (b.book ? L("已经替你选好，不对再改", "Already filled in; change what is wrong") : L("问题不答也可以", "Questions are optional")) : "")), reqBox, extra);
+      denseRow, sizeRow, paperRow), own, shots, words,
+    b.kind_name ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L(`会用到技能「${b.kind_name}」`, `Uses the skill "${/^[\x20-\x7e]+$/.test(b.kind_name) ? b.kind_name : skillName({ slug: b.kind, name: b.kind_name })}"`)) : null, ask, join,
+    h("div", { class: "go" }, startBtn, h("button", { class: "btn ghost sm", onclick: () => { reqBox.hidden = !reqBox.hidden; } }, L("改细节", "Details")), h("span", { class: "muted small" }, b.questions.length ? (b.book ? L("已经替你选好，不对再改", "Already filled in; change what is wrong") : L("问题不答也可以", "Questions are optional")) : "")), reqBox);
+}
+
+/* a finished deck as a way of working: its design, its pages, and which paper feeds which page */
+function saveRecipe(pid, r) {
+  const t = h("input", { class: "field", maxlength: 24, value: (r.title || "").slice(0, 24), "aria-label": L("做法的名字", "Name of the recipe") });
+  const m = modal(L("存成做法", "Save as a recipe"), h("p", { class: "muted" }, L("下次放进新资料，选这个做法，就按同样的页、同样的风格做。导出给同事时只带结构：没有标题、文件名、表头和数字。", "Next time, add new papers and choose it: the same pages in the same design. A copy for a colleague holds structure only: no titles, file names, headers or figures.")), t,
+    h("div", {}, h("button", { class: "btn primary", onclick: act(async () => { const x = await W(`/projects/${pid}/runs/${r.id}/recipe`, "POST", { name: t.value }); m.remove(); await load(); toast(L(`存好了：${x.zh}（${x.pages} 页，${x.papers.length} 份资料）`, `Saved: ${x.zh} (${x.pages} pages, ${x.papers.length} papers)`)); }) }, L("存", "Save"))));
+  t.focus();
 }
 
 /* a finished file */
@@ -277,14 +316,24 @@ function result(v, cid, m, r, newest) {
   const list = (t, xs, bad) => (xs && xs.length ? h("details", { open: bad }, h("summary", {}, `${t}（${xs.length}）`), h("ul", { style: "margin:4px 0;padding-left:18px" }, xs.slice(0, 20).map((x) => h("li", {}, typeof x === "string" ? x : `${x.text || ""}${L("：", ": ")}${tell(x.why || "")}`)))) : null);
   const asks = (R.asks || R.confirm || []).map((a) => (typeof a === "string" ? a : a.q || a.ask)).filter(Boolean).slice(0, 4);
   const again = r.ext === "pptx" && r.how === "new" ? h("button", { class: "btn sm", onclick: act(async () => { await W(`/projects/${pid}/runs/${r.id}/look?chat=${cid}`, "POST"); await talk(pid, cid); }) }, L("换个样子", "Another look")) : null;
-  return h("div", { class: "it" }, h("div", { class: "say2", style: "margin-bottom:10px" }, tell(m.text)), h("div", { class: "res" }, h("div", { class: "rh" }, h("b", {}, r.title || r.sample), h("span", { class: "badge" }, KIND_OF(r)), R.ok ? h("span", { class: "badge good" }, L("检查通过", "Checked")) : h("span", { class: "badge warn" }, L("有地方要看", "Please check")), h("span", { class: "sp" }),
-      r.ext === "app" ? [h("a", { class: "btn sm accent", href: R.app, target: "_blank" }, L("打开应用", "Open")), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm", href: R.zip }, L("下载", "Download"))] : [imgs.length ? h("button", { class: "btn sm", onclick: () => viewer(pid, cid, r, 1) }, r.ext === "pptx" || r.ext === "png" ? L("看和改", "View and edit") : r.ext === "mp4" ? L("播放", "Play") : L("看", "View")) : null, again, (R.more || []).map((x) => h("a", { class: "btn sm", href: x.url, target: /download/.test(x.url) ? null : "_blank" }, L(x.name, x.en))), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm accent", href: runUrl(pid, r.id, "file") }, L("下载", "Download"))]),
-    grid, imgs.length > few ? h("button", { class: "btn ghost sm", style: "margin-top:8px", onclick: (e) => { paint(true); e.target.remove(); } }, film ? L(`全部 ${imgs.length} 个镜头`, `All ${imgs.length} shots`) : L(`全部 ${imgs.length} 页`, `All ${imgs.length} pages`)) : null,
+  const picks = R.picks || [];
+  const pickRow = picks.length ? h("div", { class: "thumbs", style: "margin-top:8px" }, picks.map((p, i) => h("button", { title: L("用这个版式", "Keep this look"), onclick: act(async () => { await W(`/projects/${pid}/runs/${r.id}/pick`, "POST", { i, chat: cid }); toast(L("记下了这个版式", "Kept this look")); await talk(pid, cid); }) }, h("img", { src: pageJpg(pid, r, i + 1), alt: p.zh || String(i + 1) }), h("span", { class: "no" }, (p.zh || String(i + 1)).slice(0, 8))))) : null;
+  const wholes = r.ext === "pptx" && r.how === "new" && !picks.length ? R.suites || [] : [];
+  const suiteRow = wholes.length ? h("div", { class: "suites" }, h("p", { class: "small muted" }, L("整份换一个风格（字和数字不变，以后这个项目都用它）", "Another design for the whole deck (words and figures stay, the project keeps it)")), h("div", { class: "suiterow" }, wholes.map((x, i) => h("button", { class: "suite", title: L("整份用这个风格", "Use for the whole deck"), onclick: act(async () => { await W(`/projects/${pid}/runs/${r.id}/restyle`, "POST", { i, chat: cid }); await talk(pid, cid); }) },
+    h("span", { class: "strip" }, Array.from({ length: x.shots }, (_, j) => h("img", { loading: "lazy", src: runUrl(pid, r.id, `s${i + 1}-${j + 1}.jpg`), alt: "" }))), h("span", { class: "nm" }, h("i", { style: `background:${/^#[0-9A-Fa-f]{6}$/.test(x.accent) ? x.accent : "#999"}` }), L(x.zh, x.en)))))) : null;
+  const deckTools = r.ext === "pptx" && r.how === "new" && !picks.length && cid ? [h("button", { class: "btn sm", onclick: act(async () => { await W(`/projects/${pid}/runs/${r.id}/suites?chat=${cid}`, "POST"); await talk(pid, cid); }) }, wholes.length ? L("再来几个风格", "More designs") : L("整份换风格", "Designs for the whole deck")),
+    h("button", { class: "btn sm", onclick: () => saveRecipe(pid, r) }, L("存成做法", "Save as a recipe"))] : null;
+  const fid = R.fidelity || {};
+  const fidBadge = fid.vision === "model" && fid.score != null ? h("span", { class: "badge" }, L(`像样例 ${fid.score}`, `Like sample ${fid.score}`)) : (fid.vision === "failed" ? h("span", { class: "badge" }, L("观感核对失败", "Visual check failed")) : (fid.vision === "skipped" || R.visual_check === "skipped" || R.visual_check === "failed" ? h("span", { class: "badge" }, L("观感核对已跳过", "Visual check skipped")) : (fid.score != null ? h("span", { class: "badge" }, L(`结构 ${fid.score}`, `Structure ${fid.score}`)) : null)));
+  return h("div", { class: "it" }, h("div", { class: "say2", style: "margin-bottom:10px" }, tell(m.text)), h("div", { class: "res" }, h("div", { class: "rh" }, h("b", {}, r.title || r.sample), h("span", { class: "badge" }, KIND_OF(r)), R.ok ? h("span", { class: "badge good" }, L("检查通过", "Checked")) : h("span", { class: "badge warn" }, L("有地方要看", "Please check")), fidBadge, h("span", { class: "sp" }),
+      r.ext === "app" ? [h("a", { class: "btn sm accent", href: R.app, target: "_blank" }, L("打开应用", "Open")), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm", href: R.zip }, L("下载", "Download"))] : [imgs.length ? h("button", { class: "btn sm", onclick: () => viewer(pid, cid, r, 1) }, r.ext === "pptx" || r.ext === "png" ? L("看和改", "View and edit") : r.ext === "mp4" ? L("播放", "Play") : L("看", "View")) : null, again, deckTools, (R.more || []).map((x) => h("a", { class: "btn sm", href: x.url, target: /download/.test(x.url) ? null : "_blank" }, L(x.name, x.en))), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm accent", href: runUrl(pid, r.id, "file") }, L("下载", "Download"))]),
+    grid, pickRow, suiteRow, imgs.length > few ? h("button", { class: "btn ghost sm", style: "margin-top:8px", onclick: (e) => { paint(true); e.target.remove(); } }, film ? L(`全部 ${imgs.length} 个镜头`, `All ${imgs.length} shots`) : L(`全部 ${imgs.length} 页`, `All ${imgs.length} pages`)) : null,
+    R.read && R.read.length ? h("details", { open: true }, h("summary", {}, L("从图上读到的数字，请核对", "Figures read from the picture, please check")), h("ul", { style: "margin:4px 0;padding-left:18px" }, R.read.slice(0, 20).map((x) => h("li", {}, x)))) : null,
     newest && (asks.length || (R.photos_needed || []).length) ? h("div", { class: "todo" }, h("b", {}, L("只有你知道，回一句就补上", "Only you know this. Reply and it goes in")), h("ul", {}, [...asks, ...(R.photos_needed || []).map((x) => L("要放照片：", "Photo: ") + x)].map((a) => h("li", {}, a)))) : null,
     R.rebuilt ? h("p", { class: "small muted", style: "margin:10px 0 0" }, tell(R.rebuilt)) : null,
     R.web && R.web.pages.length ? h("details", { open: true }, h("summary", {}, L(`网上来的内容（${R.web.pages.length} 页），请核对`, `From the internet (${R.web.pages.length} pages), please check`)), h("ul", { style: "margin:4px 0;padding-left:18px" }, R.web.pages.map((x) => h("li", {}, h("a", { href: /^https:/.test(x.url) ? x.url : "#", target: "_blank", rel: "noopener noreferrer" }, x.title), ` ${x.at}`)))) : null,
     R.web ? list(L("网上没有读到的", "Not reached on the internet"), R.web.failed) : null, list(L("照样例原文保留的话，请看还对不对", "Standard wording kept from the sample: still true?"), R.kept), list(L("没有数字、也没有写出处的句子，请看一眼", "Sentences without a figure or a source: please read"), R.loose),
-    list(L("还没改好的", "Not solved yet"), R.open, true), list(L("放不下的", "Left out for room"), R.no_room, true), list(L("样例的内容还留着，请删掉", "Words of the sample still there"), R.left, true), list(L("去掉了：资料里没有依据", "Left out: not in the papers"), R.dropped), R.asks && R.asks.length ? list(L("文件里写着待确认的", "Marked to confirm in the file"), R.confirm) : null, list(L("资料里有，没写进去", "In the papers, not in the report"), R.skipped), list(L("听错的词，已改正", "Misheard words put right"), (R.fixes || []).map((x) => `${x.was} → ${x.now}`)), list(L("没有用上的图片", "Unused pictures"), R.pictures_unused),
+    list(L("还没改好的", "Not solved yet"), R.open, true), list(L("字压在字上，请改短", "Text over text: shorten it"), R.over, true), list(L("放不下的", "Left out for room"), R.no_room, true), list(L("样例的内容还留着，请删掉", "Words of the sample still there"), R.left, true), list(L("去掉了：资料里没有依据", "Left out: not in the papers"), R.dropped), R.asks && R.asks.length ? list(L("文件里写着待确认的", "Marked to confirm in the file"), R.confirm) : null, list(L("资料里有，没写进去", "In the papers, not in the report"), R.skipped), list(L("听错的词，已改正", "Misheard words put right"), (R.fixes || []).map((x) => `${x.was} → ${x.now}`)), list(L("没有用上的图片", "Unused pictures"), R.pictures_unused),
     h("details", {}, h("summary", {}, L("过程", "How it was made")), h("p", { class: "muted", style: "margin:4px 0" }, `${r.what ? tell(r.what) + L("。", ". ") : ""}${L("用时", "Took")} ${r.seconds} s，${L("问模型", "model calls")} ${r.calls}。`, h("a", { href: runUrl(pid, r.id, "record.md") }, L("下载全部提示词和回答", "Download all prompts and answers"))))), kept(m, pid));
 }
 
@@ -391,11 +440,24 @@ async function library() {
   const from = [...S.home.projects.slice(0, 12).map((p) => [p.id, p.name]), ...S.home.chats.filter((c) => !c.project).slice(0, 12).map((c) => [c.pid, ""])];
   for (const [id, runs, name] of await Promise.all(from.map(async ([id, name]) => [id, (await W(`/projects/${id}`).catch(() => ({ runs: [] }))).runs, name]))) all.push(...runs.slice(0, 6).map((r) => [id, r, name]));
   all.sort((a, b) => b[1].at - a[1].at);
-  const up = act(async (fs) => { for (const f of fs) { await api(`/api/same/samples?filename=${encodeURIComponent(f.name)}`, "POST", f, true); toast(L(`学会了 ${f.name} 的格式`, `Learned the format of ${f.name}`)); } library(); });
+  const up = act(async (fs) => { for (const f of fs) { await api(`/api/same/samples?filename=${encodeURIComponent(f.name)}`, "POST", f, true); const g = await api(`/api/work/learnkit/ingest?filename=${encodeURIComponent(f.name)}&mode=same`, "POST", f, true).catch(() => null); toast(g && g.skill_offer ? L(`学会了 ${f.name} 的格式，可存成技能`, `Learned the format of ${f.name}; can save as a skill`) : L(`学会了 ${f.name} 的格式`, `Learned the format of ${f.name}`)); if (g && g.skill_offer) { const m = modal(L("存成技能？", "Save as a skill?"), h("p", {}, L("下次同类请求会按这个结构来问和排。原文只作上下文，不会删。", "The next request of this kind will use this structure. Original wording stays as context.")), h("div", {}, h("button", { class: "btn primary", onclick: act(async () => { await api("/api/work/learnkit/skill", "POST", { text: g.skill_offer.text }); m.remove(); toast(L("技能已保存", "Skill saved")); }) }, L("保存技能", "Save skill")))); } } library(); });
   const z = h("button", { class: "drop2", onclick: () => pickFiles(up) }, h("b", {}, L("放一份做好的文件，以后照着做", "Add a finished file to copy its format")), L("PowerPoint、Word、Excel、WPS、PDF、截图、网页都行。只学格式，里面的内容不会带到新文件里", "PowerPoint, Word, Excel, WPS, PDF, screenshots, web pages. Only the format is learned, never the content"));
   drops(z, up);
+  const learned = (S.home.kinds || []).filter((k) => k.origin === "same");
+  const packIn = act(async (fs) => { for (const f of fs) { const r = await api("/api/same/kinds/install", "POST", f, true); toast(L(`装好了 ${((r.kinds || {}).installed || []).join("、") || "0"} 个类型`, `Installed ${((r.kinds || {}).installed || []).length} types`)); } await load(); library(); });
+  const varyOf = (s) => act(async () => {
+    const r = await api(`/api/same/samples/${s.id}/vary`, "POST", { n: 3, request: (S.draft && S.draft.text) || (s.requests && s.requests[0]) || "" });
+    const box = h("div", { class: "cards3" }, (r.items || []).map((x) => {
+      const nn = String(x.i).padStart(2, "0");
+      return h("div", { class: "tile", style: "cursor:default" }, x.png ? h("img", { src: `/api/same/samples/${s.id}/vary/${nn}.png`, alt: "", style: "width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px" }) : null, h("b", {}, L(`样子 ${x.i}`, `Look ${x.i}`)), h("p", {}, L("观感检查通过", "Passed the look check")), h("div", { class: "acts" }, h("button", { class: "btn sm", onclick: act(async () => { await api(`/api/same/samples/${s.id}/vary/pick`, "POST", { i: x.i }); toast(L("已选这个样子", "This look is chosen")); }) }, L("用这个", "Use this")), x.pptx ? h("a", { class: "btn ghost sm", href: `/api/same/samples/${s.id}/vary/${nn}.pptx` }, L("下载", "Download")) : null));
+    }));
+    modal(L("几种样子（原样仍可照着做）", "A few looks (exact-same stays available)"), h("p", { class: "muted" }, L("模型从样例和内容设计，引擎画出。原样仍是忠实选项。", "The model designs from the sample and the content; the engine draws them. Exact-same stays the faithful option.")), box);
+  });
   show(h("div", { class: "wrap wide" }, h("h1", {}, L("成果和模板", "Results and templates")), h("div", { class: "sect2" }, h("h2", {}, L("我的模板", "My templates"))), z, h("div", { class: "cards3", style: "margin-top:12px" }, S.home.samples.map((s) => h("div", { class: "tile", style: "cursor:default" }, h("b", {}, s.name), h("p", {}, s.say), (s.rules || []).map((r, i) => h("div", { class: "small" }, "· " + r, h("button", { class: "mini", style: "display:inline-grid", "aria-label": L("删掉", "Delete"), html: ICON.x, onclick: act(async () => { await api(`/api/same/samples/${s.id}/rules/${i}`, "DELETE"); library(); }) }))),
-      h("div", { class: "foot" }, h("span", { class: "badge" }, K[s.kind])), h("div", { class: "acts" }, h("button", { class: "btn ghost sm", onclick: () => { const t = h("input", { class: "field", maxlength: 400, placeholder: L("例如：每页标题写结论", "e.g. every title states the result") }); const m = modal(L("用这份模板时每次都要注意", "Always, with this template"), t, h("div", {}, h("button", { class: "btn primary", onclick: act(async () => { await api(`/api/same/samples/${s.id}/rules`, "POST", { text: t.value }); m.remove(); library(); }) }, L("记住", "Remember")))); t.focus(); } }, L("加注意事项", "Add a rule")), h("button", { class: "btn ghost sm", onclick: act(async () => { if (!confirm(L("去掉这份模板？", "Remove this template?"))) return; await api(`/api/same/samples/${s.id}`, "DELETE"); library(); }) }, L("去掉", "Remove")))))),
+      h("div", { class: "foot" }, h("span", { class: "badge" }, K[s.kind])), h("div", { class: "acts" }, h("button", { class: "btn ghost sm", onclick: () => { const t = h("input", { class: "field", maxlength: 400, placeholder: L("例如：每页标题写结论", "e.g. every title states the result") }); const m = modal(L("用这份模板时每次都要注意", "Always, with this template"), t, h("div", {}, h("button", { class: "btn primary", onclick: act(async () => { await api(`/api/same/samples/${s.id}/rules`, "POST", { text: t.value }); m.remove(); library(); }) }, L("记住", "Remember")))); t.focus(); } }, L("加注意事项", "Add a rule")), s.has_struct ? h("button", { class: "btn ghost sm", onclick: varyOf(s) }, L("几种样子", "A few looks")) : null, h("button", { class: "btn ghost sm", onclick: act(async () => { if (!confirm(L("去掉这份模板？", "Remove this template?"))) return; await api(`/api/same/samples/${s.id}`, "DELETE"); library(); }) }, L("去掉", "Remove")))))),
+    learned.length ? [h("div", { class: "sect2" }, h("h2", {}, L("学会的类型（可分享）", "Learned types (shareable)")), h("span", { class: "muted small" }, L("只导出结构，不含样例内容。", "Structure only, no sample content."))), h("div", { class: "cards3" }, learned.map((k) => h("div", { class: "tile", style: "cursor:default" }, h("b", {}, k.zh || k.id), h("p", {}, k.topic || ""), h("div", { class: "acts" }, h("a", { class: "btn ghost sm", href: `/api/same/kinds/${k.id}/pack.zip` }, L("导出给同事", "Export")), h("button", { class: "btn ghost sm", onclick: act(async () => startKind(k)) }, L("要准备的资料", "What to fetch"))))), h("button", { class: "btn sm", onclick: () => pickFiles(packIn, ".zip") }, L("从文件装类型", "Install a type")))] : h("button", { class: "btn sm", style: "margin-top:8px", onclick: () => pickFiles(packIn, ".zip") }, L("从文件装类型", "Install a type")),
+    h("div", { class: "sect2" }, h("h2", {}, L("做法（可分享）", "Recipes (shareable)")), h("span", { class: "muted small" }, L("胶片做好后点「存成做法」。同事装上后，放进自己的资料就能做。", "Press Save as a recipe on a finished deck. A colleague installs it and adds their own papers.")), h("span", { class: "sp", style: "flex:1" }), h("button", { class: "btn sm", onclick: () => pickFiles(act(async (fs) => { for (const f of fs) { const x = await api("/api/work/recipes", "POST", f, true); toast(L(`装好了：${x.zh}`, `Installed: ${x.zh}`)); } await load(); library(); }), ".zip") }, L("装一个做法", "Install one"))),
+    (S.home.recipes || []).length ? h("div", { class: "cards3" }, S.home.recipes.map((x) => h("div", { class: "tile", style: "cursor:default" }, h("b", {}, x.zh), h("p", {}, L(`${x.pages} 页，要 ${x.papers.length} 份资料：`, `${x.pages} pages from ${x.papers.length} papers: `) + x.papers.slice(0, 4).join(L("、", ", "))), h("div", { class: "acts" }, h("a", { class: "btn ghost sm", href: `/api/work/recipes/${x.id}/file` }, L("导出给同事", "Export")), h("button", { class: "btn ghost sm", onclick: act(async () => { await W(`/recipes/${x.id}`, "DELETE"); await load(); library(); }) }, L("删掉", "Delete")))))) : null,
     h("div", { class: "sect2" }, h("h2", {}, L("最近的成果", "Recent results"))), all.length ? h("div", { class: "cards3" }, all.slice(0, 18).map(([pid, r, n]) => runTile(pid, r, n))) : h("div", { class: "empty" }, L("做好的文件会出现在这里", "Finished files appear here"))));
 }
 
@@ -410,6 +472,20 @@ async function memoryPage() {
   const m = await W("/memory");
   show(h("div", { class: "wrap wide" }, customTabs("memory"), h("p", { class: "muted" }, L("这里是关于你的，所有项目都会用。每个项目自己的记忆在项目页里，不会串到别的项目。密码、密钥、证件号不会被记住。", "This is about you and is used everywhere. Each project keeps its own memory on its page. Passwords, keys and ID numbers are never kept.")), memoryList(m.me, null, memoryPage),
     S.home.projects.length ? [h("div", { class: "sect2" }, h("h2", {}, L("各项目的记忆", "Project memory"))), h("div", { class: "rows2" }, S.home.projects.map((p) => h("a", { href: `#/p/${p.id}/memory` }, ic("folder"), h("div", { class: "g" }, p.name))))] : null));
+}
+
+async function learnPage() {
+  const s = await W("/learnkit").catch(() => ({ cards: 0, usable: 0, glossary: 0, memory: 0 }));
+  const up = act(async (fs) => { for (const f of fs) { const r = await api("/api/work/learnkit/import", "POST", f, true); toast(L(`导入了 ${r.files} 个文件`, `Imported ${r.files} files`)); } learnPage(); });
+  show(h("div", { class: "wrap wide" }, customTabs("learn"),
+    h("p", { class: "muted" }, L("把本机学到的目录、知识和做法带到另一台电脑。不含密钥，不含原文文件。", "Take the catalog, knowledge and style to another laptop. No keys, no original files.")),
+    h("div", { class: "cards3" },
+      h("div", { class: "tile", style: "cursor:default" }, h("b", {}, L("目录卡片", "Catalog cards")), h("p", {}, `${s.usable || 0} / ${s.cards || 0}`)),
+      h("div", { class: "tile", style: "cursor:default" }, h("b", {}, L("术语", "Glossary")), h("p", {}, String(s.glossary || 0))),
+      h("div", { class: "tile", style: "cursor:default" }, h("b", {}, L("记住的来源", "Remembered sources")), h("p", {}, String(s.memory || 0)))),
+    h("div", { class: "acts", style: "margin-top:16px" },
+      h("a", { class: "btn primary", href: "/api/work/learnkit/export" }, L("导出 zip", "Export zip")),
+      h("button", { class: "btn", onclick: () => pickFiles(up, ".zip") }, L("导入 zip", "Import zip")))));
 }
 
 /* skills. A built-in one says what it is for in Chinese, then in English: the card shows the half of the page's language. */
@@ -440,14 +516,23 @@ const BRAND = { "Ascend Model Plaza": "昇腾模型广场", "Qwen (Alibaba Model
   "DashScope compatible mode, your own key.": "DashScope 兼容模式，用自己的 key。", "Any /v1/chat/completions endpoint: a gateway, vLLM, Ollama.": "任何 /v1/chat/completions 接口：网关、vLLM、Ollama。" };
 const brand = (t) => (zhPage() && BRAND[t]) || t;
 async function connectPage() {
-  const [prov, { connectors }] = await Promise.all([api("/api/providers"), api("/api/connectors")]);
+  const [prov, { connectors }, dshWrap] = await Promise.all([api("/api/providers"), api("/api/connectors"), api("/api/dsh").catch(() => ({ dsh: { found: false, providers: [] } }))]);
   const p = { kind: prov.active || "ascend" }, box = h("div", { class: "res" });
   const paint = () => { const x = prov.providers.find((q) => q.kind === p.kind) || prov.providers[0], base = h("input", { class: "field", value: x.base || x.default_base || "", spellcheck: "false" }), multi = x.kind === "ascend", keys = multi ? ["free", "def", "max"] : [""], inp = keys.map((s) => h("input", { class: "field", type: "password", autocomplete: "off", placeholder: (x.slots ? x.slots[s] : x.key_set) ? L("已经存好，不改就留空", "saved; leave empty to keep") : L("把 key 粘在这里", "paste the key here") })), out = h("div");
     box.replaceChildren(h("div", { class: "rh" }, h("b", {}, L("写内容用的模型", "The model that writes")), h("span", { class: "badge " + (S.home.ai.ready ? "good" : "warn") }, S.home.ai.ready ? L("已连上", "connected") : L("没有连上", "not connected"))), h("div", { class: "lines2", style: "margin-top:12px" }, h("div", { class: "fl" }, L("用哪一家", "Provider"), h("div", { class: "choice2" }, prov.providers.map((q) => h("button", { class: "pill" + (q.kind === x.kind ? " on" : ""), onclick: () => { p.kind = q.kind; paint(); } }, brand(q.label))))), h("div", { class: "fl" }, L("地址", "Address"), base), keys.map((s, i) => h("div", { class: "fl" }, multi ? { free: "key (free)", def: "key (default)", max: "key (max)" }[s] : "key", inp[i]))),
       h("p", { class: "small muted" }, brand(x.note || ""), " ", L("key 只存在这台电脑上，不会显示，也不会发给别人。公司内容请用昇腾模型。", "Keys stay on this computer and are never shown. Use Ascend for company content.")), h("div", { class: "go", style: "display:flex;gap:10px" }, h("button", { class: "btn accent", onclick: act(async () => { out.replaceChildren(h("div", { class: "busy" }, h("i"), L("正在试每个模型，大约 30 秒", "Trying the models, about 30 seconds"))); const r = await api(`/api/providers/${x.kind}/connect`, "POST", { base: base.value.trim(), keys: Object.fromEntries(keys.map((s, i) => [s || "key", inp[i].value])), proxy: !!x.proxy }).catch((e) => { out.replaceChildren(h("div", { class: "note bad" }, e.message)); throw e; }); await load(); window.dsShell.model(); out.replaceChildren(h("div", { class: "note" + (S.home.ai.ready ? "" : " warn") }, r.say || r.error || (S.home.ai.ready ? L("连上了，可以开始做。", "Connected.") : S.home.ai.why))); }) }, L("连接并测试", "Connect and test")), h("a", { class: "btn ghost", href: "/deck/#settings" }, L("更多设置", "More settings"))), out); };
   paint();
+  const dsh = (dshWrap && dshWrap.dsh) || {};
+  const dshModels = (dsh.providers || []).flatMap((x) => (x.models || []).map((m) => ({ pid: x.id, mid: m.id, label: (x.label || x.id) + ": " + (m.name || m.id), has: !!x.has_key })));
+  const dshPick = h("select", { class: "field" }, h("option", { value: "" }, L("从 DeepSeek Harness 选用模型", "Pick a DeepSeek Harness model")), dshModels.map((m) => h("option", { value: m.pid + "\t" + m.mid }, m.label + (m.has ? "" : L("（没有 key）", " (no key)")))));
+  const dshNote = h("div", { class: "note", style: "display:none" });
+  const dshBox = h("div", { class: "res", style: "margin-top:16px" },
+    h("div", { class: "rh" }, h("b", {}, "DeepSeek Harness"), h("span", { class: "badge" + (dsh.found ? " good" : " warn") }, dsh.found ? (dsh.default && dsh.default.model ? dsh.default.model : L("已发现", "found")) : L("未发现", "not found"))),
+    dsh.found && dshModels.length ? h("p", { class: "small muted" }, L("Harness 里已经配好的模型。选一个用到前台；key 仍只在这台电脑上。", "Models already set up in Harness. Pick one for this studio; keys stay on this computer.")) : h("p", { class: "small muted" }, L("没有发现 DeepSeek Harness。装好后，这里可以看见并选用它的模型。", "No DeepSeek Harness found. After you install it, its models show here.")),
+    dsh.found && dshModels.length ? h("div", { class: "go", style: "display:flex;gap:10px;align-items:center" }, dshPick, h("button", { class: "btn sm", onclick: act(async () => { const v = dshPick.value; if (!v) return; const [pid, mid] = v.split("\t"); dshNote.style.display = "block"; dshNote.className = "note"; dshNote.textContent = L("正在选用...", "Switching..."); await api("/api/dsh/use", "POST", { provider: pid, model: mid }); await load(); if (window.dsShell && window.dsShell.model) window.dsShell.model(); dshNote.textContent = L("已选用 " + mid, "Using " + mid); }) }, L("用这个", "Use this"))) : null,
+    dshNote);
   const rows = connectors.map((c) => { const say = h("small", {}, c.url || c.path || ""); return h("div", {}, ic("plug"), h("div", { class: "g" }, c.name, " ", h("span", { class: "badge" }, (KINDS()[c.kind] || [c.kind])[0]), say), h("button", { class: "btn sm", onclick: act(async () => { say.textContent = L("正在试", "testing"); const r = await api(`/api/connectors/${c.id}/test`, "POST"); say.textContent = r.say + (r.tools && r.tools.length ? `（${r.tools.filter((t) => t.reads).length} ${L("个可用工具", "usable tools")}）` : ""); }) }, L("试一下", "Test")), h("button", { class: "mini", "aria-label": L("去掉", "Remove"), html: ICON.x, onclick: act(async () => { if (!confirm(L("去掉这个连接？", "Remove this connection?"))) return; await api("/api/connectors/" + c.id, "DELETE"); connectPage(); }) })); });
-  show(h("div", { class: "wrap wide" }, customTabs("connect"), box, h("div", { class: "sect2" }, h("h2", {}, L("从哪里拿资料", "Where papers come from")), h("span", { class: "sp" })), rows.length ? h("div", { class: "rows2" }, rows) : null, h("div", { class: "cards3", style: "margin-top:12px;grid-template-columns:repeat(2,minmax(0,1fr))" }, Object.entries(KINDS()).map(([k, [t, d]]) => h("button", { class: "tile", onclick: () => addConnector(k) }, h("b", {}, "+ " + t), h("p", {}, d)))), h("p", { class: "small muted" }, L("连接只会读取，不会往里面写。每次拿什么都由你点。", "Connections only read. You choose what is fetched every time."))));
+  show(h("div", { class: "wrap wide" }, customTabs("connect"), box, dshBox, h("div", { class: "sect2" }, h("h2", {}, L("从哪里拿资料", "Where papers come from")), h("span", { class: "sp" })), rows.length ? h("div", { class: "rows2" }, rows) : null, h("div", { class: "cards3", style: "margin-top:12px;grid-template-columns:repeat(2,minmax(0,1fr))" }, Object.entries(KINDS()).map(([k, [t, d]]) => h("button", { class: "tile", onclick: () => addConnector(k) }, h("b", {}, "+ " + t), h("p", {}, d)))), h("p", { class: "small muted" }, L("连接只会读取，不会往里面写。每次拿什么都由你点。", "Connections only read. You choose what is fetched every time."))));
 }
 function addConnector(k) {
   const f = {}, field = (n, t, ph, type) => h("div", { class: "fl" }, t, f[n] = h("input", { class: "field", placeholder: ph || "", type: type || "text", autocomplete: "off" }));
@@ -502,7 +587,7 @@ async function route() {
   const m = location.hash.slice(2).split("/");
   try {
     if (!S.home || m[0] === "" || m[0] === "projects" || m[0] === "p") await load(); else side();
-    if (m[0] === "c") await talk(m[1], m[2]); else if (m[0] === "p") await projectPage(m[1], m[2]); else if (m[0] === "projects") projectsPage(); else if (m[0] === "library") await library(); else if (m[0] === "skills") await skillsPage(); else if (m[0] === "memory") await memoryPage(); else if (m[0] === "connect") await connectPage(); else if (m[0] === "play") await playPage(m[1]); else if (m[0] === "tools") location.replace("#/projects"); else home();
+    if (m[0] === "c") await talk(m[1], m[2]); else if (m[0] === "p") await projectPage(m[1], m[2]); else if (m[0] === "projects") projectsPage(); else if (m[0] === "library") await library(); else if (m[0] === "skills") await skillsPage(); else if (m[0] === "memory") await memoryPage(); else if (m[0] === "learn") await learnPage(); else if (m[0] === "connect") await connectPage(); else if (m[0] === "play") await playPage(m[1]); else if (m[0] === "tools") location.replace("#/projects"); else home();
   } catch (e) { fail(e); if (m[0] === "c" || m[0] === "p") { await load().catch(() => {}); home(); } }
 }
 addEventListener("hashchange", route); route();

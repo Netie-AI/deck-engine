@@ -37,20 +37,32 @@ jobs:
       - name: selftest the built exe
         shell: bash
         run: |
-          ./dist/NetieDeck.exe --selftest; cat selftest.txt        # it has no console: what it says is in the file
+          rc=0; ./dist/NetieDeck.exe --selftest || rc=$?           # this shell stops at the first failure, and the reason was never printed
+          cat selftest.txt || echo "no selftest.txt"               # it has no console: what it says is in the file
+          echo "selftest exit code $rc"
           grep -q "^OK NetieDeck" selftest.txt
           ls -la dist/NetieDeck.exe
       - name: use the built exe like a person does
         run: python packaging/try_exe.py dist/NetieDeck.exe
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()                                            # the picture of the desktop is for finding a fault
+        continue-on-error: true
         with:
           name: desktop
           path: desktop.png
           if-no-files-found: ignore
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
+          retention-days: 3
+      # The file is kept only when it is asked for (Run workflow) or on main: 213 MB for every push filled the storage, and a full
+      # storage made a good build red. Storage is not the build: a refused upload is said out loud, the checks above decide.
+      - id: keep
+        uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+        continue-on-error: true
         with:
           name: NetieDeck
           path: dist/NetieDeck.exe
-          retention-days: 30
+          retention-days: 3
+      - name: say it when the file was not kept
+        if: steps.keep.outcome == 'failure'
+        shell: bash
+        run: echo "::warning::The exe is good, but GitHub refused to store it (storage full). Build it on the laptop with packaging/build.sh, or delete old artifacts and run this again."

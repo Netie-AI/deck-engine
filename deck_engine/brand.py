@@ -122,6 +122,9 @@ def recolor(c: dict, hero: dict, brand: dict) -> None:
         if brand.get("accent") not in c["series"]:
             c["series"] = [a] + c["series"]
         c["accent_soft"] = mix(a, c["paper"], 0.88)
+        t = c.get("title_ink")            # titles set in a deep shade of the old accent follow the new one
+        if isinstance(t, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", t) and max(rgb := [int(t[i:i + 2], 16) for i in (1, 3, 5)]) - min(rgb) > 60:
+            c["title_ink"] = readable(mix(a, "#000000", 0.3), c["paper"], c["ink"], 7)
         c["accent_ink"] = ink_on(a)
         if hero.get("accent", "").lower() in swaps:
             hero["accent"] = swaps[hero["accent"].lower()]

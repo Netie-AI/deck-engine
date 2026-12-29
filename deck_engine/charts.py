@@ -26,6 +26,27 @@ YM = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})月?$")                      
 YMD = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})(?:[-/.]|月\s*)(\d{1,2})日?$")  # 2026-01-04, 2026年1月4日
 
 
+def _axis(spec: dict, lo: float, hi: float) -> list[float]:
+    """The ticks of a value axis. A range somebody set is kept as it was set: 95.5 to 98.5 is not rounded out to 95 to 99."""
+    ticks, step = nice_ticks(lo, hi, 4)
+    a, b = spec.get("y_min"), spec.get("y_max")
+    if not (_isnum(a) and _isnum(b) and b > a) or (ticks[0], ticks[-1]) == (a, b):
+        return ticks
+    k = next((k for k in (3, 4, 2, 5) if abs(round((b - a) / k, 2) - (b - a) / k) < 1e-9), 4)
+    return [round(a + (b - a) * i / k, 6) for i in range(k + 1)]
+
+
+def _group(spec: dict, band: float, nb: int, n: int, usual: float) -> float:
+    """How wide the bars of one label stand together. `gap`: the free space in % of one bar, as PowerPoint counts it, or "auto":
+    few bars stand apart and do not become slabs, many stand close so each is still wide enough to read."""
+    g = spec.get("gap")
+    if g == "auto":
+        return band * (usual if nb > 1 else .40 if n <= 3 else .54 if n <= 5 else .62 if n <= 10 else .74)
+    if isinstance(g, (int, float)) and not isinstance(g, bool):
+        return band * nb / (nb + max(5, min(400, g)) / 100)
+    return band * usual
+
+
 def short_dates(cats, lang: str = "en") -> list:
     """Axis labels for date categories as a reader says them: 2026-06 .. 2026-11 reads Jun .. Nov
     (6月 .. 11月 in Chinese), with a two-digit year when the months span years; days in one year read
@@ -767,7 +788,7 @@ def _bars_core(spec, w, h, st, extra):
             out.append(_text(left - 8, yy + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam, extra=TICK))
     # bars
     nb = 1 if stacked else max(len(bar_series), 1)
-    gw = band * (0.62 if nb == 1 else 0.78)
+    gw = _group(spec, band, nb, n, 0.62 if nb == 1 else 0.78)
     bw = gw / nb
     native_series = []
     for k, i in enumerate(bar_series):
@@ -935,6 +956,8 @@ def _bars_core(spec, w, h, st, extra):
            "dec": dec, "unit": unit, "line": False, "frame": frame, "texts": txt}
     if pre:
         geo["marks"] = pre
+    if not line_series and (spec.get("gap") is not None or spec.get("y_max") is not None):      # spacing and range as drawn here, in PowerPoint too
+        geo["pin"] = True
     return "".join(out), native, geo
 
 
@@ -975,7 +998,7 @@ def _hbar_core(spec, w, h, st, extra):
     if tgt:
         hh = h - _pill_wh([_target_text(tgt, dec, unit)], _ann_px(st), False)[1] - 8
     rowh = hh / n
-    bh = min(rowh * 0.58, 44 if n <= 2 else 64)   # bars thicken with the plot height; two bars stay bars, not slabs
+    bh = _group(spec, rowh, 1, n, 0.58) if spec.get("gap") not in (None, "auto") else min(rowh * 0.58, 44 if n <= 2 else 64)   # bars thicken with the plot height; two bars stay bars, not slabs
     out = []
     ob, txt = [], []      # txt: label boxes, a subset of ob
     pcols = []
@@ -1036,7 +1059,7 @@ def _hbar_core(spec, w, h, st, extra):
              "gap": round((rowh - bh) / bh * 100)}
     geo = {"orient": "h", "n": n, "w": w, "h": h, "cy": cys, "end": ends, "lab": [v if v is not None else lab_w for v in labs],
            "rowh": rowh, "X": lambda v: zx + plot_w * v / span, "plot": (x0, 0, x0 + plot_w, hh), "ob": ob,
-           "dec": dec, "unit": unit, "frame": frame, "texts": txt, "pin": vmin < 0}
+           "dec": dec, "unit": unit, "frame": frame, "texts": txt, "pin": vmin < 0 or spec.get("gap") is not None or spec.get("y_max") is not None}
     return "".join(out), native, geo
 
 
@@ -1115,7 +1138,7 @@ def _line_core(spec, w, h, st, extra):
     hi = spec.get("y_max", max(vals + ([spec["target"]] if isinstance(spec.get("target"), (int, float)) else []) + ([tgt["value"]] if tgt else [])))
     if tgt and spec.get("y_min") is None:
         lo = min(lo, tgt["value"])
-    ticks, _ = nice_ticks(lo, hi, 4)
+    ticks = _axis(spec, lo, hi)
     left = max(text_width(fmt_num(ticks[-1], dec), px) + 16, 34)
     known = [[j for j, v in enumerate(s["values"]) if v is not None] for s in series]
     ends = [s["values"][k[-1]] for s, k in zip(series, known)]          # the last value there is
@@ -1228,7 +1251,7 @@ def _line_core(spec, w, h, st, extra):
     geo = {"orient": "v", "n": n, "w": w, "h": h, "anchors": anchors, "main": 0, "ceil": ceil, "ob": ob,
            "floor": (12 + px + 10) if show_legend else 4, "plot": (left, top, w - right, Y(a)), "Y": Y,
            "dec": dec, "unit": unit, "line": True, "frame": frame, "marks": pre, "texts": txt,
-           "pin": a > 0 and spec.get("y_min") is None and spec.get("zero") is None}   # the narrow-band floor: PowerPoint takes the same axis
+           "pin": a > 0 and spec.get("zero") is None or spec.get("y_min") is not None or spec.get("y_max") is not None}   # a floor above zero, or a range somebody set: PowerPoint takes the same axis
     return "".join(out), native, geo
 
 
@@ -1471,7 +1494,7 @@ def _payback_core(spec, w, h, st, extra):
     hi = max(flows + cum + [0])
     if hi <= lo:
         hi = lo + 1
-    ticks, _ = nice_ticks(lo, hi, 4)
+    ticks = _axis(spec, lo, hi)
     a, b = ticks[0], ticks[-1]
     left = max(text_width(fmt_num(b, dec), px), text_width(fmt_num(a, dec), px)) + 16
     right = 16 + text_width(fmt_num(cum[-1], dec) + unit, px + 1) + 14 + (extra["right"] if extra else 0)
@@ -1637,7 +1660,7 @@ def _dumbbell_core(spec, w, h, st, extra):
     hi = spec.get("y_max", max(vals + ([tgt["value"]] if tgt else [])))
     if hi <= lo:
         hi = lo + 1
-    ticks, _ = nice_ticks(lo, hi, 4)
+    ticks = _axis(spec, lo, hi)
     left = max(text_width(fmt_num(ticks[-1], dec), px) + 16, 34) if spec.get("axis", True) else 12
     right = 16 + (extra["right"] if extra else 0)
     pw = w - left - right
@@ -1654,7 +1677,10 @@ def _dumbbell_core(spec, w, h, st, extra):
         a, b = ticks[0], ticks[-1]
         if spec.get("y_min") is not None or ph * (floor - a) / ((b - a) or 1) >= need:
             break
-        ticks, _ = nice_ticks(a - (b - a) * 0.12, hi, 4)
+        nxt = a - (b - a) * 0.12
+        if floor >= 0 and nxt < 0:
+            break
+        ticks, _ = nice_ticks(nxt, hi, 4)
     a, b = ticks[0], ticks[-1]
 
     def X(j):
@@ -1671,14 +1697,15 @@ def _dumbbell_core(spec, w, h, st, extra):
     ink = _Ink()
     anchors = {0: {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True},
                1: {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}}
-    r0, r1 = 9.0, 11.0
+    r0, r1 = (14.0, 18.0) if n <= 4 else (9.0, 11.0)
+    stem_w = 10 if n <= 4 else 6
     for j, (va, vb) in enumerate(pairs[:n]):
         cx = X(j)
         on = not hl or j in hl
         col1 = c1 if on else faded
         if va is not None and vb is not None:
-            out.append(f'<line x1="{cx:.1f}" x2="{cx:.1f}" y1="{Y(va):.1f}" y2="{Y(vb):.1f}" stroke="{stem}" stroke-width="6" stroke-linecap="round"/>')
-            ob.append((cx - 4, min(Y(va), Y(vb)), cx + 4, max(Y(va), Y(vb))))
+            out.append(f'<line x1="{cx:.1f}" x2="{cx:.1f}" y1="{Y(va):.1f}" y2="{Y(vb):.1f}" stroke="{stem}" stroke-width="{stem_w}" stroke-linecap="round"/>')
+            ob.append((cx - stem_w / 2, min(Y(va), Y(vb)), cx + stem_w / 2, max(Y(va), Y(vb))))
         for k, v, col, r in ((0, va, c0, r0), (1, vb, col1, r1)):
             if v is None:
                 continue
@@ -1721,7 +1748,7 @@ def _dumbbell_core(spec, w, h, st, extra):
         out.append(_legend(spec, [c0, c1], st, left, 12 + px, w - left, pol))
     native = {"series": [{"name": s.get("name", ""), "values": s["values"], "color": c} for s, c in zip(series, (c0, c1))],
               "point_colors": [c1 if (not hl or j in hl) else faded for j in range(n)],
-              "dumbbell": {"r": [r0, r1], "stem": stem, "stem_w": 6, "labels": labels_on, "paper": paper,
+              "dumbbell": {"r": [r0, r1], "stem": stem, "stem_w": stem_w, "labels": labels_on, "paper": paper,
                            "label_points": [labels_on and _shows(vl, j, n, hl) for j in range(n)]}}
     if hl:
         native["highlight"] = sorted(hl)

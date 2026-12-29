@@ -97,6 +97,15 @@ framework, statement or image slides. Use `section` slides in decks over 10 slid
   - `pyramid` (default, alias `action-title`): Barbara Minto SCQA -- answer first, grouped evidence, decision close.
   - `strategic-narrative`: Andy Raskin's 5 steps -- name a big change in the world, show winners and losers, tease the promised land, introduce capabilities as magic gifts, present real evidence + pilot ask.
   - `classic-pitch`: Sequoia / YC arc -- purpose, problem, solution, product, results/traction, team, ask.
+    Named templates (set `story` to the template id, or `story: classic-pitch` plus `pitch`) add beats and a layout per beat:
+    `pitch-yc-ten` (intro, problem, solution, market, model, traction, competition, team, financials, ask),
+    `pitch-traction-first` (open with the strongest figure), `pitch-problem-circle` (name the pain, return to it on the ask),
+    `pitch-demo-day` (7 to 8 slides for a live room). The engine fills each beat: problem as a spotlight, solution as
+    versus or split, product as a process plus a framed visual, traction as a chart, competition as a comparison table,
+    team as person rows. Consecutive slides do not repeat a page shape. One idea per slide, a visual on every content
+    slide, ask last before any appendix. Governance warns `pitch_length`, `pitch_ask_last`, `pitch_beats`, `pitch_open`,
+    `pitch_circle`, `pitch_one_idea`, `pitch_plain`, `pitch_words`, `pitch_repeat`, `pitch_empty`. Examples:
+    `examples/pitch-yc-ten.json` and the other `pitch-*.json` (fictional companies, labelled as examples).
 - Pack sets the base palette when no preset is named: `hw-report` (the work-report look: white page, red mono
   kicker `1.2 · section`, claim title, white hairline cards, mono figures; the default for
   Chinese work reports, reviews and plans), `huawei-red` (dense, red single-hue highlight, strip cards,
@@ -279,6 +288,7 @@ follows from that, and each one has a swap and a trap.
 | peers round one goal | `cycle` with a center | `hub` | four or more items in a triangle |
 | coverage of scenarios | `hub` | cards grid, table | outer labels too long to read |
 | who reports to whom, a new role | `tree` | cards in rows | more than two levels under the root, or more than 8 boxes in a row |
+| the whole system on one dense page: figures per area, layers people feed, systems under them | `panorama` (bands of `cells`, `lanes`, `zones`) | `arch` | hand-placed boxes on a canvas |
 | how a system stacks | `arch`, `layers` | `house` | identical chips with no grouping |
 | position on two measures | `scatter`, `bubble` with `quadrants` | heat table | no labels on the points |
 

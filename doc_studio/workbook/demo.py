@@ -51,13 +51,16 @@ def files_of(e: dict, folder) -> list[Path]:
 def figures(spec: dict, db) -> dict:
     """What the book says, small enough to read in a diff: tiles, checks, and one digest per table."""
     k = resolve.Book(json.loads(json.dumps(spec)), db)
-    if k.errors:
-        raise resolve.BookError(k.errors)
-    near = lambda v: round(v, 4) + 0.0 if isinstance(v, float) else v
-    tiles = {f"{s['name']} / {i['label']}": near(i["value"]) for s in k.sheets for b in s["blocks"] if b["type"] == "kpis" for i in b["items"]}
-    tables = {t.id: [len(t.rows), hashlib.sha256(json.dumps([[near(t.value(i, c)) for c in t.order] for i in range(len(t.rows))], ensure_ascii=False).encode()).hexdigest()[:12]] for t in k.tables.values()}
-    said = [f"{i['level']}: {i['title']}" for s in k.sheets for b in s["blocks"] if b["type"] == "findings" for i in b["items"]]
-    return {"pages": [s["name"] for s in k.sheets], "tiles": tiles, "findings": said, "tables": tables, "checks": {c["name"]: [near(c["a"]), near(c["b"])] for c in k.checks}, "proved": k.proved}
+    try:
+        if k.errors:
+            raise resolve.BookError(k.errors)
+        near = lambda v: round(v, 4) + 0.0 if isinstance(v, float) else v
+        tiles = {f"{s['name']} / {i['label']}": near(i["value"]) for s in k.sheets for b in s["blocks"] if b["type"] == "kpis" for i in b["items"]}
+        tables = {t.id: [len(t.rows), hashlib.sha256(json.dumps([[near(t.value(i, c)) for c in t.order] for i in range(len(t.rows))], ensure_ascii=False).encode()).hexdigest()[:12]] for t in k.tables.values()}
+        said = [f"{i['level']}: {i['title']}" for s in k.sheets for b in s["blocks"] if b["type"] == "findings" for i in b["items"]]
+        return {"pages": [s["name"] for s in k.sheets], "tiles": tiles, "findings": said, "tables": tables, "checks": {c["name"]: [near(c["a"]), near(c["b"])] for c in k.checks}, "proved": k.proved}
+    finally:
+        k.close()
 
 
 def differ(want, got, at="") -> list[str]:

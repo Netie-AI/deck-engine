@@ -105,18 +105,50 @@ def log(*a):
 
 
 # ------------------------------------------------------------------ pptx geometry
-def _xfrm(el):
+def _ph_ident(el):
+    ph = el.find(".//p:nvPr/p:ph", NS)
+    if ph is None:
+        return None
+    return (ph.get("type") or "body", ph.get("idx") or "0")
+
+
+def _xfrm(el, holders=None):
     x = el.find("./p:spPr/a:xfrm", NS)
     if x is None:
         x = el.find("./p:grpSpPr/a:xfrm", NS)
     if x is None:
         x = el.find("./p:xfrm", NS)
+    if x is None and holders:
+        key = _ph_ident(el)
+        if key:
+            x = holders.get(key)
     return x
 
 
-def _box(el, tf):
+def _holders_xfrms(slide) -> dict:
+    """Placeholder (type, idx) -> xfrm from the layout, then the master, so an empty spPr still has a box."""
+    out = {}
+    try:
+        layout = slide.slide_layout
+        chain = [layout]
+        if layout._element.get("showMasterSp", "1") not in ("0", "false"):
+            chain.append(layout.slide_master)
+        for holder in chain:
+            for el in holder.shapes._spTree.iter():
+                key = _ph_ident(el)
+                if not key or key in out:
+                    continue
+                x = el.find("./p:spPr/a:xfrm", NS)
+                if x is not None and x.find("a:off", NS) is not None and x.find("a:ext", NS) is not None:
+                    out[key] = x
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _box(el, tf, holders=None):
     """Absolute box (EMU x, y, w, h) of a shape element under the group transform tf."""
-    x = _xfrm(el)
+    x = _xfrm(el, holders)
     if x is None:
         return None
     off, ext = x.find("a:off", NS), x.find("a:ext", NS)
@@ -142,14 +174,14 @@ def _group_tf(el, tf):
     return (sx * gsx, sy * gsy, dx + gdx * sx, dy + gdy * sy)
 
 
-def walk(tree, tf=(1.0, 1.0, 0.0, 0.0)):
+def walk(tree, tf=(1.0, 1.0, 0.0, 0.0), holders=None):
     """(element, box) for every shape on a slide, groups opened, in z order."""
     for el in tree:
         tag = el.tag.split("}")[-1]
         if tag == "grpSp":
-            yield from walk(el, _group_tf(el, tf))
+            yield from walk(el, _group_tf(el, tf), holders)
         elif tag in ("sp", "pic", "graphicFrame", "cxnSp"):
-            yield el, _box(el, tf)
+            yield el, _box(el, tf, holders)
 
 
 def _text_of(el) -> str:
@@ -294,6 +326,12 @@ def soffice() -> str | None:
     return None
 
 
+def lo_timeout(src: Path, n: int = 1) -> int:
+    """Seconds LibreOffice may take. A light chunk fits in 100 s; a heavy deck needs longer."""
+    mb = src.stat().st_size / 1e6 if src.exists() else 0.0
+    return int(min(600, max(100, 80 + 5 * max(1, n) + 3 * mb)))
+
+
 def to_pdf(src: Path, work: Path, timeout: int = 100) -> Path | None:
     exe = soffice()
     if not exe:
@@ -309,15 +347,36 @@ def to_pdf(src: Path, work: Path, timeout: int = 100) -> Path | None:
     return pdf if pdf.exists() else None
 
 
-def pdf_pages(pdf: Path, dest_stems: list[Path], width: int = 1280) -> int:
-    """Write page i of pdf to dest_stems[i] (+ suffix already in the path). Returns pages written."""
+def _slide_shown(slide) -> bool:
+    """False when p:sld show=0 (LibreOffice omits it from the PDF)."""
+    v = slide._element.get("show")
+    return v not in ("0", "false")
+
+
+def _unhide(slide) -> None:
+    """So a hidden slide still gets a page picture; mapping stays slide i <-> PDF page i."""
+    el = slide._element
+    if "show" in el.attrib:
+        del el.attrib["show"]
+
+
+def map_pdf_dests(dest_stems: list[Path], hidden: list[bool] | None) -> list[Path]:
+    """LibreOffice drops hidden slides: PDF page k is the k-th visible dest."""
+    if not hidden or not any(hidden):
+        return dest_stems
+    return [d for d, h in zip(dest_stems, hidden) if not h]
+
+
+def pdf_pages(pdf: Path, dest_stems: list[Path], width: int = 1280, hidden: list[bool] | None = None) -> int:
+    """Write PDF pages onto dest_stems. When hidden marks slides LibreOffice skipped, dests are the visible ones in order."""
     try:
         import pypdfium2 as pdfium
     except ImportError:
         return 0
+    dests = map_pdf_dests(dest_stems, hidden)
     doc = pdfium.PdfDocument(str(pdf))
     n = 0
-    for i, dest in enumerate(dest_stems):
+    for i, dest in enumerate(dests):
         if i >= len(doc):
             break
         page = doc[i]
@@ -332,7 +391,7 @@ def pdf_pages(pdf: Path, dest_stems: list[Path], width: int = 1280) -> int:
 def _slide_fp(slide) -> tuple[str, str]:
     """(exact fingerprint, layout fingerprint): exact includes words and pictures, layout only geometry."""
     exact, layout = hashlib.sha256(), hashlib.sha256()
-    for el, b in walk(slide.shapes._spTree):
+    for el, b in walk(slide.shapes._spTree, holders=_holders_xfrms(slide)):
         tag = el.tag.split("}")[-1]
         g = "" if b is None else ",".join(str(int(v) // 50000) for v in b)
         layout.update(f"{tag}:{g};".encode())
@@ -462,7 +521,7 @@ def explode_pptx(src: Path, out: Path, setname: str, item: str, assets: Assets, 
             stats["skipped_done"] += 1
             continue
         todo.append(i)
-        els = list(walk(sl.shapes._spTree))
+        els = list(walk(sl.shapes._spTree, holders=_holders_xfrms(sl)))
         sizes = [(_run_props(e)[0] or 0) for e, b in els if _text_of(e)]
         title_size = max(sizes or [0]) or 24
         slots, texts, used_assets, free = [], {}, [], []
@@ -581,6 +640,8 @@ def _render_chunks(src, named, out, item, item_dir, decks, specs, todo, W, H, ch
             if idx not in keep:
                 d.part.drop_rel(sid_el.get(f"{{{R}}}id"))
                 sld.remove(sid_el)
+        for s2 in d.slides:
+            _unhide(s2)
         for kind in ("page", "blank"):
             if kind == "blank":
                 _strip_masters(d)
@@ -591,7 +652,7 @@ def _render_chunks(src, named, out, item, item_dir, decks, specs, todo, W, H, ch
             if kind == "blank":
                 shutil.copy2(f, decks / f.name)
             if render:
-                pdf = to_pdf(f, work)
+                pdf = to_pdf(f, work, timeout=lo_timeout(f, len(part)))
                 dest = [item_dir / f"p{j:03d}.{kind}.jpg" for j in part]
                 got = pdf_pages(pdf, dest) if pdf else 0
                 if got < len(part):
@@ -609,7 +670,7 @@ def _render_chunks(src, named, out, item, item_dir, decks, specs, todo, W, H, ch
 
 def _blank_slide(slide, W, H, spec):
     """Empty every slot in place (first run kept for its look), drop brand marks, neutral chart numbers."""
-    for el, b in list(walk(slide.shapes._spTree)):
+    for el, b in list(walk(slide.shapes._spTree, holders=_holders_xfrms(slide))):
         nm = el.find(".//p:cNvPr", NS)
         name = nm.get("name", "") if nm is not None else ""
         if name == "brand (removed)":

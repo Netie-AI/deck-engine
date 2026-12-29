@@ -81,7 +81,7 @@ def play(w):
 
 
 def plan(w):
-    w.size(900)
+    w.size(1060)
     w.at("/#/", ".tile")
     d = w.api("/api/work/demos/" + w.z("a-analysis", "g-rollout"))
     w.at(f"/#/c/{d['pid']}/{d['cid']}", ".composer2 textarea")
@@ -92,7 +92,7 @@ def plan(w):
     z = w.z
     asks = [m(3, ".ask2", z("最多三个，不答也能做", "three at most, skip if you like"), area=z("它的问题", "Its questions"))] if w.pg.query_selector(".ask2") else []
     w.shot("plan", asks + [m(1, ".me2", z("和你打的一样", "just as you typed it"), area=z("你打的话", "Your words")), m(2, ".plan .kv > .choice2", z("不对就点一下换", "wrong? click another"), area=z("做成什么", "What it makes")),
-                    m(4, ".plan .go .accent", z("看清楚了按这里", "press when it is right"), "circle", pad=0), m(5, ".plan .go .ghost", z("改页数、标题、要求", "pages, title, request"), "circle", pad=0)], (X, 0, 1200 - X, 900))
+                    m(4, ".plan .go .accent", z("看清楚了按这里", "press when it is right"), "circle", pad=0), m(5, ".plan .go .ghost", z("改页数、标题、要求", "pages, title, request"), "circle", pad=0)], (X, 0, 1200 - X, 1060))
 
 
 def result(w):
@@ -106,7 +106,7 @@ def result(w):
 
 
 def swap(w):
-    w.size(1000)
+    w.size(1080)
     w.finished("a-analysis")
     w.pg.click(".res .rh button:nth-of-type(1)")
     w.pg.wait_for_selector(".vlist button")
@@ -117,7 +117,7 @@ def swap(w):
     time.sleep(1)
     z = w.z
     w.shot("swap", [m(1, ".vlist", z("点一页", "pick a page"), "brace", side="right", pad=0, area=z("页", "Pages")), m(2, ".spot.on", z("点要换的图", "click what should change"), area=z("选中的图", "Picked chart")), m(3, ".forms2", z("数字不变，几秒换好", "figures stay, seconds"), area=z("换一种画法", "Show it another way")),
-                    m(4, ".vside textarea", z("只改这一页", "only this page changes"), area=z("这一页怎么改", "What to change")), m(5, ".vside .btn.primary", z("写好按这里", "press when written"), "circle", pad=0)], (0, 0, 1200, 1000))
+                    m(4, ".vside textarea", z("只改这一页", "only this page changes"), area=z("这一页怎么改", "What to change")), m(5, ".vside .btn.primary", z("写好按这里", "press when written"), "circle", pad=0)], (0, 0, 1200, 1080))
 
 
 def apps(w):

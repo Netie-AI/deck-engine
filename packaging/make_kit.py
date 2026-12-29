@@ -27,9 +27,13 @@ def main(argv=None) -> int:
     ap.add_argument("--templates", type=Path)
     ap.add_argument("--contributions", type=Path)
     ap.add_argument("--finished", type=Path, help="finished examples from invented papers (out.docx, out.xlsx, out.pptx per folder)")
+    ap.add_argument("--share", type=Path, help="the folder packaging/share.py made: every example and guide, Chinese and English")
     ap.add_argument("--sample-seed", type=int, default=42)
     ap.add_argument("-o", "--out", type=Path, default=Path("NetieDeck-Kit.zip"))
     a = ap.parse_args(argv)
+    if a.share and not (a.share / "index.html").is_file():
+        print(f"no index.html in {a.share}: run packaging/share.py first")
+        return 1
     if not a.exe.is_file() or a.exe.stat().st_size < 1_000_000:
         print(f"no exe at {a.exe}")
         return 1
@@ -53,6 +57,9 @@ def main(argv=None) -> int:
             z.write(a.exe, "NetieDeck/NetieDeck.exe", zipfile.ZIP_STORED)
             z.write(t / "pack.zip", f"NetieDeck/cases-pack-{rep['version']}.zip", zipfile.ZIP_STORED)
             z.writestr("NetieDeck/使用说明.txt", "\ufeff" + (ROOT / "packaging/kit/guide-zh.txt").read_text("utf-8").replace("\n", "\r\n"))
+            z.writestr("NetieDeck/Read me first.txt", (ROOT / "packaging/kit/guide-en.txt").read_text("utf-8").replace("\n", "\r\n"))
+            for f in sorted(x for x in a.share.rglob("*") if x.is_file()) if a.share else []:
+                z.write(f, f"NetieDeck/示例和教程 Examples and guide/{f.relative_to(a.share).as_posix()}")
             for n, b in simulate.papers(simulate.make(a.sample_seed), 3).items():
                 z.writestr(f"NetieDeck/示例资料（虚构）/1 项目评审/{n}", b)
             for n, b in X.tries().items():

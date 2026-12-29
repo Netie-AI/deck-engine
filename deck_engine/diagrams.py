@@ -8,7 +8,7 @@ import math
 from .util import contrast, on_color, esc, rich, mix, est_lines, plain, text_width
 
 KINDS = ("cycle", "pyramid", "funnel", "process", "matrix", "house", "layers", "arch", "delta", "stairs", "hub", "treemap",
-         "swimlane", "decision", "org", "fishbone", "mindmap", "venn", "onion", "versus", "roadmap", "tree")
+         "swimlane", "decision", "org", "fishbone", "mindmap", "venn", "onion", "versus", "roadmap", "tree", "panorama")
 
 
 def render(spec: dict, w: float, h: float, st) -> str:
@@ -18,6 +18,9 @@ def render(spec: dict, w: float, h: float, st) -> str:
     if kind == "arch":                      # layered architecture: its own module, boxes only (no SVG)
         from . import arch
         return arch.render(spec, w, h, st)
+    if kind == "panorama":                  # the one-page dense architecture sheet: figures, layers and systems on one grid
+        from . import panorama
+        return panorama.render(spec, w, h, st)
     if kind in ("delta", "stairs", "hub"):  # before/after circles, maturity staircase, scenario hub
         from . import frames
         return frames.render(spec, w, h, st)
@@ -58,6 +61,11 @@ def _cycle(spec, w, h, st):
     n = len(nodes)
     center = spec.get("center", "")
     side_notes = any(nd.get("text") for nd in nodes)
+    small = min(h * 1.0, w * (0.5 if side_notes else 0.95)) * 0.26      # across one node
+    words = max((text_width(str(nd.get(k) or ""), max(st.t["small"], int(small * 0.13)), True) for nd in nodes for k in ("label", "sub")), default=0)
+    if words > small * 0.92 * (1 if any(nd.get("sub") for nd in nodes) else 2):     # a flat box: names that do not fit their circle stand beside it, the circle keeps the number
+        nodes = [{"num": i + 1, "text": nd.get("text") or "", "head": "  ".join(str(nd[k]) for k in ("label", "sub") if nd.get(k))} for i, nd in enumerate(nodes)]
+        side_notes = True
     dw = min(h * 1.0, w * (0.5 if side_notes else 0.95))
     cx, cy = (w / 2 if not side_notes else w * 0.5), h / 2
     R = dw * 0.34
@@ -82,7 +90,7 @@ def _cycle(spec, w, h, st):
     out = ["".join(svg)]
     for (x, y), nd in zip(pts, nodes):
         out.append(_abs(x - r, y - r * 0.55, 2 * r, r * 1.1,
-                        f'<div data-x="text" class="dg-node" style="color:{on_color(st.c["accent"])};font-size:calc({max(st.t["small"], int(r * 0.26))}px*var(--fit,1))">{rich(nd.get("label", ""))}</div>'
+                        f'<div data-x="text" class="dg-node" style="color:{on_color(st.c["accent"])};font-size:calc({max(st.t["small"], int(r * 0.26))}px*var(--fit,1))">{f'<b data-ordinal>{nd["num"]}</b>' if nd.get("num") else rich(nd.get("label", ""))}</div>'
                         + (f'<div data-x="text" class="dg-sub" style="color:{on_color(st.c["accent"])}">{esc(nd.get("sub", ""))}</div>' if nd.get("sub") else ""),
                         "dg-center", bg=st.c["accent"]))
     if center:
@@ -92,7 +100,7 @@ def _cycle(spec, w, h, st):
     if side_notes:
         nw = (w - dw) / 2 - 12
         for (x, y), nd in zip(pts, nodes):
-            if not nd.get("text"):
+            if not nd.get("text") and not nd.get("head"):
                 continue
             right = x >= cx - 2
             nx = (cx + dw / 2 + 8) if right else 0
@@ -100,7 +108,7 @@ def _cycle(spec, w, h, st):
                 nx = x + r + 24
             ny = y - r
             out.append(_abs(nx, ny, nw, 2 * r + 20,
-                            f'<div class="dg-note {"r" if right else "l"}" data-fit>{_txt("", nd["text"], st)}</div>'))
+                            f'<div class="dg-note {"r" if right else "l"}" data-fit>{_txt(nd.get("head", ""), nd["text"], st)}</div>'))
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
 
 
@@ -189,10 +197,10 @@ def _step_scale(steps, sw, head_h, room, pad, st):
     def need(s, g):
         px, sm = st.t["body"] * g, st.t["small"] * g
         hh = st.t["kpi"] * 0.6 * g + 14 + (52 if s.get("icon") else 0)
+        if s.get("text"):
+            hh += est_lines(plain(str(s["text"])), px, tw) * px * 1.45
         if s.get("items"):
             hh += sum(est_lines(plain(str(t)), px, tw - 14) * px * 1.4 + 6 for t in s["items"])
-        elif s.get("text"):
-            hh += est_lines(plain(str(s["text"])), px, tw) * px * 1.45
         if s.get("figure") not in (None, ""):
             hh += 22 + fv * 1.05 + est_lines(plain(str(s.get("figure_label") or "")), sm, tw) * sm * 1.45
         return hh
@@ -209,7 +217,10 @@ def _process(spec, w, h, st):
     head_h = min(64, h * 0.22)
     if head_h < 42:                     # a low band: the arrows get room for their words when the lists below leave it
         fs = st.t["body"]
-        need = max([sum(est_lines(str(x), fs, sw - 40) for x in s.get("items") or [s.get("text") or ""]) * fs * 1.6 + (46 if s.get("icon") else 0) for s in steps] + [0])
+        def _step_bits(s):
+            bits = ([s["text"]] if s.get("text") else []) + list(s.get("items") or [])
+            return bits or [""]
+        need = max([sum(est_lines(str(x), fs, sw - 40) for x in _step_bits(s)) * fs * 1.6 + (46 if s.get("icon") else 0) for s in steps] + [0])
         head_h = max(head_h, min(42, h - 14 - need))
     # Short steps in a tall panel: rather than a thin row over an empty panel, each step is a card from
     # the chevron to the panel bottom, numbered, its items at body size. Chevrons grow with the room.
@@ -243,10 +254,10 @@ def _process(spec, w, h, st):
                         bg=pcols[i] if i < len(pcols) else None))
         size = f' style="font-size:calc({max(14, round(st.t["body"] * g))}px*var(--fit,1))"' if cards else ""
         body = ""
+        if s.get("text"):
+            body += f'<div data-x="text" class="dg-b"{size}>{rich(s["text"])}</div>'
         if s.get("items"):
-            body = '<ul class="dg-list">' + "".join(f'<li data-x="text"{size}>{rich(it)}</li>' for it in s["items"]) + "</ul>"
-        elif s.get("text"):
-            body = f'<div data-x="text" class="dg-b"{size}>{rich(s["text"])}</div>'
+            body += '<ul class="dg-list">' + "".join(f'<li data-x="text"{size}>{rich(it)}</li>' for it in s["items"]) + "</ul>"
         if s.get("icon"):
             if getattr(st, "preset", None) and h >= 220:
                 from . import blocks as B

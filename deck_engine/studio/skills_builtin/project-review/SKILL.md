@@ -38,5 +38,31 @@ output: any
 - 失败照实写，不把它包装成成果。
 - 每条改进都要能检查。
 
+## Pages
+1. Verdict: what to keep and what to change.
+2. Goal versus result and the gap.
+3. Timeline of key decisions.
+4. How the problem stretch actually ran.
+5. What worked, with evidence.
+6. What did not, with impact.
+7. Root cause at process, information or tool level.
+8. Quality, schedule and cost before and after.
+9. Reusable checklist or template.
+10. Actions: owner, date, how done is checked.
+
+## Questions
+- How did the project land? (hit the goal / partly / missed)
+- What is in scope? (whole project / one stage / one incident)
+- Who is this for? (the team / management / other teams)
+
+## Rules
+- About the work, not the person. No blame.
+- Facts and inferences kept apart.
+- Failures as they were, not dressed as wins.
+- Every action can be checked.
+
+## Length
+8 to 12 pages.
+
 ## 长度
 8 到 12 页。

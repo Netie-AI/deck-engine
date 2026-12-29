@@ -14,6 +14,8 @@ What it will not do: make up a figure. Numbers come from your rows and are trace
 that fails a check (text cut off, too small, too pale, a number with no source) is marked not shippable.
 On a poster, a picture model draws the scene only; the words are set as real type and read back.
 
+All documents, guides and examples in one list: [docs/README.md](docs/README.md) (中文和英文). Release for colleagues: `python packaging/release.py`.
+
 ## Install and run
 
 Windows, Python 3.13 (python.org), and Chrome or Edge. The browser you already have is used.
@@ -102,7 +104,7 @@ Linux, where other fonts stand in.
 ## More
 
 - [docs/STUDIO.md](docs/STUDIO.md): the studio, step by step. Chinese quick start: [docs/QUICKSTART-zh.md](docs/QUICKSTART-zh.md).
-- Playbook: open "Examples and guide" in the studio, or [the guide as PDF](deck_engine/studio/work/playbook/guide.pdf): 27 examples with prompts, papers and finished files.
+- Playbook: open "Examples and guide" in the studio, or [the guide as PDF](deck_engine/studio/work/playbook/guide.pdf): 33 examples with prompts, papers and finished files.
 - [docs/READY-APPS.md](docs/READY-APPS.md): fourteen ready-made business apps (ERP, CRM, service desk, 3D data room and more).
 - [docs/SAME-FORMAT.md](docs/SAME-FORMAT.md): a new file in the format of one you already have.
 - [docs/MEDIA-ENGINE.md](docs/MEDIA-ENGINE.md): posters, pictures, clips and voice.

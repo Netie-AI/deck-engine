@@ -1,0 +1,33 @@
+NetieDeck: read me first
+
+1. Install
+1) Unpack the whole zip into one fixed folder, for example D:\NetieDeck. Do not start it from inside the zip.
+2) Double-click NetieDeck.exe. The first start takes about a minute, then your browser opens.
+3) The program lives behind an icon next to the clock. To quit, right-click the icon.
+4) If the company computer blocks it, ask IT to allow it. Do not work around it.
+Needs: Windows 10 or 11, with Chrome or Edge.
+
+2. Make something (needs a model)
+1) Open "Connect" on the left, paste your own Ascend key, press "Connect and test".
+2) Go back to the front page, drop your papers into the box, write what you need in your own words, press "Make it".
+   The questions on the card are optional.
+3) Slides: press "View and edit" to change words, charts and pages. Under the result are other designs for the whole deck;
+   words and figures stay the same. "Dense" on the card packs every section of your papers onto pages.
+4) Every month the same deck? Press "Save as a recipe" and use it with new papers.
+5) To copy a format, add a finished Word, Excel, PowerPoint or PDF first and say: same format as this sample.
+
+3. Without a model
+Workbooks, ready-made apps, posters, marked photos, project reviews and every finished example work without a key.
+
+4. Examples and guide
+Open the folder "Examples and guide" and double-click index.html. It works without a network.
+Every example has the line to type, its papers and the finished files. All companies, people and figures are invented.
+
+5. What it does and does not do
+1) Every figure comes from your papers. What has no source is left out and listed. A wrong figure in a paper stays wrong: check it.
+2) It does not decide for you. Contradictions and open points are listed.
+3) Your files stay on this computer, in %USERPROFILE%\.deck-studio. Only the text needed for writing goes to the model you chose.
+   Company content goes to Ascend only.
+
+6. Tell us what is wrong
+Say which page, what you expected and what you got, and add a picture. Do not send customer files.

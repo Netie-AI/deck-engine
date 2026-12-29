@@ -219,7 +219,7 @@ def est_lines(text: str, px: float, width: float, bold=False) -> int:
 # ---------------------------------------------------------------- image policy
 # The CLI trusts the spec author. The HTTP API flips this to confine=True, remote=False so a caller can only
 # use data: URIs or files inside the asset folder, and the headless browser never touches the network.
-IMAGE_POLICY = {"confine": False, "remote": True}
+IMAGE_POLICY = {"confine": False, "remote": True, "pack_roots": []}
 DATA_IMAGE = re.compile(r"data:image/(?:png|jpe?g|gif|webp|bmp|svg\+xml);base64,([A-Za-z0-9+/]+={0,2})")
 WEB_IMAGE = re.compile(r"https?://[^\s\"'<>`\\]+")
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp"}
@@ -252,8 +252,13 @@ def image_ref(src: str, base_dir=None):
     if p.suffix.lower() not in IMAGE_EXT:
         raise ValueError(f"not an image file type: {p.suffix or src}")
     if IMAGE_POLICY["confine"]:
-        root = Path(base_dir or ".").resolve()
-        if root != p and root not in p.parents:
+        allowed = [Path(base_dir or ".").resolve()]
+        for extra in IMAGE_POLICY.get("pack_roots") or ():
+            try:
+                allowed.append(Path(extra).resolve())
+            except OSError:
+                pass
+        if not any(a == p or a in p.parents for a in allowed):
             raise ValueError("image path is outside the asset folder")
     if not p.exists():
         raise FileNotFoundError(f"image not found: {src}")

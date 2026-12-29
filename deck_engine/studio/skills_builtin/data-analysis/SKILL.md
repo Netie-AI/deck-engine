@@ -40,5 +40,32 @@ output: any
 - 涉及人员的分析只到团队层面，不点名个人。
 - 图标题写结论，不只写指标名。
 
+## Pages
+1. This month's three judgements, each with a figure.
+2. Scorecard: actual, target, last month, last year.
+3. Trend of the core series.
+4. Mix by unit, product or type.
+5. Ranked comparison.
+6. What moved the figure from last month.
+7. Cause of the largest miss, if the facts support it.
+8. Where to act, two dimensions.
+9. Actions: owner, date, which figure to watch.
+10. Data notes: source, window, definition, gaps.
+
+## Questions
+- What must this answer? (why we missed target / where money or people went / the trend / what to change)
+- Against what? (target or budget / last month / last year)
+- How fine is the data? (detail rows / summary / a few figures)
+
+## Rules
+- Every figure is in the data or a plain derivation. Missing cells stay missing.
+- Rebuild a ratio from its parts. Do not add stocks across periods.
+- Correlation is not a cause.
+- People analysis stays at team grain.
+- Chart titles are claims.
+
+## Length
+8 to 12 pages.
+
 ## 长度
 8 到 12 页。

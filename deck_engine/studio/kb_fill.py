@@ -259,13 +259,32 @@ LOCK = threading.Lock()
 USE = collections.Counter()
 
 
+# A write page: each slot is an array or an object, never a string that hides a list.
+_SLOT_PAGE = {
+    "type": "object",
+    "required": ["slots"],
+    "additionalProperties": True,
+    "properties": {
+        "slots": {
+            "type": "object",
+            "additionalProperties": {
+                "oneOf": [{"type": "array"}, {"type": "object"}],
+            },
+        },
+        "add": {"type": "array"},
+        "notes": {"type": "string"},
+    },
+}
+
+
 def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = None) -> dict:
     """One JSON answer. `need` is a key it must have: when one quote breaks the outer object, the reader finds an inner
     one, and that is a broken answer, not a short one."""
     last = None
+    schema = _SLOT_PAGE if need == "slots" else None
     for _ in range(3):
         try:
-            text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": prompt + ("\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」." if last else "")}], max_tokens=max_tokens)
+            text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": prompt + ("\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」." if last else "")}], max_tokens=max_tokens, schema=schema)
             with LOCK:
                 USE["calls"] += 1
                 USE["in"] += int(u.get("input_tokens") or 0)
@@ -517,7 +536,14 @@ def polished(state: Path | None) -> list[dict]:
     f = state / "templates.sqlite" if state else None
     if not f or not f.is_file():
         return []
-    d = sqlite3.connect(f)
+    try:
+        from .learnkit.pack import open_sqlite
+        d = open_sqlite(f)
+    except Exception:
+        try:
+            d = sqlite3.connect(Path(f).resolve().as_uri() + "?mode=ro", uri=True)
+        except sqlite3.OperationalError:
+            return []
     d.row_factory = sqlite3.Row
     try:
         rows = d.execute("SELECT * FROM polished WHERE status = 'done' ORDER BY ref").fetchall()
@@ -572,12 +598,60 @@ Rules
 - keep texts as long as the originals: the page must stay dense. Do not write longer than the original by more than 10%.
 - icons: keep them or use one of: {icons}
 - source: name the document(s) used. {label}
+{slots}
 {notes}
 JSON only: {{"slide": {{...the whole slide...}}}}"""
 
 
+def _native_slots(t: dict) -> list[dict]:
+    """When polished slots are a count dict, originals live on the native slide."""
+    n = t.get("native") if isinstance(t.get("native"), dict) else {}
+    out, seen = [], set()
+    title = str(n.get("title") or t.get("titles") or t.get("title") or "").strip()
+    if title:
+        out.append({"id": "title", "role": "title", "original": title, "hint": "rewrite for this user"})
+        seen.add(title)
+    for i, s in enumerate(list(_strings(n))[:10]):
+        s = str(s or "").strip()
+        if s and s not in seen and len(s) > 8:
+            out.append({"id": f"b{i}", "role": "body", "original": s, "hint": "rewrite for this user"})
+            seen.add(s)
+    return out
+
+
+def slot_list(t: dict) -> list[dict]:
+    """Catalog card slots when present; else native strings. Count-dict polished slots are not a list."""
+    slots = t.get("slots")
+    if isinstance(slots, list):
+        return [s for s in slots if isinstance(s, dict)]
+    extra = t.get("catalog_slots")
+    if isinstance(extra, list) and extra:
+        return [s for s in extra if isinstance(s, dict)]
+    return _native_slots(t)
+
+
+def slot_context(t: dict) -> str:
+    """Originals and confirmed-pattern hints as context only. Not words to copy."""
+    lines = []
+    for s in slot_list(t):
+        orig = str(s.get("original") or "").strip()
+        if not orig and not s.get("hint"):
+            continue
+        lines.append(
+            f"- slot {s.get('id')} ({s.get('role')}): original as context only: {orig[:80]}; "
+            f"hint={s.get('hint') or ''}; pattern_confirmed={bool(s.get('pattern_confirmed'))}"
+        )
+    if not lines:
+        return ""
+    return "Slot originals (context only; rewrite unless keep_original):\n" + "\n".join(lines[:12])
+
+
 def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
-    """The engine page with new content, and what is still wrong: old words left, blocks lost."""
+    """The engine page with new content, and what is still wrong: blocks lost, too thin, old words left.
+
+    Slot originals are context. A copy of original wording on a new user's output is a fail,
+    confirmed or not, unless keep_original. Page chrome (slide image and logo boxes) is kept.
+    """
     new = got.get("slide")
     if not isinstance(new, dict) or not new.get("title"):
         raise RuntimeError("no slide in the answer")
@@ -587,22 +661,24 @@ def adapt(t: dict, got: dict) -> tuple[dict, list[str]]:
         if b.get("type") == "chart" and b.get("chart") in ("bar", "horizontal_bar"):      # the usual name for the engine's hbar
             b["chart"] = "hbar"
     new["layout"] = old.get("layout", new.get("layout"))
+    chrome = old.get("image")
     for k in ("image", "notes", "exemplar", "tab"):
         new.pop(k, None)
-
-    def texts(o, k=None):
-        if isinstance(o, dict):
-            for a, b in o.items():
-                if a not in STRUCT:
-                    yield from texts(b, a)
-        elif isinstance(o, list):
-            for b in o:
-                yield from texts(b, k)
-        elif isinstance(o, str) and units(o) >= 4:
-            yield re.sub(r"\W", "", o)
-    left = set(texts(old)) & set(texts(new))
-    if left:
-        issues.append(f"old words left: {'; '.join(sorted(left)[:5])}")
+    if isinstance(chrome, dict) and chrome:
+        new["image"] = copy.deepcopy(chrome)  # page chrome / blank; stored native is not written
+    try:
+        from .learnkit.pack import restore_chrome
+        new = restore_chrome(new, old)
+    except Exception:
+        pass
+    must_go = [str(s.get("original") or "").strip() for s in slot_list(t)
+               if isinstance(s, dict) and not s.get("keep_original")
+               and len(str(s.get("original") or "").strip()) > 8]
+    if must_go:
+        news = "\n".join(_strings(new))
+        left = [s for s in must_go if s and s in news]
+        if left:
+            issues.append("old words left: " + "; ".join(left[:3]))
     a, b = len(list(walk_blocks(old))), len(list(walk_blocks(new)))
     if b < a:
         issues.append(f"the page lost blocks ({b} of {a})")
@@ -965,7 +1041,8 @@ class Figures:
 def _strings(o):
     if isinstance(o, dict):
         for k, v in o.items():
-            if k not in ("image", "size", "color", "fill", "x", "y", "w", "h", "exemplar", "look", "decimals", "seed", "highlight", "col_weight", "width", "weight", "shape", "font", "delta", "cagr", "notes"):
+            if k not in ("image", "size", "color", "fill", "x", "y", "w", "h", "exemplar", "look", "decimals", "seed", "highlight", "col_weight", "width", "weight", "shape", "font", "delta", "cagr", "notes",
+                         "paras", "cols", "borders", "fit_min", "line", "line_w", "radius", "opacity"):      # paras repeats the text with its line spacing
                 yield from _strings(v)
     elif isinstance(o, list):
         for v in o:
@@ -1184,7 +1261,8 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
                 if t.get("native"):
                     from .. import icons
                     got = ask("You adapt finished slides exactly. JSON only.", ADAPT.format(page=json.dumps(t["native"], ensure_ascii=False), icons=", ".join(sorted(icons.NAMES)[:140]),
-                              label=("End it with: 示例数据" if brief.get("lang") == "zh" else "End it with: illustrative data") if brief.get("illustrative") else "", **common), 12000, "slide")
+                              label=("End it with: 示例数据" if brief.get("lang") == "zh" else "End it with: illustrative data") if brief.get("illustrative") else "",
+                              slots=slot_context(t), **common), 12000, "slide")
                     slide, issues = adapt(t, got)
                 else:
                   got = ask("You fill slide templates exactly. JSON only.", FILL.format(tbc="待确认" if brief.get("lang") == "zh" else "TBC",

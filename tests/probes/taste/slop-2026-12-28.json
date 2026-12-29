@@ -1,0 +1,517 @@
+{
+ "about": "Fictional bakery. The four pages the front page made on 28 Dec 2026 and the founder called slop: small type in boxes made for more words. taste.judge must fault each of them.",
+ "meta": {
+  "title": "Bakery",
+  "lang": "en"
+ },
+ "style": {
+  "pack": "hw-report",
+  "density": "dense",
+  "seed": 0
+ },
+ "slides": [
+  {
+   "layout": "stack",
+   "title": "Spring sales up 13% to ==412,000== in total",
+   "source": "bakery notes, Jan to Mar 2026",
+   "blocks": [
+    {
+     "type": "table",
+     "columns": [
+      {
+       "width": 0.8,
+       "key": "c0",
+       "label": "Rank"
+      },
+      {
+       "width": 2.2,
+       "key": "c1",
+       "label": "Shop"
+      },
+      {
+       "width": 1,
+       "key": "c2",
+       "label": "Jan"
+      },
+      {
+       "width": 1.3,
+       "key": "c3",
+       "label": "Mar"
+      },
+      {
+       "width": 1.8,
+       "key": "c4",
+       "label": "Gain"
+      }
+     ],
+     "rows": [
+      {
+       "c0": "1",
+       "c1": "Market Square",
+       "c2": "7,800",
+       "c3": "8,900",
+       "c4": "+1,100"
+      },
+      {
+       "c0": "2",
+       "c1": "Riverside",
+       "c2": "5,600",
+       "c3": "6,400",
+       "c4": "+800"
+      },
+      {
+       "c0": "3",
+       "c1": "Station Road",
+       "c2": "4,900",
+       "c3": "5,500",
+       "c4": "+600"
+      }
+     ],
+     "title": "Monthly loaves by shop"
+    },
+    {
+     "type": "diagram",
+     "diagram": "tree",
+     "weight": 1.15,
+     "title": "Spring 2026 results",
+     "root": {
+      "label": "Review",
+      "sub": "Spring 2026, 3 shops",
+      "children": [
+       {
+        "label": "Sales",
+        "sub": "412,000 sales",
+        "children": [
+         {
+          "label": "Loaves",
+          "sub": "58,300"
+         },
+         {
+          "label": "Online",
+          "sub": "27% Mar"
+         }
+        ]
+       },
+       {
+        "label": "Quality",
+        "sub": "Bake planning",
+        "children": [
+         {
+          "label": "Waste",
+          "sub": "8.5% to 5.9%"
+         },
+         {
+          "label": "Rating",
+          "sub": "4.7 of 5"
+         }
+        ]
+       },
+       {
+        "label": "Actions",
+        "sub": "Three actions",
+        "children": [
+         {
+          "label": "Second till",
+          "sub": "Cost 6,500"
+         },
+         {
+          "label": "Flour contract",
+          "sub": "Cost neutral"
+         },
+         {
+          "label": "Weekend bakers",
+          "sub": "3,800 a month"
+         }
+        ]
+       },
+       {
+        "label": "Delivery",
+        "sub": "Cost per order",
+        "children": [
+         {
+          "label": "Van",
+          "sub": "3.20 to 2.40"
+         }
+        ]
+       },
+       {
+        "label": "Risks",
+        "sub": "Supply and staff",
+        "children": [
+         {
+          "label": "Flour",
+          "sub": "+14% in Feb"
+         },
+         {
+          "label": "Station",
+          "sub": "4 days lost"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "label": "Decide",
+     "text": "Approve Harbour Lane lease. Decision not yet made."
+    }
+   ]
+  },
+  {
+   "layout": "auto",
+   "title": "Sales rose to ==412,000== in spring, up 13%",
+   "subtitle": "Hearth & Rye, three shops, Jan to Mar 2026",
+   "source": "bakery notes, Jan to Mar 2026",
+   "blocks": [
+    {
+     "type": "kpis",
+     "items": [
+      {
+       "label": "Sales",
+       "value": "412,000",
+       "delta": "+47,000",
+       "foot": "Spring 2025: 365,000"
+      },
+      {
+       "icon": "box",
+       "label": "Loaves sold",
+       "value": "58,300",
+       "foot": "Spring 2025: 51,000",
+       "delta": "+7,300"
+      },
+      {
+       "label": "Waste",
+       "value": "5.9%",
+       "foot": "Down from 8.5%",
+       "delta": "-2.6 pts"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "columns": [
+      {
+       "key": "c0",
+       "label": "Shop"
+      },
+      {
+       "format": "heat",
+       "key": "c1",
+       "label": "Q1"
+      },
+      {
+       "format": "heat",
+       "key": "c2",
+       "label": "March"
+      }
+     ],
+     "rows": [
+      {
+       "c0": "Market Sq",
+       "c1": 24800,
+       "c2": 8900
+      },
+      {
+       "c0": "Riverside",
+       "c1": 17900,
+       "c2": 6400
+      },
+      {
+       "c0": "Station Road",
+       "c1": 15600,
+       "c2": 5500
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "layout": "panels",
+   "title": "Sales up 13% to ==412,000==",
+   "subtitle": "Three Alderwick shops, January to March 2026",
+   "message": "All three shops grew; waste fell to 5.9% of bakes.",
+   "source": "Bakery notes, spring 2026 review",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {
+       "icon": "money",
+       "label": "Sales",
+       "value": "412,000",
+       "delta": "+13%",
+       "foot": "Up from 365,000"
+      },
+      {
+       "icon": "cart",
+       "label": "Loaves sold",
+       "value": "58,300",
+       "delta": "+14%",
+       "foot": "Up from 51,000"
+      },
+      {
+       "icon": "recycle",
+       "label": "Waste",
+       "value": "5.9%",
+       "foot": "Of baked goods",
+       "delta": "-2.6 pts"
+      },
+      {
+       "icon": "star",
+       "label": "Customer rating",
+       "value": "4.7",
+       "unit": "of 5",
+       "delta": "+0.3",
+       "foot": "Up from 4.4"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "col": 0,
+     "col_weight": 1.35,
+     "columns": [
+      {
+       "key": "c0",
+       "label": "Shop"
+      },
+      {
+       "format": "heat",
+       "key": "c1",
+       "label": "Feb"
+      },
+      {
+       "format": "heat",
+       "key": "c2",
+       "label": "Mar"
+      }
+     ],
+     "rows": [
+      {
+       "c0": "Market Sq.",
+       "c1": 8100,
+       "c2": 8900
+      },
+      {
+       "c0": "Riverside",
+       "c1": 5900,
+       "c2": 6400
+      },
+      {
+       "c0": "Station Road",
+       "c1": 5200,
+       "c2": 5500
+      },
+      {
+       "c0": "All shops",
+       "c1": 19200,
+       "c2": 20800
+      }
+     ],
+     "title": "Loaves per month",
+     "takeaway": "All shops up in March"
+    },
+    {
+     "type": "table",
+     "col": 1,
+     "style": "lines",
+     "columns": [
+      {
+       "key": "c0",
+       "label": "Item"
+      },
+      {
+       "format": "num",
+       "key": "c1",
+       "label": "2026"
+      },
+      {
+       "format": "num",
+       "key": "c2",
+       "label": "2025"
+      },
+      {
+       "format": "num",
+       "key": "c3",
+       "label": "Change"
+      }
+     ],
+     "rows": [
+      {
+       "c0": "Sales",
+       "c1": 412000,
+       "c2": 365000,
+       "c3": 47000
+      },
+      {
+       "c0": "Loaves",
+       "c1": 58300,
+       "c2": 51000,
+       "c3": 7300
+      }
+     ],
+     "title": "vs 2025"
+    },
+    {
+     "type": "callout",
+     "label": "Ask",
+     "tone": "soft",
+     "text": "Vote on the Harbour Lane lease; the decision is not yet made."
+    }
+   ]
+  },
+  {
+   "layout": "table",
+   "title": "Spring sales hit ==412,000==, up 13%",
+   "subtitle": "Three Alderwick shops, January to March 2026 trading",
+   "source": "Bakery notes, spring 2026 review",
+   "blocks": [
+    {
+     "type": "callout",
+     "at": "top",
+     "tone": "accent",
+     "label": "Vote",
+     "text": "Owners asked to approve Harbour Lane lease. Not yet decided."
+    },
+    {
+     "type": "table",
+     "style": "lines",
+     "columns": [
+      {
+       "width": 0.85,
+       "key": "c0",
+       "label": "Area"
+      },
+      {
+       "width": 2.0,
+       "key": "c1",
+       "label": "Issue"
+      },
+      {
+       "format": "status",
+       "width": 0.7,
+       "key": "c2",
+       "label": "Status"
+      },
+      {
+       "width": 0.95,
+       "key": "c3",
+       "label": "Before"
+      },
+      {
+       "width": 0.8,
+       "key": "c4",
+       "label": "After"
+      },
+      {
+       "width": 0.7,
+       "key": "c5",
+       "label": "Change"
+      }
+     ],
+     "rows": [
+      {
+       "c0": "Waste",
+       "c1": "Daily bake plan",
+       "c2": "Better",
+       "c3": "8.5%",
+       "c4": "5.9%",
+       "c5": "-2.6"
+      },
+      {
+       "c0": "Oven",
+       "c1": "Riverside oven",
+       "c2": "Done",
+       "c3": "900",
+       "c4": "1,300",
+       "c5": "+400"
+      },
+      {
+       "c0": "Van",
+       "c1": "Cost per order",
+       "c2": "Done",
+       "c3": "3.20",
+       "c4": "2.40",
+       "c5": "-0.80"
+      },
+      {
+       "c0": "Online",
+       "c1": "Share of sales",
+       "c2": "Up",
+       "c3": "12%",
+       "c4": "27%",
+       "c5": "+15"
+      },
+      {
+       "c0": "Flour",
+       "c1": "Price rise Feb",
+       "c2": "Watch",
+       "c3": "-",
+       "c4": "+14%",
+       "c5": "+14"
+      },
+      {
+       "c0": "Station",
+       "c1": "Days lost, burst pipe",
+       "c2": "Lost",
+       "c3": "-",
+       "c4": "4 days",
+       "c5": "-4"
+      },
+      {
+       "c0": "Queue",
+       "c1": "Weekend wait, March",
+       "c2": "Open",
+       "c3": "-",
+       "c4": "18 min",
+       "c5": "-"
+      },
+      {
+       "c0": "Boxes",
+       "c1": "Sourdough subscribers",
+       "c2": "Live",
+       "c3": "0",
+       "c4": "640",
+       "c5": "+640"
+      }
+     ],
+     "takeaway": "Waste and delivery cost fell"
+    },
+    {
+     "type": "kpis",
+     "style": "stack",
+     "items": [
+      {
+       "icon": "box",
+       "label": "Loaves",
+       "value": "58,300",
+       "unit": "loaves",
+       "foot": "vs 51,000"
+      },
+      {
+       "label": "Sales",
+       "value": "412,000",
+       "unit": "spring",
+       "foot": "vs 365,000"
+      },
+      {
+       "icon": "star",
+       "label": "Rating",
+       "value": "4.7",
+       "unit": "of 5",
+       "foot": "from 4.4"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "Next",
+     "text": "Next: second till 6,500 and a fixed-price flour contract."
+    }
+   ]
+  }
+ ]
+}

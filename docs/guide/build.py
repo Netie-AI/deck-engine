@@ -72,7 +72,7 @@ ZH = [
         ["第 3 页换成折线图", "只换画法，数字不变"], ["第 4 页太满，拆成两页", "分成两页，各有自己的标题"], ["第 2 页加上值班漏看告警的教训", "从资料里找到这件事，写进第 2 页"],
         ["删掉第 5 页", "直接删掉"], ["换个样子", "内容不变，图形、排版、配色换一套"], ["再写一份 Word 自评报告", "用同样的资料另做一份文件"]], [1.6, 2.2]),
     H1("八个完整例子"),
-    C("更多例子", "左边菜单的「示例和教程」里有 27 个，带要打的话、资料和做好的成品，还有一本每页都有标注的教程。"),
+    C("更多例子", "左边菜单的「示例和教程」里有 33 个，带要打的话、资料和做好的成品，还有一本每页都有标注的教程。"),
     P("每个例子的资料都在演示包的「示例资料」里，也可以在首页直接点。下面写了放什么、打什么字、怎么回答、接着说什么。"),
     *case_zh(1, "表格变汇报胶片", "工时明细 2026.csv、例会要点.md", "这个月人力分析，给领导看", "给谁看：交付主管，只有 10 分钟", "「第 3 页换成折线图」「换个样子」「用这些数据做个看板应用」", "result-a.jpg", "表格会先放进本机数据库，用 SQL 算总数、趋势、占比和差额，再画成图。怎么算的，在结果卡的「过程」里能看到。"),
     pic("app.jpg", "同样的资料做成的看板应用", .8),
@@ -86,6 +86,13 @@ ZH = [
     *case_zh(7, "明细变分析表和看板", "工时明细 2026.csv", "按部门分析这一年的工时，看哪里在涨，做成表格", "已经替你选好：看实际工时、先按部门、涨 20% 标红。不对再改", "「看板」打开网页版，「细调」改问题的答案", "book.jpg", "每个数从数据库算一遍，再和 Excel 里的公式逐格对。对不上就不给你文件。没有模型也能做。"),
     pic("dash.jpg", "同一份数的看板，一个网页文件，断网也能看", .85),
     *case_zh(8, "一句话变海报", "不用资料，有照片可以放一张", "做张海报「十分钟写好周报」，换行写时间、地点", "不用回答", "「换成蓝色」「手机尺寸」「做成会动的」", "poster.jpg", "海报上只写你说的字，做完再从图上读回来核对。能下载图片、PDF 和能改字的 PowerPoint。没有模型也能做。"),
+    H1("整份换风格、密排、存成做法"),
+    P("内容定了再选样子。结果卡下面有几个风格，封面和内页画的都是你自己的内容；点一个，整份一起换，字和数字不变，这个项目以后都用它。"),
+    pic("play/styles.jpg", "同一份胶片的四个风格：一行是一个，字和数字一样", .95),
+    P("==密排==：在确认卡「排法」一行点「密排」，资料的每一节、每张表都会有位置，适合作业页和专项汇报，比普通多等几分钟。"),
+    P("==存成做法==：每个月都要交的胶片，做好后点「存成做法」。下个月放新资料，选这个做法，页和风格都一样。导出给同事的小文件里没有标题、文件名和数字。"),
+    P("==数据多一项也不怕==：原来画五步，这次有六步，就画六步，下面的说明也跟着变成六张。放不下会告诉你，不会偷偷删掉。"),
+    pic("play/grow.jpg", "左边五步，右边六步：图和说明一起长", .95),
     H1("想自己动手细调"),
     P("平时不用管左边的「精细编辑」。结果卡上点「细调」，会直接打开对应的编辑页，内容都在。胶片、文档、表格、应用、海报和视频各有一页，左边的菜单每页都一样。"),
     H1("项目、对话和记忆"),
@@ -95,7 +102,7 @@ ZH = [
     table("记忆分两层", ["放在哪里", "记什么", "谁能用到"], [["记忆（左边「技能、记忆、连接」里）", "关于你的：岗位、写法习惯，例如「标题写结论」", "所有对话和项目"], ["项目里的记忆", "这件事的：范围、决定、分工、还没定的事", "只有这个项目，不会串到别的项目"]], [1.2, 2.2, 1.5]),
     pic("memory.jpg", "项目的记忆。做完一件事会自动记几条，说「记住……」也行，每条都能删", .85),
     H1("技能和连接"),
-    P("技能说明一类文件怎么做：讲哪几页、要问什么、有哪些规矩。自带十二个，可以改成你们团队的做法，也可以用一句话教一个新的，或者从文件、网址装一个。"),
+    P("技能说明一类文件怎么做：讲哪几页、要问什么、有哪些规矩。自带十九个，可以改成你们团队的做法，也可以用一句话教一个新的，或者从文件、网址装一个。"),
     pic("play/skills-zh.jpg", "技能页。都是文字，看得懂，改得了", .85),
     P("连接用来拿资料：本机文件夹、内部接口、网页、公司提供的 MCP 服务。只读取，不会往里面写，每次拿什么都由你点。"),
     pic("play/connect-zh.jpg", "连接页。上面是写内容用的模型，下面是拿资料的地方", .85),
@@ -139,7 +146,7 @@ EN = [
     P("==Or type it.== Every change is a new version, the old one stays."),
     table("Changes people ask for", ["You type", "Result"], [["page 3 as a line chart", "Only the form changes"], ["page 4 is too full, split it into two", "Two pages, each with its own title"], ["remove page 5", "Gone"], ["another look", "Same content, other visuals, layout and colours"], ["write a one page Word note with the three decisions", "A second file from the same papers"]], [1.8, 2.2]),
     H1("Complete examples"),
-    C("More", "Examples and guide, in the menu on the left, has 27 of them with the words, the papers and the finished files, and a guide with marked pictures."),
+    C("More", "Examples and guide, in the menu on the left, has 33 of them with the words, the papers and the finished files, and a guide with marked pictures."),
     P("The papers are in the demo pack and on the front page. The first example is in English; the others use Chinese papers and work in the same way."),
     *case_en(1, "Rollout status for a sponsor", "Quillboard_rollout_plan.docx, readiness_tracker.xlsx, email_thread.txt", "need slides for tobias on the quillboard roll out, 6 offices, where are we and what does he need to decide. keep it short pls", "Both dates stay open", '"another look", "write a one page Word note with the three decisions"', "result-r.jpg", "The plan and the mails disagree on one go-live date. The deck shows both and asks for the decision instead of picking one."),
     *case_en(2, "Timesheet to a report deck", "工时明细 2026.csv, 例会要点.md", "这个月人力分析，给领导看", "The delivery head, ten minutes", '"第 3 页换成折线图" (page 3 as a line chart)', "result-a.jpg", "The table goes into a local database first. Totals, trends, shares and gaps are calculated there, then drawn."),
@@ -148,13 +155,20 @@ EN = [
     *case_en(5, "Same format as a sample", "述职胶片 样例.pptx, 我的周报.md", "照着这个样例，做我的", "None", '"第 3 页：标题写短一点" (shorter title on page 3)', "result-e.jpg", "A PDF, a screenshot, a WPS or old Office file or a web page works too: it is rebuilt as an editable file first. No name, figure or photo of the sample stays. The sample is kept under Results and templates for next time."),
     *case_en(6, "A list of hours to a workbook and dashboard", "工时明细 2026.csv", "按部门分析这一年的工时，看哪里在涨，做成表格", "Already picked for you: actual hours, by team first, red from 20 percent", "Dashboard opens the web page, Fine-tune changes an answer", "book.jpg", "Every figure is worked out in a database and compared with its Excel formula. One difference and there is no file. Works without a model."),
     *case_en(7, "A line to a poster", "None; one photo if you have it", "做张海报「十分钟写好周报」 and a line each for time and place", "None", '"make it blue", "phone size", "make it move"', "poster.jpg", "Only your words are on it, and they are read back from the finished picture. Picture, PDF and an editable PowerPoint. Works without a model."),
+    H1("Another design, dense pages, recipes"),
+    P("Settle the content, then the look. Under the result are several designs drawn on your own cover and pages. Click one: the whole deck changes, words and figures stay, and the project keeps it."),
+    pic("play/styles.jpg", "One deck in four designs, one per row: same words, same figures", .95),
+    P("==Dense==: on the plan card, in the row Layout, choose Dense. Every section and table of your papers gets a place. It takes a few minutes more."),
+    P("==Save as a recipe==: for a deck you owe every month. Next month add the new papers and choose the recipe: same pages, same design. The file for a colleague holds no title, file name or figure."),
+    P("==One item more is fine==: drawn for five steps, six this time, so six are drawn, with six notes under them. What does not fit is said, never dropped."),
+    pic("play/grow.jpg", "Five steps on the left, six on the right: the drawing and the notes grow together", .95),
     H1("Working by hand"),
     P("You do not need the Editors on the left for everyday work. Fine-tune on a result opens the right one with everything in it. The menu on the left is the same on every page."),
     H1("Projects, chats and memory"),
     P("A project holds all papers of one matter. It can have many chats, and they share papers, look and memory. Your own memory (role, habits) is used everywhere; a project's memory (scope, decisions, owners, open points) stays in that project."),
     pic("project.jpg", "A project: chats, papers, results and memory in one place", .85),
     H1("Skills and connections"),
-    P("A skill says how one kind of file is made: pages, questions, rules. Twelve are built in. Change them, teach a new one in a line, or add one from a file or a link. Connections fetch papers from folders, internal interfaces, web pages and MCP services. They only read."),
+    P("A skill says how one kind of file is made: pages, questions, rules. Nineteen are built in. Change them, teach a new one in a line, or add one from a file or a link. Connections fetch papers from folders, internal interfaces, web pages and MCP services. They only read."),
     H1("What it will not do"),
     L("==Invent figures.== Each one stands in your papers, or was worked out from them with the sum shown.", "==Decide for you.== Contradictions and open points are listed for you to settle.", "==Send your files around.== Papers, results and memory stay on your computer; only the text needed for writing goes to the model you chose."),
     C("Company content: Ascend models only", "Other providers under Connections are for other content. Everybody uses their own key."),
@@ -223,7 +237,7 @@ def main():
     out = Path(a.parse_args().out)
     out.mkdir(parents=True, exist_ok=True)
     for name, lang, title, sub, body in BOOKS:
-        spec = {"kind": "doc", "meta": {"title": title, "subtitle": sub, "short_title": title, "lang": lang, "date": "2026-12-23", "org": ""}, "style": {"pack": "memo-red"}, "body": body}
+        spec = {"kind": "doc", "meta": {"title": title, "subtitle": sub, "short_title": title, "lang": lang, "date": "2026-12-29", "org": ""}, "style": {"pack": "memo-red"}, "body": body}
         res = engine.render(spec, formats=("docx", "pdf", "png"))
         for k, v in res["files"].items():
             if k.endswith((".docx", ".pdf")):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from . import archetypes as ARCH
@@ -9,7 +10,9 @@ from . import blocks as B
 from . import fonts as FONTS
 from . import iconpick
 from . import layouts as L
+from . import pitch as PITCH
 from . import presets as PR
+from . import stage as STAGE
 from .style import sans_cjk, resolve, css_vars, color_css_vars, slide_style
 from .util import esc, kicker_html, rich, mix, contrast, hex_rgb, luminance, on_color, page_size, SLIDE_W, SLIDE_H
 
@@ -21,6 +24,7 @@ body{font-family:var(--f-body);color:var(--ink);-webkit-font-smoothing:antialias
   font-size:var(--t-body);line-height:1.4;font-kerning:normal}
 .abs{position:absolute}
 em.hl{font-style:normal;font-weight:800;color:var(--hl,var(--accent-text,var(--accent)))}
+.slide.pitch-tpl .cl em.hl,.slide.pitch-tpl .cl-title em.hl,.slide.pitch-tpl .cl-sub em.hl{color:var(--hero-accent)}
 .pk-pitch-light em.hl{color:#1E3557}
 .pk-pitch-light .on-dark em.hl{color:#FFFFFF}
 .pk-huawei-dense em.hl{color:#8F2F28}
@@ -92,7 +96,7 @@ b{font-weight:700}
 .p-note{font-size:var(--t-foot);color:var(--muted);white-space:nowrap}
 .p-head-strip .p-note{color:var(--accent-ink);opacity:.85}
 .p-num{font-family:var(--f-num);font-weight:700;font-size:var(--t-h3);color:var(--accent-ink);padding-right:12px;border-right:1px solid rgba(255,255,255,.5)}
-.p-head-filled .p-num,.p-head-outline .p-num,.p-head-glass .p-num,.p-head-fade .p-num,.p-head-halo .p-num,.p-head-lift .p-num,.p-head-none .p-num,.p-head-bare .p-num{color:var(--accent);border-right-color:var(--line)}
+.p-head-filled .p-num,.p-head-outline .p-num,.p-head-glass .p-num,.p-head-fade .p-num,.p-head-halo .p-num,.p-head-lift .p-num,.p-head-none .p-num,.p-head-top .p-num,.p-head-bare .p-num{color:var(--accent);border-right-color:var(--line)}
 .panel-filled .bl-card,.panel-glass .bl-card{background:var(--paper)}
 .bl-card.bl-s-dot{border-left:4px solid var(--accent)}
 .bl-card .bl-dot{display:none}
@@ -134,6 +138,8 @@ b{font-weight:700}
 .tbl{border-collapse:collapse;table-layout:fixed;color:var(--ink)}
 .tbl th{font-size:calc(var(--t-foot) * var(--fit,1));font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;
   border-bottom:2px solid var(--ink);padding:0 10px;vertical-align:bottom;padding-bottom:8px}
+.tbl.tbl-house th{background:var(--table-header);color:var(--table-header-ink,#FFFFFF);text-transform:none;letter-spacing:0;
+  border-bottom:none;text-align:center;vertical-align:middle;padding-bottom:0}
 .tbl td{border-bottom:1px solid var(--line);padding:0 10px;vertical-align:middle;overflow:hidden}
 .tbl td:first-child,.tbl th:first-child{padding-left:4px}
 .tbl tr.tr-hl td{background:var(--accent-soft)}
@@ -277,6 +283,8 @@ td{font-variant-numeric:tabular-nums}
 .cd-band{flex:none;display:flex;align-items:center;gap:12px;padding:14px 22px;background:var(--accent)}
 .cd-band .cd-title{color:var(--accent-ink)}
 .cd-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:calc(12px * var(--fit,1));padding:calc(20px * var(--fit,1)) 22px calc(18px * var(--fit,1));overflow:hidden}
+.slide.pitch-tpl .cd-wide .cd-in{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px 48px;align-items:start}
+.slide.pitch-tpl .cd-wide .cd-wide-side{display:flex;flex-direction:column;gap:calc(12px * var(--fit,1));min-width:0}
 .cd-head{display:flex;align-items:center;gap:14px}
 .cd-head-stack{flex-direction:column;align-items:flex-start;gap:14px}
 .cd-toprow{display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px}
@@ -286,15 +294,16 @@ td{font-variant-numeric:tabular-nums}
 .cd-surf-dark .cd-ibanner,.cd-surf-accent .cd-ibanner{background:rgba(255,255,255,.07);border-bottom-color:rgba(255,255,255,.14)}
 .cd-surf-dark .cd-title,.cd-surf-dark .cd-val,.cd-surf-accent .cd-title,.cd-surf-accent .cd-val{color:#FFFFFF}
 .cd-surf-dark .cd-num,.cd-surf-accent .cd-num{color:rgba(255,255,255,.86)}
-.cd-surf-dark .cd-text,.cd-surf-dark .cd-pt-t,.cd-surf-dark .cd-lab{color:#CBD5E1}
-.cd-surf-accent .cd-text,.cd-surf-accent .cd-pt-t,.cd-surf-accent .cd-lab{color:#E6FFFA}
+.cd-surf-dark .cd-unit,.cd-surf-dark .cd-text,.cd-surf-dark .cd-pt-t,.cd-surf-dark .cd-lab{color:#CBD5E1}
+.cd-surf-accent .cd-unit,.cd-surf-accent .cd-text,.cd-surf-accent .cd-pt-t,.cd-surf-accent .cd-lab{color:#E6FFFA}
 .cd-surf-dark .cd-tag,.cd-surf-accent .cd-tag{background:rgba(255,255,255,.16);color:#FFFFFF}
 .cd-num{flex:none;font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-h3) * 1.35 * var(--fit,1));color:var(--accent-text,var(--accent));line-height:1}
 .cd-band .cd-num{color:var(--accent-ink)}
 .cd-title{font-size:calc(var(--t-h3) * var(--fit,1));font-weight:700;line-height:1.28;color:var(--ink);min-width:0}
 .cd-fig{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .cd-val{font-family:var(--f-num);font-weight:700;font-size:calc(var(--t-kpi) * .9 * var(--fit,1));line-height:1.1;letter-spacing:-.01em;white-space:nowrap}
-.cd-unit{font-size:.5em;margin-left:3px;color:var(--muted)}
+.cd-unit{font-size:.5em;margin-left:3px}
+.cd:not(.cd-surf-dark):not(.cd-surf-accent) .cd-unit{color:var(--muted)}
 .cd-lab{font-size:calc(var(--t-small) * var(--fit,1));color:var(--muted);line-height:1.35}
 .cd-text{font-size:calc(var(--t-body) * var(--fit,1));line-height:1.5;color:var(--ink)}
 .cd-pts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:calc(7px * var(--fit,1))}
@@ -410,7 +419,7 @@ td{font-variant-numeric:tabular-nums}
 .stmt-dark{position:absolute;inset:0;color:var(--hero-ink);background:var(--hero-bg);--ink:var(--hero-ink);--accent:var(--hero-accent);--accent-text:var(--hero-accent);}
 .st-kicker{font-size:var(--t-small);font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:12px}
 .st-kicker:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--ink)}
-.st-text{font-family:var(--f-display);font-size:calc(var(--t-title) * var(--fit,1));line-height:1.32;margin-top:28px;max-height:300px;overflow:hidden}
+.st-text{font-family:var(--f-display);font-size:calc(var(--t-title) * var(--fit,1));line-height:1.32;margin:calc(28px - .16em) 0 -.16em;padding:.16em 0;max-height:calc(300px + .32em);overflow:hidden}
 .st-note{font-size:var(--t-small);color:var(--muted);margin-top:28px;max-width:640px;line-height:1.5}
 .st-center{display:flex;flex-direction:column}
 .st-center>.st-big{margin-top:auto}
@@ -698,7 +707,12 @@ def join_html(cx, cy, d, st) -> str:
 
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     spec = PR.adapt_spec(spec)
+    if PITCH.of_spec(spec):
+        spec = PITCH.prepare(spec)
     st = resolve(spec.get("style"), live_talk=bool(spec.get("live_talk")))
+    st.pitch_tpl = PITCH.of_spec(spec)
+    if st.pitch_tpl:
+        PITCH.scale_type(st)
     if str((spec.get("meta") or {}).get("lang") or "").lower().startswith("zh"):
         sans_cjk(st)        # Chinese titles and body in a sans face, unless the pack is a serif look
     want_auto_icons = spec.get("auto_icons") is True or (spec.get("auto_icons") is not False and st.auto_icons)
@@ -747,6 +761,11 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                "page_h": page_h}
         layout = s.get("layout", "auto")
         st_s = slide_style(st, i, layout)
+        louder = ""
+        if isinstance(s.get("text_scale"), (int, float)) and 1 < s["text_scale"] <= 1.6:      # studio/taste.py: a page with little on it speaks louder
+            k = float(s["text_scale"])
+            st_s = replace(st_s, t={n: round(v * (1 + (k - 1) * .4 if n in ("title", "cover", "big") else k)) for n, v in st_s.t.items()})
+            louder = "".join(f"--t-{n}:{v}px;" for n, v in st_s.t.items())
         record = {"i": i, "title": s.get("title", ""), "source": s.get("source"), "blocks": []}
         if layout in ARCH.RENDERERS:
             inner = ARCH.render_slide(layout, s, st_s, ctx, i)
@@ -781,8 +800,16 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             record["head"] = [round(v) for v in fr["head"]]
             record["msg"] = [round(v) for v in fr["msg"]] if fr.get("msg") else None
             record["title_px"] = st_s.t.get("title")
-            body = []
+            body, stage, ground, behind = [], STAGE.of(s, st_s), "", ""
+            if stage:                     # depth: a ground behind the page, every block on a sheet in front of it
+                ground, behind = STAGE.ground(stage["kind"], bool(stage.get("flip", i % 2)), fr, st_s,
+                                             lambda w, h: B.img_tag({**(stage.get("image") or {"art": st_s.rng.pick("stage-art", ["skyline", "mountains", "aisles", "facade"])})}, w, h, st_s, ctx))
+                record["stage"] = stage["kind"]
             for (x, y, w, h, b) in placed:
+                if stage and b["type"] not in ("callout", "spacer"):
+                    body.append(STAGE.sheet(x, y, w, h, st_s))
+                    if b["type"] != "image" and B.panel_style(b, st_s) in ("bare", "none"):
+                        x, y, w, h = x + STAGE.BARE_IN, y + STAGE.BARE_IN * .7, w - 2 * STAGE.BARE_IN, h - 1.4 * STAGE.BARE_IN
                 # findings name the spec path (blocks[2] cards), not a CSS class, so a model can repair it
                 k = b.get("_j") if b.get("_j") is not None else next((j for j, o in enumerate(s["blocks"]) if o is b), None)
                 bk = f' data-bk="blocks[{k}] {b["type"]}"' if k is not None else f' data-bk="{b["type"]}"'
@@ -793,20 +820,28 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                 record["blocks"].append({"type": b["type"], "j": b.get("_j"), "box": [round(x), round(y), round(w), round(h)],
                                          "has_source": bool(b.get("source"))})
             body += [join_html(cx, cy, d, st_s) for cx, cy, d in jn]
-            inner = head_html(s, st_s, fr, meta) + msg_html(s, st_s, fr, meta) + "".join(body) + foot_html(s, st_s, fr, i, len(slides), meta)
+            top = head_html(s, st_s, fr, meta) + msg_html(s, st_s, fr, meta)
+            if behind:                    # a deep head: white words, and the contrast check is told what they stand on
+                for cls in ('class="hd', 'class="msg '):
+                    top = top.replace(cls, f'data-bg="{behind}" {cls}', 1)
+                top = f'<div class="stg-head">{top}</div>'
+            inner = ground + top + "".join(body) + foot_html(s, st_s, fr, i, len(slides), meta)
         if s.get("links") and "pre_issues" not in record:
             record["pre_issues"] = [{"rule": "links", "severity": "warn",
                                      "msg": f"layout '{record['layout']}' draws no arrow between blocks; use a layout with panels, or drop links"}]
         record["family"] = L.FAMILY.get(record["layout"], record["layout"])
         info.append(record)
-        s_vars = f' style="{color_css_vars(st_s)}{soft_vars(st_s)}"' if st_s is not st else ""
+        s_vars = f' style="{color_css_vars(st_s)}{soft_vars(st_s)}{louder}"' if st_s is not st else ""
         look = st.pack.get("look")  # a pack built on another pack's look also gets that pack's CSS (hw-vivid on hw-report)
-        parts.append(f'<section class="slide pk-{st.pack["name"]}{" pk-" + look if look and look != st.pack["name"] else ""}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}"{s_vars}>{inner}</section>')
+        cls = f'slide pk-{st.pack["name"]}{" pk-" + look if look and look != st.pack["name"] else ""}'
+        if st.pitch_tpl:
+            cls += f' pitch-tpl dens-{st.density}'
+        parts.append(f'<section class="{cls}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}"{s_vars}>{inner}</section>')
     declared = list(st.pack.get("declared_faces") or ())
     face_css = FONTS.css_faces(declared) if declared else ""
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'
            f'<title>{esc(meta.get("title", "Deck"))}</title>'
-           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{face_css}{BASE_CSS}'
+           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{face_css}{BASE_CSS}{STAGE.CSS}'
            + (f".slide{{height:{page_h}px}}@page{{size:1920px {page_h}px;margin:0}}" if page_h != SLIDE_H else "")
            + '</style></head>'
            f'<body>{"".join(parts)}</body></html>')

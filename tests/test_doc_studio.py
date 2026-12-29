@@ -41,6 +41,9 @@ def test_formats_are_complete_in_both_languages():
         assert F.outline_text(k, "zh") and F.outline_text(k, "en")
     assert F.guess("my weekly report for week 6") == "weekly" and F.guess("会议纪要") == "minutes"
     assert F.guess("训练营学习总结") == "learning" and F.guess("probation self-review") == "probation"
+    assert F.guess("product catalog from the SKU table") == "catalog"
+    assert F.guess("weekly report on the product lineup") == "weekly"
+    assert F.guess("meeting notes for the sales brochure") == "minutes"
 
 
 def test_weekly_notes_are_sorted_into_the_weekly_sections():
@@ -187,6 +190,78 @@ def test_http_flow_without_a_key(tmp_path, monkeypatch, policy):
         v2 = c.get(f"/api/doc/versions/{j['result']['version']}").json()
         assert v2["pack"] == "report-blue" and v2["parent"] == vid
         assert [x["id"] for x in c.get("/api/doc/projects").json()] == [pid]
+    finally:
+        sources.POLICY.clear()
+        sources.POLICY.update(saved)
+
+
+LOOK_ANSWERS = {
+    "family": "Family: series pages with a comparison table",
+    "spread": "Spread: one product per landscape page",
+    "lineup": "Lineup: a grid of cards",
+    "brochure": "Brochure: one portrait page per product",
+}
+
+LAMP_CSV = (
+    "id,name,type,wattage,use\n"
+    "NL-01,Halo Desk,LED,12,Desk task light\n"
+    "NL-02,Arc Floor,LED,18,Reading lamp\n"
+    "NL-03,Cove Strip,LED,24,Cove lighting\n"
+    "NL-04,Beam Spot,LED,30,Accent lighting\n"
+    "NL-05,Well Path,LED,15,Path lighting\n"
+)
+
+
+def test_http_catalog_from_csv_every_look(tmp_path, monkeypatch, policy, needs_browser):
+    """Ordinary CSV through Doc Studio HTTP, every advertised look. No invented specs."""
+    from fastapi.testclient import TestClient
+
+    from deck_engine import sources
+    from deck_engine.studio import app as studio
+    from doc_studio.catalog import LOOKS
+
+    monkeypatch.setenv("DECK_STUDIO_PREWARM", "0")
+    monkeypatch.setattr(studio, "STORE", tmp_path)
+    monkeypatch.setattr(model, "available", lambda: False)
+    saved = dict(sources.POLICY)
+    try:
+        c = TestClient(studio.create_app())
+        prev = c.get("/api/doc/format-preview/catalog.png")
+        assert prev.status_code == 200 and prev.headers["content-type"].startswith("image/png")
+        pid = c.post("/api/doc/projects").json()["id"]
+        up = c.post(f"/api/doc/projects/{pid}/files?filename=lamps.csv", content=LAMP_CSV.encode())
+        assert up.status_code == 200 and up.json()["tables"]
+        note = c.post(f"/api/doc/projects/{pid}/files?filename=about.md",
+                      content=b"Company: Northline Lamps\nEmail: hello@northline.test\n")
+        assert note.status_code == 200
+        j = _wait(c, c.post(f"/api/doc/projects/{pid}/start",
+                            json={"prompt": "Product catalog from the SKU table",
+                                  "format": "catalog", "lang": "en"}).json()["job"])
+        assert j["status"] == "done", j
+        assert LOOKS == ("family", "spread", "lineup", "brochure")
+        for look in LOOKS:
+            j = _wait(c, c.post(f"/api/doc/projects/{pid}/build",
+                                json={"answers": {"q1": LOOK_ANSWERS[look]}}).json()["job"], limit=900)
+            assert j["status"] == "done", (look, j)
+            vid = j["result"]["version"]
+            v = c.get(f"/api/doc/versions/{vid}").json()
+            assert v["fails"] == 0, (look, v.get("issues"))
+            assert v["title"]
+            assert v["outline"]
+            assert v["format"] == "catalog"
+            spec = c.get(f"/api/doc/versions/{vid}/file/spec.json").json()
+            assert spec["kind"] == "catalog" and spec["look"] == look
+            names = [p["name"] for p in spec["products"]]
+            assert names == ["Halo Desk", "Arc Floor", "Cove Strip", "Beam Spot", "Well Path"]
+            assert all(p.get("form") not in ("LED", "led") for p in spec["products"])
+            pdf = c.get(f"/api/doc/versions/{vid}/file/doc.pdf")
+            assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+            html = c.get(f"/api/doc/versions/{vid}/file/doc.html")
+            assert html.status_code == 200
+            body = html.content.decode("utf-8", "replace")
+            for name in names:
+                assert name in body
+            assert "file://" not in body.lower()
     finally:
         sources.POLICY.clear()
         sources.POLICY.update(saved)

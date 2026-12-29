@@ -39,5 +39,30 @@ output: any
 - 标注的名字照稿子上的字写，不写「这里」「框 1」。
 - 图片写明来源和许可；没有许可的只当参考，不进成品。
 
+## Pages
+1. Who sees it, where, and what they should do.
+2. Must appear: words, mark, QR, date and place.
+3. Must not appear.
+4. Sizes and uses: screen, print, phone.
+5. Options side by side, same content, each with a claim.
+6. Marks on the art: exact names and the change.
+7. Pass criteria at real distance.
+8. Decision: which option, which three changes, who, when.
+
+## Questions
+- Where is it used? (screen / print / slides / several)
+- What stage? (no art yet / one draft to change / pick among drafts)
+- Who decides? (the requester / a manager / the customer)
+
+## Rules
+- Say the effect, not "make it nicer".
+- The main thing takes more than half the page.
+- Contrast 4.5:1, body 14 px or more.
+- Brand colour first; red only for the ask.
+- Image source and licence on the page.
+
+## Length
+3 to 8 slides, or 1 to 2 pages of a document.
+
 ## 长度
 3 到 8 页，或 1 到 2 页文档。

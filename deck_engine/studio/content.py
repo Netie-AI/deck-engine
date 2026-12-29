@@ -30,6 +30,10 @@ SECTIONS = {   # what a panel expects to see, per format; a missing one is named
                  ("the cost or price", r"成本|价格|报价|投资|cost|price|budget|investment|RM|\$"),
                  ("the timeline", r"计划|时间|里程碑|timeline|plan|phase|milestone|week|month"),
                  ("the ask", r"决策|批准|ask|decision|approve|next step|签")],
+    "pitch": [("the problem", r"问题|痛点|problem|pain|today|broken|challenge"),
+              ("the solution", r"方案|solution|product|how it works|we built|fix"),
+              ("traction or proof", r"traction|growth|grew|grow|mrr|result|proof|stores|users|revenue|成效|增长"),
+              ("the ask", r"ask|raising|raise|pilot|partner|决策|请|合作")],
 }
 
 

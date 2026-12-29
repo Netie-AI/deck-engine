@@ -18,6 +18,7 @@ def kind(f: dict) -> str:
     return EXT.get(Path(f["name"]).suffix.lower()) or f.get("looks") or any_sample.kind_of(f["name"]) or ""
 
 
+LOOKS = re.compile(r"一句话多种页面|多种页面|四种?(?:版式|样子|风格)|one[\s-]?line.{0,12}many[\s-]?pages|four (?:looks|styles|pages)", re.I)
 FILM = r"(?:短片|短视频|小视频|宣传片|视频(?!会议|号|通话|监控))(?!的?(?:海报|脚本|文案))|\b(?:film|video|reel)\b(?! (?:call|conference|meeting|wall))"
 WORDS = (("poster", r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|poster|flyer|greeting card"), ("deck", r"胶片|幻灯|答辩|汇报材料|ppt|slides?\b|deck|presentation|keynote"), ("film", FILM), ("deck", "宣传"), ("sheet", r"表格|台账|清单表|工作簿|excel|xlsx|spreadsheet|workbook|培训计划"),
          ("app", r"看板|应用|小工具|仪表盘|系统|dashboard|\bapp\b|网页"), ("doc", r"文档|word|docx|报告|纪要|周报|总结|方案书|脚本|文案|讲稿|发言稿|minutes|report|memo|letter|邮件"))
@@ -38,6 +39,7 @@ You get the message, their files with the first lines, the projects they have, t
 - "about": one sentence: whose work or what matter the file is about, who reads it, what it must achieve. Say only what message, files or memory tell; leave the rest out.
 - "request": the request written out properly in 1 to 3 sentences, in the language of the message, with audience, length and stress when they are known.
 - "kind": the slug of the known kind of work that fits, else "".
+- "一句话多种页面" (or four looks from one sentence) is a deck of four thumbnails, never a poster.
 - "way": "same" only when they want the format of an existing file, else "new". "sample": the name of that file.
 - "project": the id of the project this belongs to when names, customer or matter agree clearly, else "". "why": the word that shows it.
 - "questions": at most 3 things that change the result and that nothing here answers, each with 2 to 4 likely answers, the likeliest first. Never ask what a default settles (colours, fonts, number of pages). No question is a good answer.
@@ -63,12 +65,16 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     """files: [{id, name, head}]; projects: [{id, name, about}]; runs: finished files of this project, newest first."""
     t = text.strip()
     said = skillbook.match(store, t, None)
-    skill = next(iter(said or ([] if SAME.search(t) else skillbook.match(store, " ".join(f["name"] for f in files), None))), None)
+    names = " ".join(f["name"] for f in files)              # the name of a paper says what it is; a word inside it ("training") does not say what to make
+    skill = next(iter(said or ([] if SAME.search(t) else skillbook.match(store, names, None))), None)
     goal = re.search(r"(?:[做弄变转改]成|生成|\b(?:in)?to an?\b)(.+)", t, re.I)
     first = sorted((m.start(), i, k) for i, (k, p) in enumerate(WORDS) for m in [goal and re.search(p, goal[1], re.I)] if m)      # "做成胶片，封面放那张海报" is a deck
     clause = re.split(r"[，,。；;\n]", t)[0].strip(" ！!？?的吧")
     last_word = next((k for k, p in ENDS if re.search(rf"(?:{p})$", clause, re.I)), None) if re.search(r"[\u3400-\u9fff]", clause) else None
     make = first[0][2] if first else last_word or next((k for k, p in WORDS if re.search(p, t, re.I)), None)
+    looks = bool(LOOKS.search(t))
+    if looks:
+        make = "deck"
     named = bool(make)
     same, last = bool(SAME.search(t)), bool(LAST.search(t)) and bool(runs)
     if not make and skill and skill.get("output") in MAKES:
@@ -105,9 +111,9 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         hay = words(t + " " + " ".join(f["name"] for f in files)) - words("项目 胶片 报告 材料 帮我 一个 做个 周报 评审 分析")
         score = sorted(((len(hay & words(p["name"] + " " + (p.get("about") or ""))), p) for p in projects), key=lambda x: -x[0])
         near = score[0][1] if score and score[0][0] >= 2 else None
-    return {"make": make or "deck", "sure": bool(make), "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
+    return {"make": make or "deck", "sure": bool(make), "looks": looks, "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
             "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": int(m[2] or m[1]) if m and 2 <= int(m[2] or m[1]) <= 24 else None,
-            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
+            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal", "acceptance", "boq", "delivery-plan", "po-pack", "risk-register", "sow"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
 
 
 def understand(text: str, files: list[dict], projects: list[dict], store: Path, known: str = "", runs: list[dict] = (), here: str = "", ask=None) -> dict:
@@ -128,9 +134,11 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
                       + f"\n\nRemembered:\n{known or 'nothing'}\n\nFirst reading by rules:\n{json.dumps({k: b[k] for k in ('make', 'kind', 'way', 'title', 'project', 'lang')}, ensure_ascii=False)}", "make")
         except Exception as e:                      # no network, a wrong key: the reading by rules stands, and the card says so
             got, b["no_model"] = {}, str(e)[:200]
-        if got.get("make") in MAKES and (not b["sure"] or got["make"] != "deck"):
+        if got.get("make") in MAKES and (not b["sure"] or got["make"] != "deck") and not LOOKS.search(text):
             b["make"] = got["make"] if not b["sure"] else b["make"]
         for k in ("title", "about", "request"):
+            if k == "request" and LOOKS.search(text):
+                continue
             b[k] = str(got.get(k) or b[k])[:600]
         if not b["told"] and not b.get("no_model"):                       # the kind was read off a file name: the model has seen more
             b["kind"] = got["kind"] if got.get("kind") in skills else ""
@@ -142,9 +150,15 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
                 b.update(way="same", sample=f["id"], make=b["make"] if b["sure"] and Path(f["name"]).suffix.lower() not in EXT else kind(f) or b["make"])
         if not here and any(p["id"] == got.get("project") for p in projects):
             b.update(project=got["project"], why=str(got.get("why") or "")[:40], wants_project=True)
-        b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3] if b.get("no_model") and b["kind"] else [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]
+        b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")[:3] if b.get("no_model") and b["kind"] else [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]
     elif b["kind"]:
-        b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]))[:3]
+        b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")[:3]
+    if LOOKS.search(text) or b.get("looks"):
+        b["make"] = "deck"
+        b["sure"] = True
+        b["looks"] = True
+        if not LOOKS.search(b.get("request") or ""):
+            b["request"] = text.strip()[:600]
     if b["make"] == "poster":                   # the words on it are all there is: nothing to ask, no project needed
         from media_engine import plan as poster
         from . import lanes
@@ -160,6 +174,19 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
     if not b["title"]:
         b["title"] = _short(text) or MAKES[b["make"]]
     b["kind_name"] = skills[b["kind"]]["name"] if b["kind"] in skills else ""
+    from .. import recipe as RC
+    if b["make"] == "deck" and (rc := RC.find(store, text)):
+        b.update(recipe=rc["id"], way="same", sample="")
+        return b
+    from .. import same_learn as SL
+    picked = SL.match_text(store, text)
+    if picked:
+        ap = SL.apply_pick(store, picked["id"])
+        if ap.get("class") == "style":
+            b["look"] = ap.get("look") or {}
+        else:
+            b["kind"] = ap["id"]
+            b["kind_name"] = ap.get("zh") or picked.get("zh") or b["kind_name"]
     return b
 
 

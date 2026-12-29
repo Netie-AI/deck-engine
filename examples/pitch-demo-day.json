@@ -1,0 +1,143 @@
+{
+  "kind": "deck",
+  "story": "pitch-demo-day",
+  "auto_icons": true,
+  "meta": {
+    "title": "Lumen Route: flowers that still arrive cold",
+    "org": "Lumen Route (fictional)",
+    "date": "December 2026",
+    "label": "Example data, not real",
+    "lang": "en",
+    "source": "Fictional example. Lumen Route is not a real company."
+  },
+  "style": {"pack": "consult", "density": "airy", "seed": 4, "icon_set": "lucide"},
+  "slides": [
+    {
+      "beat": "purpose",
+      "layout": "hero_image",
+      "kicker": "Lumen Route  ·  demo day",
+      "title": "Last-mile routes florists can run",
+      "subtitle": "A morning plan for vans that carry flowers, not parcels. Fictional company, example deck.",
+      "image": {"art": "road", "hero": true},
+      "facts": [
+        {"icon": "leaf", "label": "Who", "text": "City florists with 2 to 8 vans"},
+        {"icon": "route", "label": "Job", "text": "A cold route before 9am"},
+        {"icon": "truck", "label": "Now", "text": "41 shops, 12% fewer late drops"}
+      ]
+    },
+    {
+      "beat": "problem",
+      "layout": "spotlight",
+      "kicker": "The problem",
+      "title": "A florist route is not a parcel route",
+      "image": {"art": "mesh", "kind": "art"},
+      "blocks": [
+        {"type": "cards", "items": [
+          {"icon": "clock", "title": "The 9am window",
+           "text": "A late van is a dead order.",
+           "points": ["Heat kills the load"]},
+          {"icon": "map", "title": "Maps that ignore the vase",
+           "text": "Parcel tools pack by stop count, not stem life.",
+           "points": ["No cold-box rule"]},
+          {"icon": "alert", "title": "The owner is the planner",
+           "text": "Someone who should be in the shop draws the run.",
+           "points": ["Forty minutes every dawn"],
+           "highlight": true}
+        ]},
+        {"type": "callout", "label": "Why it matters", "text": "A florist route is timed to stem life, not to stop count."}
+      ]
+    },
+    {
+      "beat": "solution",
+      "layout": "columns",
+      "kicker": "The solution",
+      "title": "A cold route before the shop opens",
+      "blocks": [
+        {"type": "cards", "items": [
+          {"icon": "route", "title": "Plan at 6am",
+           "text": "Orders in, a route that keeps stems cold.",
+           "points": ["Wedding stops first"]},
+          {"icon": "truck", "title": "One tap when a van drops",
+           "text": "A sick driver: the run splits. The shop does not redraw it.",
+           "points": ["The owner stays in the shop"]},
+          {"icon": "leaf", "title": "Built for flowers",
+           "text": "Not a parcel tool with a green logo.",
+           "points": ["Stem life on the stop"]}
+        ]},
+        {"type": "callout", "label": "So what", "text": "The shop stays in the shop. The route keeps stems cold."}
+      ]
+    },
+    {
+      "beat": "product",
+      "layout": "process_icons",
+      "kicker": "How it works",
+      "title": "Orders in at dawn, a route on the phone",
+      "blocks": [
+        {"type": "diagram", "diagram": "process", "steps": [
+          {"label": "Pull the orders", "icon": "document",
+           "text": "The shop sheet lands at 5:30.",
+           "items": ["Stops, windows, stem type"]},
+          {"label": "Build the run", "icon": "route",
+           "text": "One route per van.",
+           "items": ["Cold-first, not shortest"]},
+          {"label": "Drive it", "icon": "phone",
+           "text": "The driver sees the next door.",
+           "items": ["The shop sees the van"]}
+        ]},
+        {"type": "callout", "label": "Dawn", "text": "The sheet lands at 5:30. The run is on the phone by 6."}
+      ]
+    },
+    {
+      "beat": "traction",
+      "layout": "kpi_icons",
+      "kicker": "Traction",
+      "title": "Late drops fell ==12%== in eight weeks",
+      "source": "Fictional example: 41 florist shops, eight-week window.",
+      "blocks": [
+        {"type": "kpis", "items": [
+          {"icon": "leaf", "label": "Shops live", "value": "41", "delta": "+11 this quarter"},
+          {"icon": "truck", "label": "Late drops", "value": "12", "unit": "%", "delta": "fewer vs baseline", "good": false},
+          {"icon": "clock", "label": "Dawn planning", "value": "9", "unit": "min", "foot": "was about 40"},
+          {"icon": "coin", "label": "MRR", "value": "18", "unit": "k"}
+        ]}
+      ]
+    },
+    {
+      "beat": "team",
+      "layout": "stack",
+      "kicker": "The team",
+      "title": "A florist, a router, a driver coach",
+      "blocks": [
+        {"type": "cards", "cols": 1, "items": [
+          {"icon": "user-check", "title": "Jonas Hale",
+           "text": "CEO. Ran a 6-van florist for eight years.",
+           "points": ["Still walks a shop on Fridays", "Owns the first 80 shops"]},
+          {"icon": "route", "title": "Mei Zhao",
+           "text": "Routing. Shipped the 6am plan and the split-on-sick run.",
+           "points": ["Cold-first, not shortest", "Phone-first for drivers"]},
+          {"icon": "truck", "title": "Rafa Diaz",
+           "text": "Shops. 41 live, late drops down 12%.",
+           "points": ["On the dock at 5:30", "Coaches the first week"]}
+        ]},
+        {"type": "callout", "label": "Who sells", "text": "A florist who still walks a shop. Coaches on the dock at dawn."}
+      ]
+    },
+    {
+      "beat": "ask",
+      "layout": "closing",
+      "kicker": "The ask",
+      "title": "We are raising ==900k== to reach 80 shops",
+      "subtitle": "Seed. Fictional example, not a real raise.",
+      "kpis": [
+        {"value": "900", "unit": "k", "label": "Seed ask"},
+        {"value": "80", "label": "Shops at month 12"},
+        {"value": "12", "unit": "%", "label": "Fewer late drops"}
+      ],
+      "items": [
+        {"icon": "users", "title": "400k shop team", "text": "Four coaches on the dock at dawn.", "owner": "Shops", "date": "M1"},
+        {"icon": "route", "title": "300k routing", "text": "Two engineers on the 6am plan.", "owner": "Product", "date": "M1"},
+        {"icon": "map", "title": "200k second city", "text": "A lead who has run vans.", "owner": "CEO", "date": "M6"}
+      ]
+    }
+  ]
+}

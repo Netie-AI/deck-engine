@@ -48,6 +48,13 @@ def _say_to(path: Path) -> None:
     sys.stdout = sys.stderr = open(path, "a", encoding="utf-8", buffering=1)
 
 
+def _word_templates() -> None:
+    """python-docx opens docx/parts/../templates; in the one file the folder parts does not exist, and only Windows does not mind."""
+    base = Path(getattr(sys, "_MEIPASS", "") or "/nowhere") / "docx"
+    if (base / "templates").is_dir():
+        (base / "parts").mkdir(exist_ok=True)
+
+
 def _splash_off() -> None:
     try:
         import pyi_splash
@@ -74,12 +81,23 @@ def _free(port: int) -> bool:
 
 
 def selftest() -> int:
+    print("selftest start", flush=True)
     os.environ.setdefault("DECK_STUDIO_PREWARM", "0")
     store = Path(tempfile.mkdtemp(prefix="netiedeck-selftest-"))
     os.environ["DECK_STUDIO_STORE"] = str(store)
     os.environ["DECK_STUDIO_ENV"] = "off"
     from fastapi.testclient import TestClient
     from deck_engine.studio import app as studio
+    from deck_engine.studio.dsh_plugin import mcp as dsh_mcp
+    from deck_engine.studio.dsh_plugin.install import bundled
+    assert bundled()["skill"] and bundled()["cmd"], "dsh plugin data missing from the exe"
+    init = dsh_mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                           "params": {"protocolVersion": dsh_mcp.PROTOCOL}})
+    assert init["result"]["protocolVersion"] == dsh_mcp.PROTOCOL
+    listed = dsh_mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    mcp_names = {t["name"] for t in listed["result"]["tools"]}
+    assert "deck_build" in mcp_names and "deck_edit" in mcp_names
+    print(f"OK dsh-mcp: {len(mcp_names)} tools, skill bundled")
     c = TestClient(studio.create_app())
     info = c.get("/api/info").json()
     assert info["packs"], "no style packs bundled"
@@ -224,6 +242,14 @@ def _self_update():
 
 def main() -> int:
     _site_config()
+    _word_templates()
+    if "--dsh-mcp" in sys.argv:
+        from deck_engine.studio.dsh_plugin.mcp import main as mcp_main
+        return mcp_main()
+    if "--dsh-install" in sys.argv:
+        from deck_engine.studio.dsh_plugin.install import main as dsh_main
+        extra = [x for x in sys.argv[1:] if x != "--dsh-install"]
+        return dsh_main(["install", *extra])
     ap = argparse.ArgumentParser(prog="NetieDeck")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--merge", metavar="FOLDER", help="owner: merge the zips colleagues gave back into a new cases-pack")
@@ -233,14 +259,23 @@ def main() -> int:
     tray_on = os.name == "nt" and FROZEN
     store = Path(os.environ.get("DECK_STUDIO_STORE") or Path.home() / ".deck-studio")
     if a.selftest:
+        p = Path("selftest.txt")
+        p.write_text("selftest start\n", encoding="utf-8")
         if tray_on:
-            Path("selftest.txt").unlink(missing_ok=True)
-            _say_to(Path("selftest.txt"))
+            _say_to(p)
+        print("selftest start", flush=True)
         try:
             return selftest()
         except BaseException:
             import traceback
-            traceback.print_exc()
+            msg = traceback.format_exc()
+            print(msg, flush=True)
+            try:
+                p = Path("selftest.txt")
+                was = p.read_text("utf-8") if p.is_file() else ""
+                p.write_text(was + msg, encoding="utf-8")
+            except Exception:
+                pass
             return 1
         finally:
             _splash_off()

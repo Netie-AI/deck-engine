@@ -42,6 +42,8 @@ MARK_JS = r"""
     let x0 = Math.min(...rs.map(r => r.left)) - p, y0 = Math.min(...rs.map(r => r.top)) - p, x1 = Math.max(...rs.map(r => r.right)) + p, y1 = Math.max(...rs.map(r => r.bottom)) + p;
     x0 = Math.max(clip.x + 3, x0); y0 = Math.max(clip.y + 3, y0); x1 = Math.min(clip.x + clip.width - 3, x1); y1 = Math.min(clip.y + clip.height - 3, y1);
     if (x1 - x0 < 8 || y1 - y0 < 8) { missing.push([].concat(m.on)[0] + ' is outside the picture'); continue; }
+    if (m.how === 'circle') { const r = rs[0], at = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);      // a button under something else cannot be pressed
+      if (!at || !(els[0].contains(at) || at.contains(els[0]) && at.closest('button,a,label') === els[0].closest('button,a,label') && at !== document.body)) { missing.push([].concat(m.on)[0] + ' is covered by something'); continue; } }
     const g = el('g', {}, svg), st = {fill: 'none', stroke: RED, 'stroke-width': 3};
     if (m.how === 'circle') el('ellipse', {cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, rx: (x1 - x0) / 2 + 8, ry: (y1 - y0) / 2 + 7, ...st, 'stroke-width': 3.5}, g);
     else if (m.how === 'high') { const d = document.createElement('div'); d.className = 'ghigh'; d.style.cssText = `position:fixed;left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px;background:#FFE76B;mix-blend-mode:multiply;border-radius:6px;z-index:99998;pointer-events:none`; document.body.append(d); }

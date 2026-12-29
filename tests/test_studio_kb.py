@@ -71,7 +71,7 @@ def test_sync_pulls_only_what_changed_and_sends_the_token(tmp_path, monkeypatch)
             seen.append((u.path, q, self.headers.get("X-Hub-Token")))
             if u.path == "/api/sync":
                 rows = [] if q.get("since") == "1000" else [{"kind": "template", "id": "j1", "n": 1, "mtime": 5,
-                                                             "origin": {"owner": "01000354", "collection": "deck-engine"}}]
+                                                             "origin": {"owner": "00000001", "collection": "deck-engine"}}]
                 body = _json.dumps({"now": 1000, "templates": rows}).encode()
             elif u.path == "/api/tplspec":
                 body = _json.dumps({"id": "p001", "slots": [], "counts": {"title": 1}, "score": {"total": 88},
@@ -98,7 +98,7 @@ def test_sync_pulls_only_what_changed_and_sends_the_token(tmp_path, monkeypatch)
         d = tmp_path / "kb" / "hub" / "j1"
         assert {p.name for p in d.iterdir()} == {"p001.json", "p001.blank.jpg", "p001.slots.jpg", "p001.guide.jpg"}
         spec = _json.loads((d / "p001.json").read_text("utf-8"))
-        assert spec["origin"]["owner"] == "01000354"           # who it came from travels with it
+        assert spec["origin"]["owner"] == "00000001"           # who it came from travels with it
         assert all(t == "personal-token" for _, _, t in seen)  # header only
         assert all("personal-token" not in _json.dumps(q) for _, q, _ in seen)
         assert kb.sync(tmp_path, log=lambda *_: None)["pages"] == 0   # second run: nothing changed

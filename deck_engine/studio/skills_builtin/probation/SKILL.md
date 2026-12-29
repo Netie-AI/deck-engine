@@ -40,5 +40,31 @@ output: deck
 - 不足要真实具体，不写"太追求完美"这类套话。
 - 第一人称，朴实，少形容词。
 
+## Pages
+1. Cover and one-line self-review.
+2. Role and probation goals: source and how they are measured.
+3. Goals table: goal, result, evidence, status.
+4. One result: background, what I did, before and after.
+5. A second result: the problem and the decision.
+6. Skill growth: what I can do alone now.
+7. Collaboration and specific feedback.
+8. Gaps: one or two real misses, cause, fix.
+9. Next six months: goals and milestones.
+10. Support needed and a close.
+
+## Questions
+- What should the panel remember? (one project result / I learn fast / I solved a hard problem / team contribution)
+- What evidence can you show? (figures / deliverables / feedback / a test or certificate)
+- How long is the talk? (under 10 minutes / 15 to 20 / 30)
+
+## Rules
+- Separate what I did from what the team did.
+- Every result has evidence; no guessed figures.
+- Gaps are specific, not "I am a perfectionist".
+- First person, plain words.
+
+## Length
+10 to 12 pages.
+
 ## 长度
 10 到 12 页。

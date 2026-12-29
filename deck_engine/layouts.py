@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import archetypes as ARCH
 from . import blocks as B
-from .util import SLIDE_W, SLIDE_H, Rng, contrast, esc, kicker_html, rich, est_lines, hex_rgb
+from .util import SLIDE_W, SLIDE_H, Rng, contrast, esc, kicker_html, rich, est_lines, hex_rgb, text_width
 
 ARCH_CONTENT = tuple(x for x in ARCH.ALL_ARCHETYPES if x not in ("sky-banner-cover", "glass-card-agenda"))
 ARCH_FULL = ("sky-banner-cover", "glass-card-agenda")
@@ -92,11 +92,12 @@ def frame(slide, st):
     my = st.pack.get("margin_y")   # a pack may set its own top and bottom margin (hw-report: 52 over 90 at the sides)
     top = my if my else m * (0.6 if st.density == "packed" else 0.75 if st.density == "dense" else 0.85)
     right_reserved = 0
-    if st.chrome.get("tabs_bar"):
-        pass   # the tabs sit in a slim bar above the head, the title keeps the full width
+    label = slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail") and not (st.chrome.get("tabs") and slide.get("_tabs"))      # html.head_html writes it in the corner
+    if st.chrome.get("tabs_bar"):       # the tabs sit in a slim bar above the head, the title keeps the full width but for a label in the corner
+        right_reserved = text_width(str(slide["kicker"]), st.t["foot"]) * 1.2 + 36 if label else 0
     elif st.chrome.get("tabs") and slide.get("_tabs"):
         right_reserved = 120 * len(slide["_tabs"]) + 20
-    elif slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail"):
+    elif label:
         right_reserved = 280
     if logo_place(st) == "top-right" and not (st.chrome.get("tabs") and slide.get("_tabs")):
         right_reserved = max(right_reserved, LOGO_HEAD[0] + 24 + (300 if slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail") else 0))
@@ -323,6 +324,7 @@ def L_dashboard(s, box, st):
         out.append((x, y, w, kh, k[0]))
         y += kh + st.gap
         h -= kh + st.gap
+        rest = k[1:] + rest
     if not rest:
         return out
     main, side = rest[0], rest[1:]
@@ -483,6 +485,8 @@ def L_grid(s, box, st):
 
 def L_split(s, box, st):
     bl, box, out = _peel_callout(s["blocks"], box, st)
+    if not bl:
+        return out   # peeled callout already in out; nothing left to split
     if len(bl) == 1:
         return out + [(*box, bl[0])]
     wts = [b.get("weight") for b in bl[:2]]
@@ -592,6 +596,8 @@ def _as_cards_block(bl: list[dict], icon_size: int = 56, connect: str | None = N
 def L_icon_grid(s, box, st):
     """3 to 6 cards in a balanced grid, each carrying a large icon tile/badge, title and concise copy."""
     bl, box, out = _peel_callout(s["blocks"], box, st)
+    if not bl:
+        return out
     x, y, w, h = box
     kpis = [b for b in bl if b["type"] == "kpis"]
     if kpis and len(bl) > 1:
@@ -620,6 +626,7 @@ def L_kpi_icons(s, box, st):
     rest = [b for b in bl if b not in k_blocks]
     if not k_blocks:
         return out + vstack(bl, box, st)
+    rest = k_blocks[1:] + rest
     kb = dict(k_blocks[0], icon_tile=b_tile if (b_tile := k_blocks[0].get("icon_tile")) is not None else True, _j=k_blocks[0].get("_j"))
     if st.card != "none" and "style" not in kb:
         kb["style"] = "card"
@@ -652,6 +659,8 @@ def L_kpi_icons(s, box, st):
 def L_process_icons(s, box, st):
     """3 to 6 connected process steps (chevrons or arrow-joined icon cards), plus optional support below."""
     bl, box, out = _peel_callout(s["blocks"], box, st)
+    if not bl:
+        return out
     x, y, w, h = box
     diag = next((b for b in bl if b["type"] == "diagram" and b.get("diagram") == "process"), None)
     if diag is not None:
@@ -680,6 +689,8 @@ def L_process_icons(s, box, st):
 def L_chart_callout(s, box, st):
     """One highlighted message chart paired with 2 to 3 icon insight cards on the side."""
     bl, box, out = _peel_callout(s["blocks"], box, st)
+    if not bl:
+        return out
     chart = next((b for b in bl if b["type"] == "chart"), bl[0])
     if chart["type"] == "chart" and "highlight" not in chart and isinstance(chart.get("values"), list) and len(chart["values"]) >= 2:
         vals = [v if isinstance(v, (int, float)) else float("-inf") for v in chart["values"]]
@@ -839,6 +850,10 @@ def _snug(placed, st):
             if need > 0 and h > need * SNUG:
                 nh = max(need, h * 0.5)
                 y, h = y + (h - nh) / 2, nh
+        elif getattr(st, "pitch_tpl", None) and st.density == "airy" and t == "cards" and not b.get("rows"):
+            need = B.min_height(b, w, st)
+            if need > 0 and h > need * SNUG:
+                h = min(h, need * 1.35)
         out.append((x, y, w, h, b))
     return out
 
@@ -1284,7 +1299,10 @@ def _ground(boxes: list, k: int) -> str:
         if not meets:
             continue
         sp = b.get("shape")
-        fill = sp.get("fill") if isinstance(sp, dict) and sp.get("kind", "rect") != "ellipse" and sp.get("opacity") in (None, 1) else None
+        oval = (sp.get("kind") if isinstance(sp, dict) else sp) == "ellipse"
+        fill = (sp.get("fill") if isinstance(sp, dict) and sp.get("opacity") in (None, 1) else b.get("fill") if isinstance(sp, str) and b.get("opacity") in (None, 1) else None) or None
+        if oval and abs(a + d / 2 - x - w / 2) + abs(c + e / 2 - y - h / 2) > .02:      # a circle is known ground for the words in its middle only
+            fill = None
         if b.get("image") or not (a <= x + .002 and c <= y + .002 and a + d >= x + w - .002 and c + e >= y + h - .002):
             if b.get("image") or fill:
                 return ""
@@ -1313,7 +1331,8 @@ def F_canvas(s, st, ctx):
         out.append(f'<div style="position:absolute;left:0;top:0">{B.img_tag(dict(bg, fit=bg.get("fit", "cover")), SLIDE_W, PH, st, ctx)}</div>')
     for k, bx in enumerate(s.get("boxes") or []):
         x, y = float(bx.get("x", 0)) * SLIDE_W, float(bx.get("y", 0)) * PH
-        w, h = max(8.0, float(bx.get("w", 0.2)) * SLIDE_W), max(8.0, float(bx.get("h", 0.1)) * PH)
+        thin = 1.0 if bx.get("shape") and "text" not in bx and not bx.get("paras") else 8.0   # a hairline is a shape: 8px made it a bar
+        w, h = max(thin, float(bx.get("w", 0.2)) * SLIDE_W), max(thin, float(bx.get("h", 0.1)) * PH)
         pos = f"left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{h:.0f}px"
         tag = f'data-bk="boxes[{k}] {esc(bx.get("role", "text"))}"'
         if bx.get("backing"):  # a quiet card under a chart or text that sits on busy art (native shape in PPTX)
@@ -1354,13 +1373,18 @@ def F_canvas(s, st, ctx):
             fmin = f' data-fit-min="{float(bx["fit_min"]):.2f}"' if bx.get("fit_min") else ""
             text = str(bx.get("text", "")).replace("\x0b", "\n")
             if bx.get("paras"):
-                body = _canvas_paras(bx["paras"])
+                body = _canvas_paras(bx["paras"], size, color)
             elif bx.get("bullets"):   # editor shorthand: one bullet per line, each its own native paragraph
-                body = _canvas_paras([{"t": ln, "bullet": "\u2022"} for ln in text.split("\n") if ln.strip()])
+                body = _canvas_paras([{"t": ln, "bullet": "\u2022"} for ln in text.split("\n") if ln.strip()], size, color)
             else:
                 body = rich(text)
-            out.append(f'<div class="abs cvs-t" {tag} data-fit{fmin} style="{pos};display:flex;align-items:{valign};'
-                       f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}">'
+            rot = ""
+            if _isnum(bx.get("rotate")) and abs(float(bx["rotate"])) >= 1:
+                rot = f";transform:rotate({float(bx['rotate']):.1f}deg);transform-origin:center center"
+            if bx.get("vert") in ("vert", "eaVert", "vert270"):
+                extra += "writing-mode:vertical-rl;"
+            out.append(f'<div class="abs cvs-t" {tag} data-fit{fmin} style="{pos};overflow:hidden;display:flex;align-items:{valign};'
+                       f'justify-content:{ {"left": "flex-start", "center": "center", "right": "flex-end"}[align]}{rot}">'
                        f'<div data-x="text"{under}{ground} style="font-size:calc({size:.1f}px*var(--fit,1));line-height:{line:g};color:{color};font-weight:{weight};'
                        f'text-align:{align};white-space:{wrap};width:100%;{extra}">{body}</div></div>')
     out.append("</div>")
@@ -1379,6 +1403,17 @@ BOX_SHAPES = ("rect", "round", "ellipse")
 
 def _isnum(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _row_shares(rows: list) -> list[float]:
+    """Row height shares. A stored 0 is missing, not a full share of 1 (that collapsed the real rows)."""
+    vals = [float(r["h"]) if isinstance(r, dict) and _isnum(r.get("h")) else None for r in rows]
+    if not vals:
+        return []
+    if all(v is None or v <= 0 for v in vals):
+        return [1.0] * len(vals)
+    avg = sum(v for v in vals if v and v > 0) / max(1, sum(1 for v in vals if v and v > 0))
+    return [v if v and v > 0 else avg for v in vals]
 
 
 def _box_face(bx: dict, w: float, h: float) -> str:
@@ -1403,9 +1438,27 @@ def _box_face(bx: dict, w: float, h: float) -> str:
     return ";".join(css)
 
 
-def _canvas_paras(paras: list) -> str:
+def _canvas_run_html(p: dict, size: float, color: str) -> str:
+    """A paragraph's text: per-run size, colour and weight when the original mixed them in one box."""
+    if p.get("runs"):
+        parts = []
+        for r in p["runs"]:
+            st = []
+            if r.get("px") and abs(float(r["px"]) - size) > 0.5:
+                st.append(f"font-size:calc({float(r['px']):.1f}px*var(--fit,1))")
+            if r.get("color") and r["color"] != color:
+                st.append(f"color:{r['color']}")
+            if r.get("bold"):
+                st.append("font-weight:700")
+            inner = rich(str(r.get("t", "")).replace(chr(11), chr(10)))
+            parts.append(f'<span style="{";".join(st)}">{inner}</span>' if st else inner)
+        return "".join(parts)
+    return rich(str(p.get("t", "")).replace(chr(11), chr(10)))
+
+
+def _canvas_paras(paras: list, size: float = 24.0, color: str = "") -> str:
     """Paragraphs of a canvas text box with their bullets (drawn by CSS, written natively in the PPTX) and levels; a
-    soft line break (\\n) stays inside its paragraph."""
+    soft line break (\\n) stays inside its paragraph. A paragraph may keep its own size, colour and alignment."""
     out = []
     for p in paras:
         lvl = max(0, min(8, int(p.get("level") or 0)))
@@ -1432,7 +1485,13 @@ def _canvas_paras(paras: list) -> str:
         if p.get("bullet_size"):
             css += f";--bu-s:{float(p['bullet_size']):.3f}"
             attrs += f' data-bus="{float(p["bullet_size"]):.3f}"'
-        out.append(f'<div class="cvs-p"{attrs} style="{css}">{rich(str(p.get("t", "")).replace(chr(11), chr(10)))}</div>')
+        if p.get("size") and abs(float(p["size"]) - size) > 0.5:
+            css += f";font-size:calc({float(p['size']):.1f}px*var(--fit,1))"
+        if p.get("color") and p["color"] != color:
+            css += f";color:{p['color']}"
+        if p.get("align") in ("left", "center", "right"):
+            css += f";text-align:{p['align']}"
+        out.append(f'<div class="cvs-p"{attrs} style="{css}">{_canvas_run_html(p, size, color)}</div>')
     return "".join(out)
 
 
@@ -1473,10 +1532,11 @@ def _canvas_table(t: dict, w: float, h: float, st) -> str:
     tot = sum(cols) or 1.0
     colgroup = "".join(f'<col style="width:{c / tot * w:.1f}px">' for c in cols)
     rows = t.get("rows") or []
-    htot = sum(float(r.get("h") or 1) for r in rows) or 1.0
+    shares = _row_shares(rows)
+    htot = sum(shares) or 1.0
     body = []
-    for r in rows:
-        rh = float(r.get("h") or 1) / htot * h
+    for r, share in zip(rows, shares):
+        rh = share / htot * h
         tds = []
         for c in r.get("cells") or []:
             if c.get("spanned"):

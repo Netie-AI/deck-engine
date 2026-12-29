@@ -117,6 +117,53 @@ Edit loop: every change goes to `POST /preview`, which builds, fits and governs 
 shoots JPEGs only of slides whose content changed (selected slide first). A big deck loads in two
 passes: 12 slides, then the rest. Generate: from data through `/compose` (no model), or paste a
 spec a model wrote from the `/skills` prompt. The engine still calls no model (law 3).
+The tile at the top left is the menu of the other Netie apps. `DECK_SUITE_FILE` names their list (`suite.json`, written by
+Netie Crew's page "Netie apps"; contract `docs/SUITE.md` there) and `GET /studio/suite.json` gives what is clean in it. Unset, or
+with fewer than two apps, the tile and "Deck Studio" stand there. There is no sign-in here, so everybody who can open the page
+sees every app of that file. `studio/netie-bar/` and `deck_engine/suite_list.py` are Netie Crew's own files: never edit a copy.
+The page has the one Netie look, light and dark as the system says. Colours, sizes and weights come only from the tokens at its
+top; a slide keeps its own colours. `tests/test_app_switcher.py` holds all of this.
+
+## Panorama and bloom
+
+- `panorama.py`: diagram `panorama`, the one-page dense architecture sheet (figures per area, layers, systems). All spacing is whole units
+  of `U` (8px, half units inside a chip), peers share one size, one type size per role, never under 14px; a page too full is refused, not squeezed.
+- `studio/bloom.py`: one message as many different pages (`python -m deck_engine.studio.bloom labels|pick|make|learn`). Each page has a label:
+  what it says, mood, occasions, the facts it needs. Order of rule: the data must fit, then the occasion, then the seed draws, tilted by what this
+  person kept (`bloom-taste.json` in the store: page names and two numbers, never content). No model. Not on the front page yet.
+- `studio/layers.py`: eight of bloom's pages with depth, for few words: a picture or one colour fills the sheet, things stand in front of and behind each
+  other, three of them need only a sentence. A canvas box with role `art` and type of 200px or more is a backdrop: text may stand on it.
+- `studio/taste.py`: is the page dull? `judge` measures type size, how much of the sheet speaks, one thing seen first, holes; `settle` sets a slide in the
+  largest type that fits (`text_scale` on the slide); `choose` draws more pages than it shows and keeps the best that look different. A page the founder calls
+  slop goes into `tests/probes/taste/` and must be faulted before the fix is written.
+- `studio/authored.py` (华为密排): the finished pages of examples/hw-iron-triangle.json as fill-in forms. The writer gives words and figures, the design
+  is fixed, no word of the sample stays, every figure is proved with `trace.check`. `write(form, facts, ask, sets)` takes any model. Not on the front page yet.
+- `studio/formbank.py`: every good page becomes a form by itself (`python -m deck_engine.studio.formbank learn deck.json|deck.pptx`, `merge`, `count`).
+  The part that is filled is always masked (a person's own bank keeps the page beside it as `was`, never sent, never shared), each form is rendered full and must hold and look new, `have` + `pick` choose by what the data can carry and
+  a seed, `write` fills with any model. `deck_engine/forms.json` is generated from the fictional examples (`learn ... --bank deck_engine/forms.json`), never
+  by hand; a person's own forms are `forms.json` in the store. A PPTX page keeps every box in place, without its pictures and without bars or colours drawn from old figures.
+- `studio/redraw.py`: what comes before them. `notes` (words and tables to the content bloom draws from; figures proved, missing facts asked for) and
+  `picture` (a dense page to an editable panorama; every figure read is listed for a person to check). Any model. Not on the front page yet.
+
+## One design for a whole deck, recipes, and the harness
+
+- `stage.py`: `style.stage` (mast, side, shelf, tray, arc, fold, scene) puts a ground behind dense pages and every block on a sheet in front of it.
+  Native shapes, drawn first; `slide.stage` changes or drops it on one page. A ground is not content: the empty-area check ignores it.
+- `studio/suite.py`: colour, ground, cover, title and card style chosen together for the whole deck. `draw` deals them (red leads, the request and what the
+  person kept tilt the rest), `ask_for` lets a model design its own, `offers` draws them on the real pages and shows only those that pass. `check` guards
+  suites from outside. The front page restyles a finished deck without a model (`desk.restyle`), and the project keeps the design.
+- `studio/recipe.py`: a finished deck as a way of working: design, pages, forms, and which paper feeds which page. The person's own copy keeps titles and
+  file names; `share` builds the travelling copy from an allow list and `check` reads it back (no title, file name, header or figure).
+- `studio/fit.py`: the data decides how many. A form drawn for five that gets six draws the sixth (row, column or ring of a PowerPoint page too) or takes the
+  shape that carries six; candidates are drawn and measured; what does not fit is said (`short`), never dropped.
+- `studio/agent.py`: the harness. A model gets tools on a deck (forms, charts, parts, panels, words, design, tables by SELECT, web, pictures); every step is
+  measured and taken back when it breaks a page, and every figure is proved. What a person types under a deck goes here first (`desk._hands`), and a
+  new deck gets one look at its weakest pages (`desk._better`). Other agents use the same tools: `python -m deck_engine.studio.agent mcp RUN_FOLDER`.
+  A new ability is a `@tool` with a rule in it and a test that the rule holds; never a rule only in the prompt.
+- `studio/dense_mode.py` (密排 on the plan card): every section and table of the papers gets a page. Its style says `variety: false`: such pages are packed to the edge, so a
+  design gives them colour, cover and depth only (`suite.packed`), and each page keeps all of its own geometry for later changes.
+- `studio/learnkit/`: what this laptop learned (catalog, glossary, answers, feedback); `hook.py` is its one door. The plan card asks three questions at most.
+- Tests: tests/test_suite.py, tests/test_agent.py. After a change draw two examples in three designs and look.
 
 ## Brand
 
@@ -217,6 +264,8 @@ what can be shared from it is a skill: structure only, no words, numbers or pict
 
 ## Playbook, marks and guides
 
+- `docs/README.md` lists every document (tests/test_docs_index.py). `packaging/share.py` makes one folder with every example and guide, `packaging/release.py` the exe
+  and the kit. A new ability gets a case in cases.json with a picture (`docs/guide/deck_pics.py`), then `play_pics.py` and `playbook.py`.
 - `studio/work/playbook/cases.json` is the one source of the page `/#/play`, the guide and the pack. `[[name]]` is the exact word on a control;
   tests/test_playbook.py looks each one up. A finished file is `demos/<id>/golden.json` or an `examples/*.json`; its figures are proved from the papers.
 - `deck_engine/marks.py`: `marks` on an image block (`{shape box|circle|arrow|bracket, at shares of the picture, label, text}`). Every mark has an
@@ -362,3 +411,22 @@ tracker, research, handbook, quiz; insights, crm and tracker have a checked temp
 - Fix at once instead: a bug in your own change, one that blocks you, lost data, or a wrong figure a customer sees.
 - Security holes, keys and customer data never go in the file. Tell the founder.
 - Say "pre-existing" only after running the old code and seeing it fail there.
+
+## Rule to check (pstack: architecture, then types, then lint that names the fix, then a test)
+
+A rule with no check is a repeat waiting to happen. `python scripts/bug_log.py check` and
+`python scripts/pstack_lint.py check` run in CI. Existing hits are in `scripts/pstack_baseline.json`
+and `scripts/ruff-baseline.json` and can only shrink. Do not rewrite the front page in a lint PR.
+
+| Rule | What enforces it |
+|---|---|
+| BUGS.md line form, and a `[fixed:]` guard that exists | `scripts/bug_log.py check` |
+| New deck pack not in LOOKS and not returned by `pack_cycle()` | `pstack_lint.check_orphan_pack` |
+| New built-in skill whose English questions (`questions(..., "en")` or `## Questions`) are Chinese | `pstack_lint.check_zh_only_skill` |
+| `ok: True` constant next to a `fails` count | `pstack_lint.check_ok_on_failure` (d0c02a9 mcp.py) |
+| `preview()` skips `craft_doms` (front page never runs craft) | `pstack_lint.check_preview_skips_craft` |
+| Static JS does not parse | `tests/test_static_js.py::test_every_static_js_file_parses` (`node --check` on every `static/*.js`) |
+| New ruff findings, or a stale baseline row | `scripts/ruff_gate.py` (baseline can only shrink; gone rows fail) |
+| A failure is shown as a failure | same `ok-on-failure` check; `critic.review` sets `ok` from `fails == 0` |
+| Front-page orphans (photos, lessons, library, variation) | `pstack_baseline.json` flags; they can only become reachable, never more off |
+| Matching non-wiki search hit must be kept | `tests/test_look_up_search.py` (live Wikipedia-only feed is still open) |

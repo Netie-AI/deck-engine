@@ -89,6 +89,17 @@ open_policies = pytest.fixture(autouse=True, name="open_policies")(_as_found)
 open_policies_of_a_file = pytest.fixture(autouse=True, scope="module", name="open_policies_of_a_file")(_as_found)       # a server that one test file starts once for all its tests
 
 
+@pytest.fixture(autouse=True)
+def _no_real_private_style(monkeypatch, tmp_path):
+    """Tests never read a house-style profile from this computer. A test that needs one writes a synthetic file."""
+    monkeypatch.setenv("DECK_ENGINE_PRIVATE_STYLE", str(tmp_path / "no-private-style-profile"))
+    try:
+        from deck_engine.studio import private_style as PS
+        PS.clear_cache()
+    except Exception:
+        pass
+
+
 _BROWSER = {}
 
 
@@ -163,3 +174,35 @@ import pytest as _pytest
 def _no_lessons_in_home(monkeypatch):
     """Tests never read or write the real ~/.deck-studio lessons; test_lessons.py turns them on itself."""
     monkeypatch.setenv("DECK_STUDIO_LESSONS", "0")
+
+
+# connections.apply / dsh pick write these into this process. Restore them after every
+# test (hooks, not a fixture: must run after monkeypatch teardown). A dummy DeepSeek
+# key plus DECK_STUDIO_PROVIDER=deepseek made later tests call api.deepseek.com (401)
+# and renamed pace.json keys from x:make to x:make:deepseek-chat.
+_STUDIO_PROCESS_ENV = (
+    "DECK_STUDIO_PROVIDER", "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_MODEL",
+    "DECK_STUDIO_LLM_MAX_TOKENS", "DECK_STUDIO_LLM_FALLBACK", "DECK_STUDIO_LLM_VISION_MODEL",
+    "DECK_STUDIO_LLM_PROXY", "ASCEND_API_TIER", "DECK_STUDIO_KEY_REACH",
+    "DECK_STUDIO_ROUTE_FAST", "DECK_STUDIO_ROUTE_STRONG", "DECK_STUDIO_ROUTE_VISION",
+    "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "QWEN_API_KEY", "DECK_STUDIO_LLM_KEY",
+    "ASCEND_API_KEY",
+)
+_studio_env_saved: dict[str, dict[str, str | None]] = {}
+
+
+@_pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    _studio_env_saved[item.nodeid] = {n: os.environ.get(n) for n in _STUDIO_PROCESS_ENV}
+
+
+@_pytest.hookimpl(trylast=True)
+def pytest_runtest_teardown(item, nextitem):
+    saved = _studio_env_saved.pop(item.nodeid, None)
+    if not saved:
+        return
+    for n, v in saved.items():
+        if v is None:
+            os.environ.pop(n, None)
+        else:
+            os.environ[n] = v

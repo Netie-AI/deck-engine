@@ -53,7 +53,7 @@ def test_svg_draws_a_stem_two_dots_and_both_values_per_item_and_the_change():
     st = resolve({"pack": "consult"})
     doc = charts.render(SPEC, W, H, st, "x")
     svg = doc[doc.index("<svg"):]
-    assert svg.count('stroke-width="6" stroke-linecap="round"') == 4          # four stems
+    assert svg.count('stroke-width="10" stroke-linecap="round"') == 4         # four stems; n<=4 uses a thicker stem so the marks read at pitch size
     assert svg.count("<circle") == 4 * 2 + 2                                 # two dots per item, two legend keys
     for v in ("9.4", "6.1", "8.1", "6.9", "-3.3", "-1.2", "-1.8", "-0.6"):
         assert f">{v}<" in svg, v

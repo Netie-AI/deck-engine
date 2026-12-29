@@ -21,7 +21,7 @@ Beats (or is rare):
   Copilot by contrast does not change font or placeholder sizes and may add design elements
   when text does not fit [V]. No product page I read publishes a ship/no-ship rule [NV for all].
 - Native, editable PPTX. Charts and tables are rebuilt natively, pictures listed [V, CLAUDE.md,
-  STATUS.md says PowerPoint export matched; I did not re-run it]. Gamma exports tables as editable
+  docs/history/STATUS-2026-12-03.md says PowerPoint export matched; I did not re-run it]. Gamma exports tables as editable
   but Sheets charts as static images, slide masters blank, gradients flattened [V]; a Gamma idea
   board post says each slide exported as one flat image [V, one user, 1 vote].
 - Local and keyless by default. Studio refuses to bind anything but 127.0.0.1 [V, studio/app.py];
@@ -196,7 +196,7 @@ in it goes through the figure guard [NV, proposal using existing code].
 
 ## 6. Sources (opened 2026-12-07 unless noted)
 
-- Repo: CLAUDE.md, docs/STUDIO.md, docs/RESEARCH-STUDIO.md, STATUS.md, deck_engine/studio/{trace,learn,privacy,notes,app}.py, requirements.txt
+- Repo: CLAUDE.md, docs/STUDIO.md, docs/RESEARCH-STUDIO.md, docs/history/STATUS-2026-12-03.md, deck_engine/studio/{trace,learn,privacy,notes,app}.py, requirements.txt
 - PyPI JSON for every package version and licence: https://pypi.org/pypi/<name>/json (rapidocr, onnxruntime, onnxruntime-cann, rapid-table, rapid-layout, paddleocr, paddlepaddle, mineru, docling, marker-pdf, olmocr, unstructured, surya-ocr, pymupdf, pymupdf4llm, pypdfium2, funasr, faster-whisper, presidio-analyzer, datasketch, imagehash)
 - RapidOCR README: https://raw.githubusercontent.com/RapidAI/RapidOCR/main/README.md
 - RapidOCR engines: https://rapidai.github.io/RapidOCRDocs/main/install_usage/rapidocr/how_to_use_infer_engine.md

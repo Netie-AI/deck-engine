@@ -149,7 +149,28 @@ FORMATS["report"] = {
               '{"type":"diagram","diagram":"swimlane","caption":"","lanes":["who"],"steps":[{"label":"","text":"","lane":0,"check":false}]} when several people take part. '
               "No callouts that say the paragraph again. What is a rumour, an estimate or not agreed is said to be so. Figures marked as worked out are used as they stand."),
 }
-ORDER = ["learning", "weekly", "minutes", "probation", "report"]
+FORMATS["catalog"] = {
+    "label": {"en": "Product catalog", "zh": "产品目录"},
+    "about": {"en": "A print catalog from product tables: family pages, one-product spreads, or a lineup grid.",
+              "zh": "从产品表生成印刷目录：系列对照、一页一款或产品一览。"},
+    "pack": "memo", "pages": "6 to 16",
+    "sections": [
+        ("company", "Company", "公司",
+         r"company|about|profile|contact|公司|简介|联系", "name, profile and contacts from the files"),
+        ("products", "Products", "产品",
+         r"product|model|sku|series|lineup|产品|型号|系列", "one product per row or heading; names from the table"),
+        ("specs", "Specifications", "规格",
+         r"spec|parameter|规格|参数|item", "item, unit, value from the table; an empty cell stays empty"),
+    ],
+    "order": ["company", "products", "specs"],
+    "default": "products",
+    "guide": ("A print product catalog, not a flowing Word document. Reply with JSON kind catalog. "
+              "Every spec value is a cell from the tables; an empty cell stays empty and prints as missing. "
+              "look: family (series comparison, A4 portrait), spread (one product per A4 landscape page), "
+              "lineup (A3 grid), brochure. Images keep the licence the files already have. "
+              "Do not invent a figure or a photo."),
+}
+ORDER = ["learning", "weekly", "minutes", "probation", "report", "catalog"]
 PACKS = ["memo", "report-blue", "gov-official"]
 LANGS = ("zh", "en")
 
@@ -179,7 +200,7 @@ def outline_text(fmt: str, lang: str) -> str:
 
 
 def guess(text: str) -> str:
-    """The closest format to a request or a file name."""
+    """The closest format to a request or a file name. Existing formats keep winning."""
     t = (text or "").lower()
     if any(w in t for w in ("周报", "weekly", "week report", "this week", "本周", "下周")):
         return "weekly"
@@ -187,6 +208,8 @@ def guess(text: str) -> str:
         return "minutes"
     if any(w in t for w in ("转正", "试用期", "probation", "self-review", "self review", "述职", "答辩")):
         return "probation"
+    if any(w in t for w in ("catalog", "catalogue", "产品目录", "产品手册", "产品样本")):
+        return "catalog"
     return "learning"
 
 

@@ -56,6 +56,7 @@ ADAPTERS = {
     "rows": "inline rows: {from: rows, rows: [{...}]}",
     "file": "CSV or JSON beside the spec: {from: file, path} (CLI only)",
     "dms": "Netie DMS warehouse table under a Space: {from: dms, table, space_id}",
+    "dropconvert": "local DropConvert when it is running: {from: dropconvert, query} or {from: dropconvert, doc}",
 }
 POLICY: dict[str, Any] = {"server": False, "dms_url": os.environ.get("DECK_ENGINE_DMS_URL") or None,
                           "transport": None, "timeout": float(os.environ.get("DECK_ENGINE_DMS_TIMEOUT", "20"))}
@@ -66,8 +67,8 @@ NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,63}$")
 TABLE = re.compile(r"^[A-Za-z0-9_.]{1,120}$")
 SPACE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 AGGS = ("sum", "avg", "min", "max", "count", "first", "last")
-KEYS = {"from", "table", "space_id", "path", "rows", "derive", "filter", "group_by", "agg", "derive_after",
-        "select", "sort", "top"}
+KEYS = {"from", "table", "space_id", "path", "rows", "query", "doc", "folder", "derive", "filter",
+        "group_by", "agg", "derive_after", "select", "sort", "top"}
 STEPS = ("derive", "filter", "group_by", "agg", "derive_after", "select", "sort", "top")
 REF = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_-]*)(?:\[(\d+)\])?\.(#|[^{}:]+?)\s*(?::([^{}]*))?\}\}")
 BOUND = ("chart", "table", "kpis")
@@ -234,6 +235,9 @@ def _fetch(name: str, d: dict, base_dir, dms_box: list) -> dict:
         got["origin"] = f"dms:{dms_box[0].origin}"
         got["table"] = table
         return got
+    if src == "dropconvert":
+        from . import dc_source
+        return dc_source.fetch(name, d)
     raise DataError([f"data.{name}.from: '{src}' not in {sorted(ADAPTERS)}"])
 
 
@@ -754,6 +758,8 @@ def catalog(space_id: str | None = None, with_columns: bool = True) -> dict:
     """What a caller can bind to: the adapters, and the DMS tables under a Space when DMS is set."""
     out: dict[str, Any] = {"adapters": ADAPTERS, "max_rows": MAX_ROWS,
                            "dms": {"configured": bool(POLICY["dms_url"])}}
+    from . import dc_source
+    out["dropconvert"] = dc_source.probe()
     if not POLICY["dms_url"]:
         return out
     c = Dms()

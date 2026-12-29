@@ -83,6 +83,12 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
     doc, info = H.build(spec, base_dir=base_dir)
     st = info.pop("_style")
     eff_spec = info.pop("_adapted_spec", spec)
+    from . import pitch as PITCH
+    if PITCH.of_spec(spec) or PITCH.of_spec(eff_spec):
+        checkable = {k: v for k, v in eff_spec.items() if not str(k).startswith("_")}
+        post = schema.validate(checkable)
+        if post:
+            raise SpecError(post)
     files: dict[str, bytes] = {}
     need_hi = "pptx" in formats or "png" in formats
     need_empty_png = "png" in formats or info.get("ink_free_max") is not None or bool(info.get("craft"))
@@ -118,6 +124,10 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
             report["private_assets"] = info["private_assets"]
             if any(x.get("do_not_publish") for x in info["private_assets"]):
                 report["do_not_publish"] = True
+        if getattr(st, "private_flags", None):
+            report.update(st.private_flags)
+        if getattr(st, "private_warn", None):
+            report.setdefault("warnings", []).append(st.private_warn)
         if info.get("live_talk"):
             report["live_talk"] = True
         report["page_text"] = BR.page_text(page)

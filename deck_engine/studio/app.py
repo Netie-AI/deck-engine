@@ -199,8 +199,15 @@ def _opts(p: dict) -> dict:
             o["files_text"] = o["reading"] + "\n\n" + (o.get("files_text") or "")
         except Exception:
             traceback.print_exc()
+    parts = []
     if _settings().get("learn", True):
-        o["learned"] = library.text(STORE, o.get("pack"))
+        parts.append(library.text(STORE, o.get("pack")))
+    from . import private_style as PS
+    kind = "doc" if o.get("kind") == "doc" else "deck"
+    parts.append(PS.prompt_text(PS.load(), kind, o.get("lang") or "en"))
+    text = "\n\n".join(p for p in parts if p)
+    if text:
+        o["learned"] = text
     return o
 
 
@@ -1134,6 +1141,11 @@ def create_app() -> FastAPI:
         return kb_fill.ask(system, prompt, 8000, need)
     app.include_router(skillbook.build(lambda: STORE, skill_ask))
     app.include_router(connectors.build(lambda: STORE))
+    try:
+        from . import dsh_bridge
+        dsh_bridge.attach(app, STORE)
+    except Exception:
+        pass
     from .annotate import build as annotate_router
     app.include_router(annotate_router(RENDER, STATIC))
     from .work.router import build as work_router

@@ -7,12 +7,14 @@ import secrets
 import time
 import traceback
 from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from .. import connectors, crunch, deck_like, pace, same, sheet_like
+from .. import recipe as RC
 from ... import engine
 from . import desk, hand
 from . import memory as M
@@ -34,6 +36,7 @@ class Name(BaseModel):
 class Say(BaseModel):
     text: str = Field("", max_length=6000)
     files: list[str] = Field(default_factory=list, max_length=60)
+    kind: str = Field("", max_length=80)
 
 
 class Go(BaseModel):
@@ -46,6 +49,15 @@ class Swap(BaseModel):
     block: int | str
     form: str = Field(max_length=20)
     chat: str = Field("", max_length=12)
+
+
+class Choose(BaseModel):
+    i: int = 0
+    chat: str = Field("", max_length=12)
+
+
+class Named(BaseModel):
+    name: str = Field("", max_length=24)
 
 
 class Hand(BaseModel):
@@ -182,7 +194,7 @@ def build(store, pool, render) -> APIRouter:
         pdir(pid)
         if not x.text.strip() and not x.files:
             raise HTTPException(422, {"error": "写一句要做什么，或者放一份资料"})
-        return job(cid, desk.send, pid, cid, x.text.strip() or "看这些资料，做一份汇报胶片", x.files, render=render)
+        return job(cid, desk.send, pid, cid, x.text.strip() or "看这些资料，做一份汇报胶片", x.files, render=render, kind=x.kind)
 
     @r.post("/api/work/projects/{pid}/chats/{cid}/go")
     def go(pid: str, cid: str, x: Go):
@@ -211,6 +223,49 @@ def build(store, pool, render) -> APIRouter:
     def look(pid: str, rid: str, chat: str = ""):
         pdir(pid)
         return job(chat, desk.look, pid, chat or None, rid, render=render)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/pick")
+    def pick(pid: str, rid: str, x: Choose):
+        pdir(pid)
+        return job(x.chat, desk.pick, pid, x.chat or None, rid, x.i, render=render)
+
+    # ---- the design of the whole deck, and the deck as a way of working
+    @r.post("/api/work/projects/{pid}/runs/{rid}/suites")
+    def more_suites(pid: str, rid: str, chat: str = ""):
+        pdir(pid)
+        return job(chat, lambda s, **k: {"run": rid, "suites": desk.suites(s, pid, rid, **k)}, render=render)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/restyle")
+    def restyle(pid: str, rid: str, x: Choose):
+        pdir(pid)
+        return job(x.chat, desk.restyle, pid, x.chat or None, rid, x.i, render=render)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/recipe")
+    def keep_recipe(pid: str, rid: str, x: Named):
+        pdir(pid)
+        return run(desk.keep_recipe, pid, rid, x.name.strip())
+
+    @r.get("/api/work/recipes")
+    def recipes():
+        return [RC.card(q) for q in RC.every(store())]
+
+    @r.get("/api/work/recipes/{i}/file")
+    def recipe_file(i: str):
+        q = run(RC.load, i)
+        return Response(run(lambda s: RC.share(q)), media_type="application/zip", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(q['zh'])}.recipe.zip"})
+
+    @r.post("/api/work/recipes")
+    async def recipe_in(request: Request):
+        blob = await request.body()
+        if len(blob) > RC.MOST:
+            raise HTTPException(413, {"error": "这个文件太大，不是做法"})
+        return RC.card(run(RC.install, blob))
+
+    @r.delete("/api/work/recipes/{i}")
+    def recipe_out(i: str):
+        run(RC.load, i)
+        (RC.home(store()) / f"{i}.json").unlink(missing_ok=True)
+        return {"ok": True}
 
     # ---- by hand, page by page
     @r.get("/api/work/projects/{pid}/runs/{rid}/fields/{page}")
@@ -350,4 +405,10 @@ def build(store, pool, render) -> APIRouter:
         if not re.fullmatch(r"[a-z0-9-]{1,40}", did) or not f.is_file():
             raise HTTPException(404, {"error": "没有这个文件"})
         return FileResponse(f, filename=f.name)
+
+    try:
+        from ..learnkit.router import mount as learnkit_mount
+        learnkit_mount(r, store, run)
+    except Exception as e:          # a learnkit import must not take down Deck Studio
+        print(f"learnkit skipped: {type(e).__name__}: {e}")
     return r

@@ -10,6 +10,8 @@ refs/
 learned/
 private_assets/
 private/
+private_style.json
+private_style.md
 **/do_not_publish*/
 deck_engine/packs/*/refs/
 deck_engine/packs/*/manifest.json
@@ -32,3 +34,4 @@ battletest/drop/*
 battletest/results/
 deck_engine/build_info.json
 deploy/team-server/probe.env
+/selftest.txt
