@@ -132,7 +132,7 @@ def test_one_deck_many_designs_then_a_colleague_uses_it_with_other_papers(web, t
     blob = c.get(f"/api/work/recipes/{card['id']}/file").content
     text = zipfile.ZipFile(io.BytesIO(blob)).read("recipe.json").decode()
     for w in ("变更周报", "回退", "张示例", "48", "评审", "门户"):
-        assert w not in re.sub(r"#[0-9A-F]{6}", "", text.replace("月度变更汇报", "")), w
+        assert w not in re.sub(r"#[0-9A-F]{6}", "", text.replace("月度变更汇报", "").replace(card["id"], "")), w          # the id is drawn by chance and may hold a 48
     # a colleague: another store would do the same; the installed copy has no titles
     c.delete(f"/api/work/recipes/{card['id']}")
     got = c.post("/api/work/recipes", content=blob).json()
