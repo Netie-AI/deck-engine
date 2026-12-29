@@ -73,7 +73,7 @@ A sample that is not .pptx, .xlsx or .docx is rebuilt as one first; the report s
 Old bars never stand behind new figures: a drawing of data is cut out of the background and comes back as a native chart, small trend lines are taken off.
 A model that can see finds every chart; without one, local tools (`same_see`) still measure bars, waterfalls, combination charts, tables, palette and alignment from the page or picture, and that reading is passed to the writer for pictures, PDF and PPTX. Pictures of charts can become native charts when the bars are readable. A picture read without a vision model reports that the visual *model* check was skipped; the local fidelity score still runs. Rings, funnels and flows give their place to a new native drawing with as many parts as the new matter has. A printed table calculates again when its columns and totals add up. At most 80 slides are learned (engine cap). Vision-model calls on a long sample are bounded (`DECK_SAME_VISION_BUDGET`, default 12).
 
-Exact-same is a fidelity loop (`same_fidelity.repair_loop`): write, render, score every page (vision model when one is there, else the local score), send leftover gaps back, keep the better round. The score is on the result card. When a chart of the sample is still only in the background picture, the report is not "checked" (`底图里`).
+Exact-same is a fidelity loop (`same_fidelity.repair_loop`): write, render, score every page (vision model when one is there, else the local score), send leftover gaps back, keep the better round. A repair sees the rendered picture of the failing area and rewrites only those pages. A later round that scores lower is dropped. The score is on the result card. When a chart of the sample is still only in the background picture, the report is not "checked" (`底图里`). A copied page keeps every template shape; an empty slot fails. Text under 9pt fails. The request, the kind and the page count stay as the person and the sample gave them: a 2-page sample makes 2 pages.
 
 An upload is not one fixed output. Exact-same stays the faithful option. The same sample (picture, PDF or PPTX) can also yield several distinct looks (`same_vary` through `same_design.design`): a model designs them from the sample and the new content, the engine renders them, and only pages that pass `quality()` (blank, overlap, overflow, unreadable) are offered. The person picks one and downloads it. Without a model there are no variations. Learned runs become a selectable project type or a style (kept apart), grouped by topic taken from the content, with a document-and-idea needs list. Picking a type or a style in the UI applies it to the next deck. A type exports as a skill template through `cases/share.py` (structure only, with SKILL.md; file names and company names never leave).
 
@@ -107,8 +107,23 @@ word for word and is listed (`kept`); in files other than minutes a sentence wit
 - Local tools estimate chart values from bar heights when labels are missing. Rings, funnels and flows stay drawings.
 - Fidelity is a local score (pixels + geometry + palette). A vision model, when present, names leftover gaps for a repair round.
 
+## Plan pack (scattered plan to two pages and one workbook)
+
+When the sample is a 2-slide pptx and a paper is a Word plan spread over several tables (goals, phases, deadlines, criteria, courses, exams, done work), SAME MODE extracts the tables, normalises dates and gives each item an ID. Dense page fill stays with `same_map` (cards, columns, rows). `studio/plan_pack.py` then builds only:
+
+- the consolidated action list, which fills the action cards through `same_map.spread`;
+- one xlsx: sheet Plan (ID, phase, capability, item, action, measurable target, evidence, due date, owner) and sheet Track, linked by ID formulas, with a status dropdown, completion date, result, evidence, on-time flag and completion % per phase.
+
+The model only words and groups. Schema check, two tries, then the rules' wording. A weak or silent model still ships a valid pack. The metrology gate renders the pptx to PNG (overflow, overlap, contrast), opens the xlsx (formula errors, dropdown, ID links) and checks every source deadline appears once. One request returns the deck and the workbook.
+
+A request gate (`studio/require.py`) reads named steps, quarters rather than dates, a number on every line, banned names and a named Excel. Plan-pack repairs the slides to match, then fails if a fault remains. SAME MODE writes the workbook beside the deck when the request asks for Excel. The front page does not say done when the report is not ok.
+
+Demo, invented data: `python -m deck_engine.studio.plan_pack --demo -o out/plan-pack`
+
 ## Tests
 
 `tests/test_same_format.py`, invented data only: slots, charts on two pages from one sample page, figures without evidence, long text,
 room, workbook forms and merges, SQL safety, the HTTP flow, no model.
 `tests/test_same_mode.py`: local vision fallback, fidelity, variations, learning into a type or style, export/install, topic grouping, needs list.
+`tests/test_plan_pack.py`: invented field-engineer probation plan, date normalisation, weak-model matrix, metrology gate, SAME MODE run.
+`tests/test_same_faults.py`: requirement gate, deck plus Excel, done only when the report is ok, repair keeps the higher score, the model sees the page picture, shape count, page count, text under 9pt.

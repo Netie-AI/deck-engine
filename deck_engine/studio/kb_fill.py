@@ -277,14 +277,26 @@ _SLOT_PAGE = {
 }
 
 
-def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = None) -> dict:
+def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = None, images: list | None = None) -> dict:
     """One JSON answer. `need` is a key it must have: when one quote breaks the outer object, the reader finds an inner
-    one, and that is a broken answer, not a short one."""
+    one, and that is a broken answer, not a short one. images: PNG/JPEG bytes of the failing page, shown on a repair."""
     last = None
     schema = _SLOT_PAGE if need == "slots" else None
     for _ in range(3):
         try:
-            text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": prompt + ("\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」." if last else "")}], max_tokens=max_tokens, schema=schema)
+            user = prompt + ("\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」." if last else "")
+            if images:
+                import base64
+                parts = [{"type": "text", "text": user}]
+                for raw in images:
+                    if isinstance(raw, (bytes, bytearray)):
+                        parts.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}})
+                    elif isinstance(raw, str):
+                        parts.append({"type": "image_url", "image_url": {"url": raw}})
+                content = parts
+            else:
+                content = user
+            text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": content}], max_tokens=max_tokens, schema=schema)
             with LOCK:
                 USE["calls"] += 1
                 USE["in"] += int(u.get("input_tokens") or 0)
