@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- North-star gaps: MCP can create a deck and add a page (`deck_create`, `deck_add_page`, harness `create` / `add_page`); N decks at once with same-style reseed (`studio/many.py`, `variants --mode reseed|styles`, studio setting Make N decks); add an external model by pasting base URL and key (`POST /api/providers/external`); Ascend is the default when no provider is named. Audit: `docs/NORTHSTAR_GAPS.md`.
 - One version: whole-deck designs, recipes, forms that grow with the data, tools for a model (`suite`, `recipe`, `fit`, `agent`), dense decks (密排),
   the learning kit, product catalogs, pitch templates, the DeepSeek harness plug-in (MCP) and seven more skills are together, in both languages.
 - `packaging/release.py`: from the source to the kit in one command. `packaging/share.py`: every example and guide in one folder with a start page.

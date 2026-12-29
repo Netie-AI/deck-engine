@@ -154,8 +154,9 @@ def _direct_key_name(name: str) -> str | None:
 
 def which() -> str:
     """Which provider answers: cursor (exact digit 1), else DECK_STUDIO_PROVIDER, else the first one
-    configured: OpenVault, DeepSeek, Qwen, a custom endpoint. An unknown DECK_STUDIO_PROVIDER is
-    returned as is, so available() is False and the message names it (no silent fallback)."""
+    configured: OpenVault, Ascend, DeepSeek, Qwen, a custom endpoint. Nothing named: Ascend.
+    An unknown DECK_STUDIO_PROVIDER is returned as is, so available() is False and the message
+    names it (no silent fallback)."""
     if use_cursor():
         return "cursor"
     p = (os.environ.get(PROVIDER_ENV) or "").strip().lower()
@@ -168,7 +169,7 @@ def which() -> str:
             return n
     if os.environ.get("DECK_STUDIO_LLM_BASE_URL"):
         return "custom"
-    return "openvault"
+    return "ascend"
 
 
 def destination() -> str:
@@ -258,10 +259,10 @@ def missing_message() -> str:
     if n != "openvault":
         return (f"unknown {PROVIDER_ENV} '{n[:40]}': use one of {', '.join(NAMES)} "
                 "(Cursor is DECK_STUDIO_CURSOR=1)")
-    return ("no provider: set OPENVAULT_KEY (and OPENVAULT_URL if the vault is not on "
-            "127.0.0.1:5000), or ASCEND_API_KEY (Huawei Ascend Model Plaza), or DEEPSEEK_API_KEY, "
-            "or DASHSCOPE_API_KEY, "
-            "or set DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY")
+    return ("no Ascend Model Plaza key: create one at models.ascend.huawei.com (W3 login), put "
+            "ASCEND_API_MAX, ASCEND_API_DEF or ASCEND_API_FREE in ~/.deck-studio/.env and restart the studio. "
+            "OpenVault: OPENVAULT_KEY. External model: paste a base URL and key. "
+            "Cursor: DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY")
 
 
 def credential_name() -> str | None:

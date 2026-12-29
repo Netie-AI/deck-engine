@@ -137,6 +137,7 @@ def test_other_agents_use_the_same_tools_over_mcp():
     assert go("initialize")["result"]["serverInfo"]["name"] == "deck-engine" and A.answer(d, {"method": "notifications/initialized"}, None) is None
     names = {t["name"] for t in go("tools/list")["result"]["tools"]}
     assert {"look", "undo", "save", *A.TOOLS} == names
+    assert {"create", "add_page"} <= names
     r = go("tools/call", {"name": "chart", "arguments": {"page": 3, "block": 0, "start": 30}})["result"]
     assert r["isError"] and "starts at 0" in r["content"][0]["text"]
     assert "PAGE 3" in go("tools/call", {"name": "look", "arguments": {"page": 3}})["result"]["content"][0]["text"]

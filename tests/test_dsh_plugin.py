@@ -73,6 +73,7 @@ def test_mcp_initialize_and_tools():
     listed = mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     names = {t["name"] for t in listed["result"]["tools"]}
     assert {"deck_catalog", "deck_check", "deck_compose", "deck_build", "deck_edit",
+            "deck_create", "deck_add_page", "deck_many",
             "studio_status", "dropconvert_status"} <= names
 
 

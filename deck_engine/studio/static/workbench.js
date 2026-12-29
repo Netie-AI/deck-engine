@@ -59,7 +59,13 @@ function ribbon(d) {
     home: [G("Slide", B("Edit text", "pen", () => openEditor()), B("Ask Claude", "wand", () => { wbShow("review"); setTimeout(() => { const t = $(".insp textarea"); if (t) t.focus(); }, 50); }, { disabled: !m, title: m ? "Change in words" : "Needs a model key" })),
       G("Composition", B("Shuffle", "shuffle", shuffle), B("Best of 4", "shuffle", () => rerender({ seed: d.style.seed, best_of: 4 }))),
       G("Quality", B("Fix problems", "wand", () => revise("", null), { disabled: !m || !d.fails }), B("Next problem", "eye", () => { const i = nextProblem(d); if (i >= 0) { S.slide = i; paintDeck($(".deck")); } }))],
-    design: [G("Look", h("div", { class: "rstack" }, ic("palette"), packSel)), G("Density", densSel), G("Composition", B("Shuffle", "shuffle", shuffle))],
+    design: [G("Look", h("div", { class: "rstack" }, ic("palette"), packSel)), G("Density", densSel), G("Composition", B("Shuffle", "shuffle", shuffle)),
+      G("N decks",
+        h("input", { class: "rsel", id: "manyN", type: "number", min: 1, max: 8, value: String((S.info && S.info.many_n) || 3), title: "How many decks", style: "width:52px" }),
+        (() => { const s = h("select", { class: "rsel", id: "manyMode", title: "Same style or one pack per deck" },
+          h("option", { value: "reseed" }, "Same style, new seed"),
+          h("option", { value: "styles" }, "One pack per deck")); s.value = (S.info && S.info.many_mode) || "reseed"; return s; })(),
+        B("Make N decks", "slides", () => makeMany(), { title: "Same-style reseed keeps the pack and varies the seed" }))],
     layout: [G("This slide", B("Other layouts", "grid", () => { wbShow("templates"); loadAlts(true); }, { disabled: !(curSlide() || {}).blocks && !(S.deck && curSlide() && curSlide().layout !== "canvas") }),
         B("KB templates", "layout", () => { wbShow("templates"); loadKb(true); })),
       G("By hand", B("Free layout", "move", () => toFree(), { on: isFree(edSlide()), disabled: isFree(edSlide()), title: "Turn this slide into boxes you can drag, resize and type in" }))],
@@ -76,7 +82,7 @@ function ribbon(d) {
   const names = { home: "Home", insert: "Insert", design: "Design", transitions: "Transitions", animations: "Animations", slideshow: "Slide Show", layout: "Layout", review: "Review", export: "Export", view: "View" };
   return h("div", { class: "ribbon" },
     h("div", { class: "rtabs" }, order.map((k) => h("button", { class: k === WB.tab ? "on" : "", onclick: () => { WB.tab = k; wbSave(); paintDeck($(".deck")); } }, names[k])),
-      h("span", { style: "flex:1" }), h("span", { class: "ed-status" }), wbBusy(["restyle", "alts", "render", "revise", "edit"]) ? h("span", { class: "rbusy" }, h("span", { class: "thinking" }, h("i"), h("i"), h("i")), (S.job.label || "Working")) : null),
+      h("span", { style: "flex:1" }), h("span", { class: "ed-status" }), wbBusy(["restyle", "alts", "render", "revise", "edit", "many"]) ? h("span", { class: "rbusy" }, h("span", { class: "thinking" }, h("i"), h("i"), h("i")), (S.job.label || "Working")) : null),
     h("div", { class: "rbody" }, tabs[WB.tab] || tabs.home));
 }
 

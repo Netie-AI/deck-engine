@@ -70,6 +70,8 @@ class Deck:
         return bs[b]
 
     def spec(self) -> dict:
+        if not self.pages:
+            raise ToolError("this deck has no content page yet: call create or add_page")
         return pagewise.build_spec(self.pages, self.plan, self.lang, self.style, self.seed, self.source)
 
     def measure(self, only: list[int] | None = None) -> dict[int, dict]:
@@ -78,6 +80,8 @@ class Deck:
         first = len(s["slides"]) - len(self.pages)
         want = [n for n in (only or range(self.first + 1, self.first + 1 + len(self.pages))) if first <= n - 1 - self.first + first < len(s["slides"])]
         part = {**s, "slides": [s["slides"][n - 1 - self.first + first] for n in want]}
+        if not self.pages:
+            return {}
         return dict(zip(want, engine.preview(part, shots=[])["report"]["slides"]))
 
 
@@ -361,6 +365,153 @@ def pages(d, page, do, to=None):
     return f"page {page}: {do}"
 
 
+def _as_obj(v):
+    """A dict from a dict or from JSON text. Broken JSON is None, never guessed."""
+    if isinstance(v, dict):
+        return v
+    if not isinstance(v, str) or not v.strip():
+        return None
+    try:
+        from .jsonfix import json_from
+        return json_from(v)
+    except Exception:
+        try:
+            o = json.loads(v)
+        except ValueError:
+            return None
+        return o if isinstance(o, dict) else None
+
+
+def _as_list(v):
+    if isinstance(v, list):
+        return v
+    if isinstance(v, str) and v.strip():
+        try:
+            o = json.loads(v)
+        except ValueError:
+            try:
+                from .jsonfix import json_from
+                got = json_from(v)
+                o = got.get("blocks") if isinstance(got, dict) else None
+            except Exception:
+                return None
+        return o if isinstance(o, list) else None
+    return None
+
+
+def _floor_spec(title: str, request: str, lang: str, pack: str) -> dict:
+    """A deck with no model: compose from the request as evidence. Always returns a spec with slides."""
+    from .. import compose
+    title = (title or request or "Fictional deck")[:80]
+    body = (request or title)[:800]
+    ev = {"kind": "deck", "title": title, "lang": lang if lang in ("zh", "en") else "en",
+          "pack": pack or "consult",
+          "sections": [{"id": "s1", "title": title, "body": body}],
+          "asks": ["Decide the next step"]}
+    spec, _notes = compose.compose(ev)
+    if pack:
+        spec.setdefault("style", {})["pack"] = pack
+    return spec
+
+
+def _page_from_slide(sl: dict, k: int) -> dict:
+    blocks = [b for b in (sl.get("blocks") or []) if isinstance(b, dict)]
+    if not blocks:
+        text = str(sl.get("message") or sl.get("title") or "Point")[:200]
+        blocks = [{"type": "text", "text": text}]
+    return {"title": str(sl.get("title") or f"Page {k + 1}")[:200], "subtitle": str(sl.get("subtitle") or ""),
+            "message": str(sl.get("message") or ""), "takeaway": str(sl.get("takeaway") or ""),
+            "notes": str(sl.get("notes") or ""), "chapter": str(sl.get("chapter") or ""),
+            "facts": list(sl.get("facts") or []), "k": k, "blocks": blocks}
+
+
+def load_spec(d: Deck, spec: dict) -> None:
+    """Fill a Deck from an engine spec. Cover, agenda and closing stay in the plan, not in pages."""
+    skip = {"cover", "agenda", "section", "closing", "statement", "quote"}
+    pages = []
+    for sl in spec.get("slides") or []:
+        if not isinstance(sl, dict) or sl.get("layout") in skip:
+            continue
+        pages.append(_page_from_slide(sl, len(pages)))
+    if not pages:
+        # a cover-only spec still becomes one content page so the harness has something to hold
+        title = spec.get("title") or (spec.get("meta") or {}).get("title") or "Deck"
+        pages = [_page_from_slide({"title": title, "blocks": [{"type": "text", "text": str(title)}]}, 0)]
+    d.pages = pages
+    d.plan = {"title": spec.get("title") or (spec.get("meta") or {}).get("title") or pages[0]["title"],
+              "subtitle": spec.get("subtitle") or "", "meta": (spec.get("meta") or {}).get("meta") or spec.get("meta") or []}
+    if isinstance(d.plan["meta"], dict):
+        d.plan["meta"] = []
+    d.style = dict(spec.get("style") or d.style or {})
+    lang = (spec.get("meta") or {}).get("lang") or spec.get("lang") or d.lang
+    d.lang = "zh" if str(lang).startswith("zh") else "en"
+    d.seed = int((spec.get("style") or {}).get("seed") or d.seed or 0) if str((spec.get("style") or {}).get("seed") or "0").isdigit() else d.seed
+    d.first = 1
+
+
+@tool("create", "Start a new deck. Give a title, a request, or a whole spec. No model: the compose floor lays it out.",
+      {"title": "str?", "request": "str?", "spec": "{object}?", "lang": "str?", "pack": "str?"}, page=False)
+def create(d, title=None, request=None, spec=None, lang=None, pack=None):
+    spec = _as_obj(spec) if spec is not None else None
+    lang = (lang or d.lang or "en")
+    pack = pack or (d.style or {}).get("pack") or "consult"
+    if spec is None:
+        if not (title or request):
+            raise ToolError("create needs title, request or spec")
+        spec = _floor_spec(str(title or ""), str(request or title or ""), str(lang), str(pack))
+    from .. import schema
+    errs = schema.validate(spec)
+    if errs:
+        # last floor: a one-page deck from the title, never a crash
+        spec = _floor_spec(str(title or spec.get("title") or "Fictional deck"), str(request or title or "Fictional deck"),
+                           str(lang), str(pack))
+        errs = schema.validate(spec)
+        if errs:
+            raise ToolError("the spec is not a deck: " + "; ".join(errs[:3]))
+    load_spec(d, spec)
+    if pack:
+        d.style["pack"] = pack
+    return f"created: {d.plan.get('title') or ''} ({len(d.pages)} content pages)"
+
+
+@tool("add_page", "Add a content page. after: the page it follows (omit: at the end). blocks: engine blocks, or JSON text.",
+      {"title": "str", "after": "int?", "blocks": "list?", "body": "str?"}, page=False)
+def add_page(d, title, after=None, blocks=None, body=None):
+    title = str(title or "").strip()
+    if not title:
+        raise ToolError("add_page needs a title")
+    got = _as_list(blocks) if blocks is not None else None
+    if got is None:
+        text = str(body or title)[:400]
+        got = [{"type": "text", "text": text}]
+    cleaned = []
+    for b in got:
+        if not isinstance(b, dict):
+            continue
+        t = pagewise.tidy(b, {}) if hasattr(pagewise, "tidy") else b
+        if t and pagewise.drawable(_bare(t)):
+            cleaned.append({**t, "facts": b.get("facts") or b.get("src") or []})
+    if not cleaned:
+        cleaned = [{"type": "text", "text": str(body or title)[:400], "facts": []}]
+    pg = _page_from_slide({"title": title, "blocks": cleaned, "message": str(body or "")}, len(d.pages))
+    if after is None or not d.pages:
+        d.pages.append(pg)
+    else:
+        # after is a slide number as look uses it (first content page is first+1)
+        try:
+            i = d.pages.index(d.page(after))
+            d.pages.insert(i + 1, pg)
+        except ToolError:
+            d.pages.append(pg)
+    for i, p in enumerate(d.pages):
+        p["k"] = i
+    if not d.plan.get("title"):
+        d.plan["title"] = title
+    d.first = d.first or 1
+    n = d.first + len(d.pages)
+    return f"added page {n}: {title}"
+
+
 @tool("table", "Ask the project's tables (Excel, CSV) with one SELECT. The answer becomes a fact you can use. Without sql: the tables and their columns.", {"sql": "str?"}, page=False)
 def table(d, sql=None):
     from . import crunch
@@ -411,7 +562,7 @@ def _fact(d: Deck, text: str, frm: str) -> str:
 
 # ------------------------------------------------------------------ one step
 
-GLOBAL = {"design", "pages"}
+GLOBAL = {"design", "pages", "create", "add_page"}
 FREE = {"table", "web"}
 
 
@@ -423,7 +574,7 @@ def call(d: Deck, name: str, args: dict | None) -> str:
     args = {k: v for k, v in (args or {}).items() if k in t["args"] and v is not None}
     if miss := [k for k, v in t["args"].items() if not v.endswith("?") and k not in args]:
         raise ToolError(f"{name} needs {', '.join(miss)}")
-    for k in ("page", "block", "at", "to"):
+    for k in ("page", "block", "at", "to", "after"):
         if isinstance(args.get(k), str) and re.fullmatch(r"\d+", args[k]):
             args[k] = int(args[k])
     was = d.state()
@@ -432,10 +583,11 @@ def call(d: Deck, name: str, args: dict | None) -> str:
     if "page" in args:
         d.page(args["page"])
     here = [args["page"]] if t["page"] else None
-    before = d.measure(here) if name != "pages" else {}
+    skip_m = name in ("pages", "create") or not d.pages
+    before = {} if skip_m else d.measure(here)
     try:
         said = t["run"](d, **args)
-        after = d.measure(here) if name != "pages" else {}
+        after = {} if name in ("pages", "create") else d.measure(here if d.pages else None)
     except ToolError:
         d.back(was)
         raise
@@ -567,20 +719,37 @@ def open_run(rd: Path) -> Deck:
     return Deck(g["pages"], g["plan"], g["lang"], g["style"], g["seed"], g["source"], facts, {}, g["first"], db)
 
 
+def blank(lang: str = "en", pack: str = "consult") -> Deck:
+    """An empty harness deck. create or add_page fills it. MCP can start with no run folder."""
+    return Deck([], {"title": "", "subtitle": "", "meta": []}, lang, {"pack": pack}, 0, "mcp", [], {}, 1)
+
+
 def main(argv=None) -> int:
     import sys
+    import tempfile
     a = list(argv if argv is not None else sys.argv[1:])
     if a[:1] == ["tools"]:
         print(told())
         return 0
-    if a[:1] != ["mcp"] or len(a) != 2 or not (Path(a[1]) / "pages.json").is_file():
-        print("python -m deck_engine.studio.agent tools | mcp RUN_FOLDER", file=sys.stderr)
+    if a[:1] != ["mcp"]:
+        print("python -m deck_engine.studio.agent tools | mcp [RUN_FOLDER]", file=sys.stderr)
         return 2
-    rd = Path(a[1])
-    d = open_run(rd)
+    if len(a) == 2:
+        if not (Path(a[1]) / "pages.json").is_file():
+            print("python -m deck_engine.studio.agent tools | mcp [RUN_FOLDER]", file=sys.stderr)
+            return 2
+        rd = Path(a[1])
+        d = open_run(rd)
+    else:
+        rd = Path(tempfile.mkdtemp(prefix="deck-engine-agent-"))
+        d = blank()
 
     def save(x: Deck) -> str:
         s = x.spec()
+        rd.mkdir(parents=True, exist_ok=True)
+        (rd / "pages.json").write_text(json.dumps({"pages": x.pages, "plan": x.plan, "lang": x.lang, "style": x.style,
+                                                    "seed": x.seed, "source": x.source, "first": x.first},
+                                                   ensure_ascii=False), "utf-8")
         (rd / "agent.json").write_text(json.dumps(s, ensure_ascii=False), "utf-8")
         (rd / "agent.pptx").write_bytes(engine.render(s, formats=("pptx",))["files"]["deck.pptx"])
         return f"written: {rd / 'agent.pptx'}"

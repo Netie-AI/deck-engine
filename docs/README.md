@@ -34,6 +34,7 @@ With `--templates SEED` the kit holds company pages and is for colleagues only.
 | Posters, pictures, clips, film | `/media/`, `/video/` | [MEDIA-ENGINE.md](MEDIA-ENGINE.md), [VID-ENGINE.md](VID-ENGINE.md) | `media_engine/`, `vid_engine/` |
 | Project reviews | `/cases/` | [PROJECT-DECKS.md](PROJECT-DECKS.md) | `studio/cases/` |
 | Skills, connections, DeepSeek harness (MCP) | `/` | [SKILLS-CONNECTORS.md](SKILLS-CONNECTORS.md), [CLAW-FLOW.md](CLAW-FLOW.md) | `studio/skillbook.py`, `studio/dsh_plugin/` |
+| North star gaps | | [NORTHSTAR_GAPS.md](NORTHSTAR_GAPS.md) | MCP create/add-page, N decks, external model |
 | The run harness | | [HARNESS.md](HARNESS.md) | `studio/harness.py` |
 
 ## Shared knowledge / 共用的知识

@@ -53,6 +53,36 @@ TOOLS = [
                          "pack": {"type": "string"},
                          "lang": {"type": "string"},
                          "out": {"type": "string"}}}},
+    {"name": "deck_create",
+     "description": "Create a new deck from a spec, a title, or a request. No model needed: compose is the floor. Bad JSON is repaired or replaced by the floor. Returns the PPTX path and spec.",
+     "inputSchema": {"type": "object",
+                     "properties": {
+                         "spec": {"type": "object"},
+                         "title": {"type": "string"},
+                         "request": {"type": "string"},
+                         "pack": {"type": "string"},
+                         "lang": {"type": "string"},
+                         "out": {"type": "string"}}}},
+    {"name": "deck_add_page",
+     "description": "Add one content page to an existing deck spec and write a new PPTX. Returns the PPTX path and spec.",
+     "inputSchema": {"type": "object", "required": ["spec", "title"],
+                     "properties": {
+                         "spec": {"type": "object"},
+                         "title": {"type": "string"},
+                         "body": {"type": "string"},
+                         "blocks": {"type": "array"},
+                         "after": {"type": "integer"},
+                         "out": {"type": "string"}}}},
+    {"name": "deck_many",
+     "description": "N decks from one spec. mode reseed: same style, new seeds. mode styles: one pack per deck. deal_only writes specs and does not render.",
+     "inputSchema": {"type": "object", "required": ["spec"],
+                     "properties": {
+                         "spec": {"type": "object"},
+                         "n": {"type": "integer"},
+                         "mode": {"type": "string"},
+                         "seed": {"type": "integer"},
+                         "deal_only": {"type": "boolean"},
+                         "out": {"type": "string"}}}},
     {"name": "studio_status", "description": "Whether local Deck Studio is listening on 127.0.0.1:8795.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "dropconvert_status", "description": "Whether local DropConvert is up (optional source).",
@@ -142,6 +172,132 @@ def _build_deck(args: dict) -> dict:
     return rec
 
 
+def _as_obj(v):
+    if isinstance(v, dict):
+        return v
+    if isinstance(v, str) and v.strip():
+        try:
+            from deck_engine.studio.jsonfix import json_from
+            return json_from(v)
+        except Exception:
+            try:
+                o = json.loads(v)
+            except ValueError:
+                return None
+            return o if isinstance(o, dict) else None
+    return None
+
+
+def _floor_spec(title: str, request: str, lang: str, pack: str) -> dict:
+    from deck_engine.studio.agent import _floor_spec as floor
+    return floor(title, request, lang, pack)
+
+
+def _write_spec(spec: dict, dest: Path) -> dict:
+    from deck_engine import engine, schema
+    errs = schema.validate(spec)
+    if errs:
+        return {"ok": False, "errors": errs[:8], "path": "", "spec": spec}
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "spec.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        res = engine.render(spec, formats=("pptx",), out_dir=dest)
+        pptx = next(dest.glob("*.pptx"), None)
+        if pptx is None:
+            raise RuntimeError("no pptx written")
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "errors": [str(e)[:300]], "path": "", "spec": str(dest / "spec.json")}
+    fails = int((res.get("report") or {}).get("fails") or 0)
+    rec = {"ok": fails == 0, "path": str(pptx), "spec": str(dest / "spec.json"), "fails": fails, "errors": []}
+    if fails:
+        rec["errors"] = [f"governance fails {fails}"]
+    return rec
+
+
+def _create_deck(args: dict) -> dict:
+    dest = _workdir(args.get("out") if isinstance(args.get("out"), str) else None)
+    spec = _as_obj(args.get("spec"))
+    title = str(args.get("title") or "")
+    request = str(args.get("request") or title)
+    lang = str(args.get("lang") or "en")
+    pack = str(args.get("pack") or "consult")
+    if spec is None:
+        if not (title or request):
+            return {"ok": False, "errors": ["spec, title or request is required"], "path": ""}
+        spec = _floor_spec(title, request, lang, pack)
+    from deck_engine import schema
+    if schema.validate(spec):
+        spec = _floor_spec(title or str(spec.get("title") or "Fictional deck"),
+                           request or title or "Fictional deck", lang, pack)
+    if pack:
+        spec.setdefault("style", {})["pack"] = pack
+    return _write_spec(spec, dest)
+
+
+def _add_page(args: dict) -> dict:
+    dest = _workdir(args.get("out") if isinstance(args.get("out"), str) else None)
+    spec = _as_obj(args.get("spec"))
+    title = str(args.get("title") or "").strip()
+    if spec is None:
+        return {"ok": False, "errors": ["spec must be a deck object or JSON text"], "path": ""}
+    if not title:
+        return {"ok": False, "errors": ["title is required"], "path": ""}
+    slides = list(spec.get("slides") or [])
+    blocks = args.get("blocks")
+    if isinstance(blocks, str):
+        try:
+            blocks = json.loads(blocks)
+        except ValueError:
+            blocks = None
+    if not isinstance(blocks, list) or not blocks:
+        blocks = [{"type": "text", "text": str(args.get("body") or title)[:400]}]
+    page = {"layout": "stack", "title": title, "blocks": [b for b in blocks if isinstance(b, dict)] or
+            [{"type": "text", "text": str(args.get("body") or title)[:400]}]}
+    after = args.get("after")
+    if after is None:
+        slides.append(page)
+        at = len(slides) - 1
+    else:
+        try:
+            i = int(after)
+        except (TypeError, ValueError):
+            i = len(slides)
+        at = max(0, min(i, len(slides)))
+        slides.insert(at, page)
+    spec = {**spec, "slides": slides}
+    from deck_engine import schema
+    if schema.validate(spec):
+        slides[at] = {"layout": "stack", "title": title,
+                      "blocks": [{"type": "text", "text": str(args.get("body") or title)[:400]}]}
+        spec["slides"] = slides
+    return _write_spec(spec, dest)
+
+
+def _many(args: dict) -> dict:
+    spec = _as_obj(args.get("spec"))
+    if spec is None:
+        return {"ok": False, "errors": ["spec must be a deck object or JSON text"]}
+    dest = _workdir(args.get("out") if isinstance(args.get("out"), str) else None)
+    from deck_engine.studio.many import ManyError, deal, render_many
+    try:
+        n = int(args.get("n") or 3)
+        mode = str(args.get("mode") or "reseed")
+        seed = args.get("seed") if args.get("seed") is not None else 1
+        if args.get("deal_only"):
+            specs = deal(spec, n, mode, seed)
+            paths = []
+            for i, sp in enumerate(specs):
+                p = dest / f"d{i}.json"
+                p.write_text(json.dumps(sp, ensure_ascii=False, indent=1), encoding="utf-8")
+                paths.append(str(p))
+            return {"ok": True, "n": len(specs), "mode": mode, "specs": paths,
+                    "packs": [(s.get("style") or {}).get("pack") for s in specs],
+                    "seeds": [(s.get("style") or {}).get("seed") for s in specs]}
+        return render_many(spec, n, mode, dest, seed)
+    except ManyError as e:
+        return {"ok": False, "errors": [str(e)]}
+
+
 def _edit_deck(args: dict) -> dict:
     spec = args.get("spec")
     instruction = str(args.get("instruction") or "").strip()
@@ -205,6 +361,12 @@ def call_tool(name: str, arguments: dict | None) -> dict:
         return _text(_build_deck(args))
     if name == "deck_edit":
         return _text(_edit_deck(args))
+    if name == "deck_create":
+        return _text(_create_deck(args))
+    if name == "deck_add_page":
+        return _text(_add_page(args))
+    if name == "deck_many":
+        return _text(_many(args))
     if name == "studio_status":
         sock = socket.socket()
         sock.settimeout(0.3)
