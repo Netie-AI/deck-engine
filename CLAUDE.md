@@ -125,14 +125,36 @@ spec a model wrote from the `/skills` prompt. The engine still calls no model (l
 - `studio/bloom.py`: one message as many different pages (`python -m deck_engine.studio.bloom labels|pick|make|learn`). Each page has a label:
   what it says, mood, occasions, the facts it needs. Order of rule: the data must fit, then the occasion, then the seed draws, tilted by what this
   person kept (`bloom-taste.json` in the store: page names and two numbers, never content). No model. Not on the front page yet.
+- `studio/layers.py`: eight of bloom's pages with depth, for few words: a picture or one colour fills the sheet, things stand in front of and behind each
+  other, three of them need only a sentence. A canvas box with role `art` and type of 200px or more is a backdrop: text may stand on it.
+- `studio/taste.py`: is the page dull? `judge` measures type size, how much of the sheet speaks, one thing seen first, holes; `settle` sets a slide in the
+  largest type that fits (`text_scale` on the slide); `choose` draws more pages than it shows and keeps the best that look different. A page the founder calls
+  slop goes into `tests/probes/taste/` and must be faulted before the fix is written.
 - `studio/authored.py` (华为密排): the finished pages of examples/hw-iron-triangle.json as fill-in forms. The writer gives words and figures, the design
   is fixed, no word of the sample stays, every figure is proved with `trace.check`. `write(form, facts, ask, sets)` takes any model. Not on the front page yet.
 - `studio/formbank.py`: every good page becomes a form by itself (`python -m deck_engine.studio.formbank learn deck.json|deck.pptx`, `merge`, `count`).
-  Words are masked before anything is saved, each form is rendered full and must hold and look new, `have` + `pick` choose by what the data can carry and
+  The part that is filled is always masked (a person's own bank keeps the page beside it as `was`, never sent, never shared), each form is rendered full and must hold and look new, `have` + `pick` choose by what the data can carry and
   a seed, `write` fills with any model. `deck_engine/forms.json` is generated from the fictional examples (`learn ... --bank deck_engine/forms.json`), never
   by hand; a person's own forms are `forms.json` in the store. A PPTX page keeps every box in place, without its pictures and without bars or colours drawn from old figures.
 - `studio/redraw.py`: what comes before them. `notes` (words and tables to the content bloom draws from; figures proved, missing facts asked for) and
   `picture` (a dense page to an editable panorama; every figure read is listed for a person to check). Any model. Not on the front page yet.
+
+## One design for a whole deck, recipes, and the harness
+
+- `stage.py`: `style.stage` (mast, side, shelf, tray, arc, fold, scene) puts a ground behind dense pages and every block on a sheet in front of it.
+  Native shapes, drawn first; `slide.stage` changes or drops it on one page. A ground is not content: the empty-area check ignores it.
+- `studio/suite.py`: colour, ground, cover, title and card style chosen together for the whole deck. `draw` deals them (red leads, the request and what the
+  person kept tilt the rest), `ask_for` lets a model design its own, `offers` draws them on the real pages and shows only those that pass. `check` guards
+  suites from outside. The front page restyles a finished deck without a model (`desk.restyle`), and the project keeps the design.
+- `studio/recipe.py`: a finished deck as a way of working: design, pages, forms, and which paper feeds which page. The person's own copy keeps titles and
+  file names; `share` builds the travelling copy from an allow list and `check` reads it back (no title, file name, header or figure).
+- `studio/fit.py`: the data decides how many. A form drawn for five that gets six draws the sixth (row, column or ring of a PowerPoint page too) or takes the
+  shape that carries six; candidates are drawn and measured; what does not fit is said (`short`), never dropped.
+- `studio/agent.py`: the harness. A model gets tools on a deck (forms, charts, parts, panels, words, design, tables by SELECT, web, pictures); every step is
+  measured and taken back when it breaks a page, and every figure is proved. What a person types under a deck goes here first (`desk._hands`), and a
+  new deck gets one look at its weakest pages (`desk._better`). Other agents use the same tools: `python -m deck_engine.studio.agent mcp RUN_FOLDER`.
+  A new ability is a `@tool` with a rule in it and a test that the rule holds; never a rule only in the prompt.
+- Tests: tests/test_suite.py, tests/test_agent.py. After a change draw two examples in three designs and look.
 
 ## Brand
 

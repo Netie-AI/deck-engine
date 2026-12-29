@@ -11,7 +11,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from .. import bloom, formbank, from_image, provider, redraw
+from .. import bloom, formbank, from_image, provider, redraw, taste as eye
 from .brief import LOOKS
 
 TASTE = "taste.json"
@@ -205,15 +205,15 @@ def got_from(sets: dict, notes: str = "") -> dict[str, int]:
 
 
 def fill_forms(got: dict, facts: str, ask, n: int = 4, seed: int = 0, lang: str = "Simplified Chinese",
-               brief: str = "", write=None, find=None, taste: dict | None = None) -> dict:
+               brief: str = "", write=None, find=None, taste: dict | None = None, prefer: tuple = ()) -> dict:
     """Four distinct house/local forms filled from the facts. Empty picks when none fit."""
-    forms = formbank.pick(bank(), got, n, seed, taste=(taste or load_taste()).get("forms"))
+    forms = formbank.pick(bank(), got, n, seed, taste=(taste or load_taste()).get("forms"), prefer=prefer)
     if not forms:
         return {"picks": [], "how": "formbank", "asks": []}
     write, ask, out = write or formbank.write, _flex(ask), []
     for f in forms:
         try:
-            slide, _ = write(f, facts, ask, brief=brief, lang=lang, find=find)
+            slide, _ = write(f, facts, ask, brief=brief, lang=lang, find=find, got=got, seed=seed)
         except Exception:
             continue
         if not (slide.get("boxes") or slide.get("blocks") or slide.get("title")):
@@ -292,7 +292,8 @@ def packed(r: dict, title: str, lang: str, seed: int) -> dict:
     slides = [p["slide"] for p in picks if p.get("slide")]
     if not slides:
         return {**r, "spec": None}
-    pack = ((picks[0].get("spec") or {}).get("style") or {}).get("pack") or "huawei-red"
+    lead = next((p for p in picks if p.get("kind") == "form"), picks[0])          # a form needs its own pack, a free page brings its own colours
+    pack = ((lead.get("spec") or {}).get("style") or {}).get("pack") or "huawei-red"
     spec = {"meta": {"title": title[:80] or "页", "lang": "zh" if lang in ("zh", "Simplified Chinese") else "en"},
             "style": {"pack": pack, "seed": seed}, "slides": slides}
     pages = [{"title": (p.get("zh") or s.get("title") or "")[:80], "subtitle": "", "message": "", "takeaway": "",
@@ -303,6 +304,25 @@ def packed(r: dict, title: str, lang: str, seed: int) -> dict:
             "front": {"picks": slim, "how": r.get("how")},
             "report": {"ok": True, "pages": len(slides), "picks": slim, "asks": r.get("asks") or [],
                        "read": r.get("read") or [], "how": r.get("how"), "dropped": r.get("dropped") or []}}
+
+
+def best_of(picks: list[dict], n: int, log=lambda t: None) -> list[dict]:
+    """More pages are drawn than shown: each in the largest type that fits, the broken and the dull ones go (studio/taste.py)."""
+    log(f"画了 {len(picks)} 页，挑最好的 {n} 页")
+    good = eye.choose([p for p in picks if p.get("spec")], n)
+    if not good:
+        log("没有一页通过审美检查，先给原样的几页")
+        return picks[:n]
+    return [{**p, "slide": p["spec"]["slides"][0]} for p in good]
+
+
+WRITTEN = {".md", ".txt", ".doc", ".docx", ".pdf", ".ppt", ".pptx", ".html", ".htm", ".eml", ".rtf"}      # papers with sentences; tables and pictures have their own way
+
+
+def story(p: dict, b: dict) -> bool:
+    """Does the request need a deck? Written papers do, and so does a number of pages. A table, or one line, is one message."""
+    own = [f for f in p.get("files") or [] if f.get("role") != "sample" and f.get("name") != "你写的话.txt"]
+    return (b.get("pages") or 0) > 1 or any(Path(f.get("name") or "").suffix.lower() in WRITTEN for f in own)
 
 
 def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, log=lambda t: None) -> dict | None:
@@ -318,6 +338,8 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
     if imgs and (only_pic or short or re.search(r"截图|screenshot", want, re.I)):
         log("截图变可编辑")
         return packed(from_shot(imgs[0], from_image.see_runner(), log), b.get("title") or want[:40], b.get("lang") or "zh", seed)
+    if not many and story(p, b):       # a report, minutes or a plan was put in: that is a deck of pages, not one page four ways
+        return None
     sets = sets_from(facts, notes, d, p)
     got = got_from(sets, notes)
     if not many and sets and formbank.pick(bank(), got, 1, seed):
@@ -325,22 +347,36 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
         lang = "Simplified Chinese" if (b.get("lang") or "zh").startswith("zh") else "English"
         find = _finder(d) if b.get("find") is not False else None
         try:
-            r = fill_forms(got, notes, ask, 4, seed, lang, want, find=find)
+            r = fill_forms(got, notes, ask, 4, seed, lang, want, find=find, prefer=_own_samples(d, p))
         except Exception as e:
             log(f"版式库没用上：{type(e).__name__}: {str(e)[:80]}")
             r = {"picks": []}
         if r["picks"]:
+            try:                        # a short text looks better on a page made for few words than on a form made for many
+                more = from_notes(notes, sets, ask, 6, seed, "zh" if (b.get("lang") or "zh").startswith("zh") else "en")
+                r = {**r, "picks": [*r["picks"], *more["picks"]], "asks": more["asks"], "dropped": more["dropped"]}
+            except Exception as e:
+                log(f"没有加上多种页面：{type(e).__name__}: {str(e)[:80]}")
+            r["picks"] = best_of(r["picks"], 4, log)
             return packed(r, b.get("title") or want[:40], b.get("lang") or "zh", seed)
     if many:
         log("一句话多种页面")
         try:
-            r = from_notes(notes, sets, ask, 4, seed, "zh" if (b.get("lang") or "zh").startswith("zh") else "en")
+            r = from_notes(notes, sets, ask, 8, seed, "zh" if (b.get("lang") or "zh").startswith("zh") else "en")
         except Exception as e:
             log(f"多种页面没用上：{type(e).__name__}: {str(e)[:80]}")
             return None
         if r["picks"]:
+            r["picks"] = best_of(r["picks"], 4, log)
             return packed(r, b.get("title") or want[:40], b.get("lang") or "zh", seed)
     return None
+
+
+def _own_samples(d: Path, p: dict) -> tuple[str, ...]:
+    """How the parents of the forms learned from this project's own decks begin (formbank.learn names them by their bytes)."""
+    import hashlib
+    return tuple(hashlib.sha1(q.read_bytes()).hexdigest()[:8] for f in p.get("files") or [] if Path(f.get("name") or "").suffix.lower() == ".pptx"
+                 for q in (d / "files").glob(f"{f.get('id')}.pptx"))
 
 
 def _images(d: Path, p: dict) -> list[Path]:

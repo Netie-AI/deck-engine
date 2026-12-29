@@ -180,10 +180,14 @@ MEASURE_JS = r"""
       }
     }
     // text out of slide, min font, contrast
+    // a figure of 200px or more set behind the page like a picture (canvas box, role "art"): things stand in front of it on purpose
+    const backdrop = (el) => el.closest('[data-bk$=" art"]') && parseFloat(getComputedStyle(el).fontSize) >= 200;
     let minFont = 999, minProse = 999;
+    const type = {};                       // words set at each size in ems (a Chinese character is 1, a Latin one .52), so a page can be asked how large it speaks
+    const ems = (t) => { let n = 0; for (const c of t.trim()) n += c.codePointAt(0) > 0x2E7F ? 1 : .52; return n; };
     const texts = slide.querySelectorAll('[data-x="text"], th, td, text');
     for (const el of texts) {
-      if (!el.textContent.trim()) continue;
+      if (!el.textContent.trim() || backdrop(el)) continue;
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
       if (r.right > sr.right + 2 || r.bottom > sr.bottom + 2 || r.left < sr.left - 2 || r.top < sr.top - 2)
@@ -191,6 +195,12 @@ MEASURE_JS = r"""
       const cs = getComputedStyle(el);
       const fs = parseFloat(cs.fontSize);
       minFont = Math.min(minFont, fs);
+      if (!el.closest('.ft') && !el.closest('.chart')) {
+        const parts = [...el.querySelectorAll('span,b,em,div')].filter(q => !q.children.length && q.textContent.trim());
+        let own = ems(el.textContent);
+        for (const q of parts) { const z = parseFloat(getComputedStyle(q).fontSize), n = ems(q.textContent); if (Math.abs(z - fs) > .5) { type[Math.round(z)] = (type[Math.round(z)] || 0) + n; own -= n; } }
+        if (own > .1) type[Math.round(fs)] = (type[Math.round(fs)] || 0) + own;
+      }
       if (el.tagName !== 'text' && !el.closest('.ft') && el.textContent.trim().length > 40) minProse = Math.min(minProse, fs);
       if (el.tagName !== 'text' && !el.closest('.cv')) {
         const fg = parse(cs.color), bg = bgOf(el);
@@ -200,7 +210,28 @@ MEASURE_JS = r"""
           if (cr < 3) issues.push({rule: 'contrast', severity: 'fail', msg: `contrast ${cr.toFixed(2)} on "${el.textContent.trim().slice(0, 30)}"`});
           else if (cr < 4.5 && !big) issues.push({rule: 'contrast', severity: 'warn', msg: `contrast ${cr.toFixed(2)} on small text "${el.textContent.trim().slice(0, 30)}"`});
         }
+        // words marked in another colour inside the line (a figure in the accent) have to be read as well
+        for (const q of el.querySelectorAll('b, em, mark, span')) {
+          const c = parse(getComputedStyle(q).color), on = c && bgOf(q);
+          if (!on || q.children.length || !q.textContent.trim() || q.closest('[data-x="text"], th, td, text') !== el || fg && c.r === fg.r && c.g === fg.g && c.b === fg.b) continue;
+          const cr = ratio(c, on);
+          if (cr < 3) issues.push({rule: 'contrast', severity: 'fail', msg: `contrast ${cr.toFixed(2)} on the marked words "${q.textContent.trim().slice(0, 30)}"`});
+        }
       }
+    }
+    for (const el of slide.querySelectorAll('[data-x="box"]')) {        // a badge or a number whose words stand in the box itself
+      if (el.closest('.cv, .ft, .tabs') || ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      const c = parse(getComputedStyle(el).color), on = bgOf(el);
+      if (c && on && ratio(c, on) < 2) issues.push({rule: 'contrast', severity: 'fail', msg: `contrast ${ratio(c, on).toFixed(2)} on the label "${el.textContent.trim().slice(0, 20)}"`});
+    }
+    // what is seen and not read: charts, drawings and pictures, as shares of the page
+    const seen = {chart: 0, art: 0};
+    for (const el of slide.querySelectorAll('.chart, .diagram, img')) {
+      if (el.tagName !== 'IMG' && el.parentElement.closest('.chart, .diagram')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 90 || r.height < 90) continue;             // an icon
+      const a = Math.max(0, Math.min(r.right, sr.right) - Math.max(r.left, sr.left)) * Math.max(0, Math.min(r.bottom, sr.bottom) - Math.max(r.top, sr.top)) / (sr.width * sr.height);
+      seen[el.tagName === 'IMG' ? 'art' : 'chart'] += a;
     }
     // title
     const t = slide.querySelector('.hd-title');
@@ -224,6 +255,7 @@ MEASURE_JS = r"""
     for (const el of slide.querySelectorAll('.chart, table')) mark(el.getBoundingClientRect());   // a table fills its ruled rows
     for (const el of slide.querySelectorAll('img, svg rect, svg path, svg polygon, svg polyline, svg circle, svg line, svg text, [data-x="box"]')) {
       const cs = getComputedStyle(el);
+      if (el.matches('.stg, .stg-sheet')) continue;             // a ground is not content: an empty page on it is still empty
       if (el.matches('[data-x="box"]') && (parse(cs.backgroundColor) || {a: 0}).a < 0.05 && cs.borderTopWidth === '0px') continue;
       const br = el.getBoundingClientRect();
       if (el.matches('.panel') && br.height > 200 && el.querySelector('[data-x="text"], td, th, .chart, svg, img')) continue;   // an exhibit's tall panel is a container, not ink (cards and KPI tiles are)
@@ -290,7 +322,7 @@ MEASURE_JS = r"""
     // text_overlap gate: [x, y, w, h] on the slide frame
     const textRects = [];
     for (const el of slide.querySelectorAll('[data-x="text"]')) {
-      if (el.querySelector('[data-x="text"]') || !el.textContent.trim()) continue;
+      if (el.querySelector('[data-x="text"]') || !el.textContent.trim() || backdrop(el)) continue;
       range.selectNodeContents(el);
       const lines = [];
       for (const r of range.getClientRects()) {
@@ -322,7 +354,7 @@ MEASURE_JS = r"""
       total: vIcons + vImages + vCharts + vDiagrams + vTables + vKpis + vImageCards + vSteps + vBadges + vChips + vDevices,
       rich: vIcons + vImages + vImageCards + vDevices,
     };
-    res.push({i, layout, issues, metrics: {min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
+    res.push({i, layout, issues, metrics: {type, seen, min_font: minFont === 999 ? null : minFont, min_prose: minProse === 999 ? null : minProse,
       title_lines: titleLines, coverage: tot ? +(cov / tot).toFixed(3) : null, empty_square_px: best * m, empty_rect: holeOut,
       chart_plots: plots, text_rects: textRects, visuals}});
   }

@@ -2,10 +2,9 @@
 
 authored.py had 11 forms chosen by hand. Here a page is learned by code, with no model:
 
-    learn    a finished page (an engine spec, or a PPTX page with every box where it stands). The house bank (`deck_engine/forms.json`)
-             still `mask`es: words become 字, digits 8, so a public form holds the design and nothing of what was said.
-             The person's local bank (`~/.deck-studio/forms.json`) keeps the original wording so they and the model can learn the
-             real slot patterns. Unknown fields are still dropped. `mask_boxes` stays for house and for any public export.
+    learn    a finished page (an engine spec, or a PPTX page with every box where it stands) -> `mask`: the words become 字, the digits 8 and the
+             chart figures a fixed ramp, so a form holds the design and the length of every box and nothing of what was said.
+             It has to be masked before it is saved: a company page stays on the computer it came from, the form may travel.
     vary     the same page with one chart, list or table shown another way (visuals.py says which ways can carry it), and
              with its panels swapped
     gate     every form is rendered full. Text that overflows or shrinks, a blank quarter, a type under 14px: it does not get in.
@@ -53,8 +52,15 @@ class FormError(ValueError):
 
 # ---------------------------------------------------------------- a page -> a form that says nothing
 
+# headings every work report uses. They say what a box is for and nothing about whose page it was, so they stay.
+COMMON = set("""价值 方案 数据底座 业务痛点 业务流 业务逻辑 业务逻辑设计 输出 输入 核心观点 结论 目标 现状 问题 原因 对策 措施 计划 进展 风险 下一步 责任人 完成时间 时间 状态 背景 总结
+序号 类别 说明 备注 指标 单位 合计 同比 环比 实际 完成率 AS-IS TO-BE KPI SLA No. Item Owner Status Date Total Target Actual Risk Action Notes""".split())
+
+
 def words(t: str) -> str:
-    """Same length, same line breaks, same marks; no word and no figure left."""
+    """Same length, same line breaks, same marks; no word and no figure left but the headings in COMMON."""
+    if t.strip(" :：①②③④⑤⑥") in COMMON:
+        return t
     return "".join("字" if is_cjk(c) else "8" if c.isdigit() else "x" if c != "_" and re.match(r"\w", c) else c for c in t)
 
 
@@ -118,7 +124,7 @@ def leaks(form: dict, page: dict) -> list[str]:
                 yield from strings(x, k)
         elif isinstance(o, str):
             yield o
-    return [t for t in strings(form) if re.sub(r"[字8xX\W_]", "", t)]
+    return [t for t in strings(form) if re.sub(r"[字8xX\W_]", "", t) and t.strip(" :：①②③④⑤⑥") not in COMMON]
 
 
 # ---------------------------------------------------------------- a PowerPoint page: every box stays where it stands
@@ -297,17 +303,14 @@ def cut_to(paras: list[str], size: float, w: float, h: float) -> list[str]:
     return paras
 
 
-def mask_boxes(s: dict, mask_text: bool = True) -> dict:
-    """Drop unknown fields. House/public export also replaces words with 字/x/8; a local bank keeps the original wording."""
-    hide = words if mask_text else (lambda t: t)
-    out = {**{k: v for k, v in s.items() if k in ("layout", "original")}, "title": hide(s.get("title") or ""), "boxes": []}
+def mask_boxes(s: dict) -> dict:
+    out = {**{k: v for k, v in s.items() if k in ("layout", "original")}, "title": words(s.get("title") or ""), "boxes": []}
     for b in s["boxes"]:
         b = {k: copy.deepcopy(v) for k, v in b.items() if k in KEEP["box"]}
         if b.get("text"):
             was = [q for q in b.get("paras") or [] if str(q.get("t") or "").strip()]
-            raw = [hide(str(q["t"]).replace("\n", " ")) for q in was] or hide(b["text"]).split("\n")
-            t = cut_to(raw, float(b.get("size") or 24), b["w"], b["h"]) if mask_text else raw
-            b["text"], b["wrap"], b["fit_min"] = "\n".join(t), True, .72
+            t = cut_to([words(str(q["t"]).replace("\n", " ")) for q in was] or words(b["text"]).split("\n"), float(b.get("size") or 24), b["w"], b["h"])
+            b["text"], b["wrap"], b["fit_min"] = "\n".join(t), True, .72      # new words turn at the edge of the box and may shrink as far as kb_fill lets a filled one
             if was:
                 b["paras"] = [{**{k: v for k, v in q.items() if k in KEEP["para"]}, "t": x} for q, x in zip(was, t)]
         if b.get("table"):
@@ -317,19 +320,16 @@ def mask_boxes(s: dict, mask_text: bool = True) -> dict:
                 r["cells"] = [{k: v for k, v in c.items() if k in KEEP["cell"]} for c in r["cells"]]
                 sizes = Counter(c.get("size") for c in r["cells"] if c.get("t")) or usual
                 for j, c in enumerate(r["cells"]):
-                    if not c.get("t") and sizes:
+                    if not c.get("t") and sizes:             # an empty cell has no size of its own
                         c["size"] = sizes.most_common(1)[0][0]
                     w = (wide[j] if j < len(wide) else 1 / len(r["cells"])) if not c.get("span") else sum(wide[j:j + c["span"][1]])
-                    said = str(c.get("t") or "")
-                    c["t"] = "" if c.get("spanned") else (
-                        " ".join(cut_to((hide(said) or "字字").split("\n"), c.get("size") or 18, b["w"] * w - .006, b["h"] * (r.get("h") or .1) / tall - .004))
-                        if mask_text else said)
+                    c["t"] = "" if c.get("spanned") else " ".join(cut_to((words(str(c.get("t") or "")) or "字字").split("\n"), c.get("size") or 18, b["w"] * w - .006, b["h"] * (r.get("h") or .1) / tall - .004))
         if b.get("chart"):
-            c = _figures(b["chart"]) if mask_text else dict(b["chart"])
+            c = _figures(b["chart"])
             b["chart"] = {k: c[k] for k in ("chart", "categories", "values", "color", "legend", "value_labels") if k in c}
-            b["chart"]["categories"] = [hide(str(x)) for x in c.get("categories") or []]
+            b["chart"]["categories"] = [words(str(x)) for x in c.get("categories") or []]
             if c.get("series"):
-                b["chart"]["series"] = [{"name": hide(str(x.get("name") or "")) or "x", "values": x["values"], **({"color": x["color"]} if x.get("color") else {})} for x in c["series"]]
+                b["chart"]["series"] = [{"name": words(str(x.get("name") or "")) or "x", "values": x["values"], **({"color": x["color"]} if x.get("color") else {})} for x in c["series"]]
         out["boxes"].append(b)
     return out
 
@@ -474,34 +474,32 @@ def variants(s: dict, two: int = 8) -> list[tuple[str, dict]]:
     return out + [(f"{k}, turned", t) for k, v in out if (t := turned(v))]
 
 
-def learn(spec: dict, origin: str = "own", vary: bool = True, mask_text: bool = True) -> tuple[list[dict], Counter]:
+def learn(spec: dict, origin: str = "own", vary: bool = True, keep_words: bool = False) -> tuple[list[dict], Counter]:
     """Every content page of a finished deck -> forms, not gated yet, and why the other pages were left out.
-
-    mask_text True (house / public export): words become 字/x/8 and leftover real words are refused.
-    mask_text False (local bank on this laptop): original wording stays; leaks is not a reason to drop the page.
-    """
+    keep_words: the page as it was goes along as `was`, so a person sees which page a form came from. `slide`, the part that is
+    filled, picked and sent to a model, is masked either way: a customer's name left in it reached the prompt, and stood on
+    the new page whenever the writer left a box out."""
     out, why = [], Counter()
     style = {k: v for k, v in (spec.get("style") or {}).items() if k in STYLE}
     def add(f, s, no, how, zh, en, kind, need):
-        if mask_text and leaks(f, s):
+        if leaks(f, s):
             why["words left in the form"] += 1
         elif schema.validate({"meta": {"title": "t"}, "style": style, "slides": [f]}):
             why["not valid once masked"] += 1
         else:
             fid = hashlib.sha1(json.dumps([f, style], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
-            out.append({"id": fid, "parent": f"{origin}:{no + 1}", "how": how, "zh": zh, "en": en, "kinds": kind, "needs": need, "style": style, "slide": f})
+            out.append({"id": fid, "parent": f"{origin}:{no + 1}", "how": how, "zh": zh, "en": en, "kinds": kind, "needs": need, "style": style, "slide": f, **({"was": s} if keep_words else {})})
     for no, page in enumerate(spec.get("slides") or []):
         if page.get("layout") == "canvas" and page.get("original"):
             need, kind, zh, en = parts(page)
-            add(mask_boxes(page, mask_text), page, no, "as it stands", zh, en, kind, need)
+            add(mask_boxes(page), page, no, "as it stands", zh, en, kind, need)
             continue
         no_good = usable(page)
         if no_good:
             why[no_good] += 1
             continue
         for how, s in variants(page) if vary else [("as drawn", page)]:
-            raw = {**{k: v for k, v in s.items() if k not in DROP}, "title": s.get("title") or ""}
-            f = mask(raw) if mask_text else raw
+            f = mask({**{k: v for k, v in s.items() if k not in DROP}, "title": s.get("title") or ""})
             add(f, page, no, how, said(f), said(f, "en"), kinds(f), needs(f, s))
     return out, why
 
@@ -582,6 +580,14 @@ def home() -> Path:
     return Path(os.environ.get("DECK_STUDIO_STORE") or Path.home() / ".deck-studio") / "forms.json"
 
 
+def clean(f: dict) -> dict:
+    """A form with words in it (a bank saved on 28 Dec 2026 kept them) -> the same form masked, the page beside it as `was`."""
+    s = f["slide"]
+    if not leaks(s, {}):
+        return f
+    return {**f, "slide": mask_boxes(s) if s.get("layout") == "canvas" else mask(s), "was": f.get("was") or s}
+
+
 def load(*files: Path) -> list[dict]:
     """The house forms and this person's own, the own ones first."""
     out, seen = [], set()
@@ -589,11 +595,13 @@ def load(*files: Path) -> list[dict]:
         for f in json.loads(p.read_text("utf-8")) if p.is_file() else []:
             if f["id"] not in seen:
                 seen.add(f["id"])
-                out.append(f)
+                out.append(clean(f))
     return out
 
 
 def save(bank: list[dict], p: Path) -> None:
+    if p.resolve() != home().resolve():                   # only this person's own bank, on this computer, may say what a page said
+        bank = [{k: v for k, v in f.items() if k != "was"} for f in bank]
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text("[\n" + ",\n".join(json.dumps(f, ensure_ascii=False, separators=(",", ":")) for f in bank) + "\n]\n", "utf-8")
@@ -605,7 +613,7 @@ def remember(spec: dict, p: Path | None = None, origin: str = "own") -> tuple[in
     p = p or home()
     bank = load(p)
     was = len(bank)
-    forms, why = learn(spec, origin, mask_text=False)
+    forms, why = learn(spec, origin, keep_words=True)
     why += gate(forms, bank, look_at=load(HOUSE))
     save(bank, p)
     return len(bank) - was, why
@@ -671,12 +679,24 @@ def fits(f: dict, got: dict[str, int]) -> bool:
     return bool(f["needs"]) and all(got.get(k, 0) >= max(2, round(n * .5)) for k, n in f["needs"].items())
 
 
-def pick(bank: list[dict], got: dict[str, int], n: int = 4, seed: int = 0, recent: list[str] = (), taste: dict | None = None) -> list[dict]:
-    """Forms the content can fill, drawn by the seed. Two of one parent never come together, nor two that look alike."""
+def pick(bank: list[dict], got: dict[str, int], n: int = 4, seed: int = 0, recent: list[str] = (), taste: dict | None = None, prefer: tuple = ()) -> list[dict]:
+    """Forms the content can fill, drawn by the seed. Two of one parent never come together, nor two that look alike.
+    What leans the draw: a form drawn for about as many parts as the data has, what this person kept, and the pages of the
+    project's own samples (`prefer`: how their parents begin). One place in four is dealt without any of it, so new pages keep coming."""
     rng, taste = random.Random(f"forms:{seed}"), taste or {}
     ok = [f for f in bank if fits(f, got)]
     draw = {f["id"]: rng.betavariate(1 + taste.get(f["id"], (0, 0))[0], 1 + taste.get(f["id"], (0, 0))[1]) for f in ok}
+    for f in ok:
+        close = [min(got[k], v) / max(got[k], v) for k, v in f["needs"].items() if k not in ("figures", "detail") and got.get(k)]
+        draw[f["id"]] *= .55 + .45 * (sum(close) / len(close) if close else 1)
+        if prefer and str(f["parent"]).startswith(tuple(prefer)):
+            draw[f["id"]] = 1 - (1 - draw[f["id"]]) * .45
     ok.sort(key=lambda f: (f["id"] in recent, -draw[f["id"]]))
+    if n >= 4 and len(ok) > n:                              # the free place: any form that fits and is not known to be disliked
+        free = [f for f in ok[n - 1:] if f["id"] not in recent and taste.get(f["id"], (0, 0))[1] <= taste.get(f["id"], (0, 0))[0]]
+        if free:
+            wild = rng.choice(free)
+            ok = [*ok[:n - 1], wild, *(f for f in ok[n - 1:] if f is not wild)]
     out: list[dict] = []
     for f in ok:
         if len(out) == n:
@@ -715,6 +735,12 @@ def write_placed(f: dict, facts: str, ask, lang: str, rounds: int, find=None) ->
         if not bad:
             break
     s, bad = best
+    for b in s["boxes"]:                                 # what the writer left out holds only masks: an empty cell, and no table of nothing but masks
+        for r in (b.get("table") or {}).get("rows", []):
+            for c in r["cells"]:
+                if c.get("t") and re.fullmatch(r"[字8x\W_]+", str(c["t"])) and re.search(r"字|xx", str(c["t"])):
+                    c["t"] = ""
+    s["boxes"] = [b for b in s["boxes"] if not b.get("table") or any(c.get("t") for r in b["table"]["rows"] for c in r["cells"])]
     for b in s["boxes"]:                                 # a picture somebody found, else the frame that says which one belongs there
         pic = find(b["text"], b["w"] * 16 / max(.01, b["h"] * 9)) if find and b.get("role") == "picture" else None
         if pic and pic.get("src") and pic.get("licence"):
@@ -732,11 +758,18 @@ def write_placed(f: dict, facts: str, ask, lang: str, rounds: int, find=None) ->
     return s, [b for b in bad if not b.endswith("is not in the data") or re.search(r"figure (\S+)", b)[1] in str(s.get("title"))]
 
 
-def write(f: dict, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2, find=None) -> tuple[dict, list[str]]:
-    """find(what, width / height) -> {src, licence, credit}: puts a picture in every frame of a PowerPoint page. None: the frames stay."""
+def write(f: dict, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2, find=None, got: dict[str, int] | None = None, seed: int = 0) -> tuple[dict, list[str]]:
+    """got: how many the data has (`have`): a form drawn for five that gets six is made for six first (fit.py). find(what, width / height) -> {src, licence, credit}: puts a picture in every frame of a PowerPoint page. None: the frames stay."""
+    f = clean(f)
+    if got:
+        from .fit import fit
+        f = fit(f, got, seed)
+    left = [f"{k}: the data has {n}, this form shows {m}" for k, (m, n) in (f.get("short") or {}).items()]        # said, never dropped in silence
     if f["slide"].get("layout") == "canvas":
-        return write_placed(f, facts + ("\n" + brief if brief else ""), ask, lang, rounds, find)
-    return authored.write(f["slide"], facts, ask, sets, brief, lang, rounds, what=f["zh"] if lang.endswith("Chinese") else f["en"])
+        s, bad = write_placed(f, facts + ("\n" + brief if brief else ""), ask, lang, rounds, find)
+    else:
+        s, bad = authored.write(f["slide"], facts, ask, sets, brief, lang, rounds, what=f["zh"] if lang.endswith("Chinese") else f["en"])
+    return s, bad + left
 
 
 # ---------------------------------------------------------------- command line
@@ -779,8 +812,7 @@ def main(argv=None) -> int:
             p = Path(x)
             try:
                 left = Counter()
-                house = to.resolve() == HOUSE.resolve()
-                forms, why = learn(read(p, left), (p.stem if p.stem != "golden" else p.parent.name) if house else hashlib.sha1(p.read_bytes()).hexdigest()[:8], mask_text=house)
+                forms, why = learn(read(p, left), (p.stem if p.stem != "golden" else p.parent.name) if to.resolve() == HOUSE else hashlib.sha1(p.read_bytes()).hexdigest()[:8], keep_words=to.resolve() == home().resolve())
             except (FormError, ValueError, OSError) as e:
                 print(f"{p.name}: not learned, {str(e)[:160]}", file=sys.stderr)
                 continue

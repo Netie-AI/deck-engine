@@ -140,6 +140,16 @@ def _table(t: dict, g: dict, path: str, bad: list) -> dict | None:
     for i, c in enumerate(out["columns"]):      # a number format over words would draw nothing
         if c.get("format") in ("num", "pct", "delta", "bar", "heat") and any(not isinstance(r.get(f"c{i}"), (int, float, type(None))) for r in out["rows"]):
             c.pop("format")
+    for i, c in enumerate(out["columns"]):      # "+47,000%": a difference put in a percent column passes as a figure and says something false
+        if "%" not in str(c.get("unit") or "") and c.get("format") != "pct" and not (c.get("format") == "delta" and not c.get("unit")):      # a delta without a unit is drawn in %
+            continue
+        for r in out["rows"]:
+            v, others = r.get(f"c{i}"), [x for k, x in r.items() if k != f"c{i}" and isinstance(x, (int, float)) and abs(x) > 100]
+            if isinstance(v, (int, float)) and abs(v) > 100 and any(abs(abs(x - y) - abs(v)) < 1e-6 * abs(v) for x in others for y in others):
+                bad.append(f"{path}.columns[{i}]: {v:g} is a difference, not a percentage; give the percentage or leave the unit out")
+                c.pop("unit", None)
+                c["format"] = "num"
+                break
     for k in ("title", "note", "takeaway"):
         if str(g.get(k) or "").strip():
             out[k] = str(g[k])

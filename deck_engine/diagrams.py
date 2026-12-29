@@ -61,6 +61,11 @@ def _cycle(spec, w, h, st):
     n = len(nodes)
     center = spec.get("center", "")
     side_notes = any(nd.get("text") for nd in nodes)
+    small = min(h * 1.0, w * (0.5 if side_notes else 0.95)) * 0.26      # across one node
+    words = max((text_width(str(nd.get(k) or ""), max(st.t["small"], int(small * 0.13)), True) for nd in nodes for k in ("label", "sub")), default=0)
+    if words > small * 0.92 * (1 if any(nd.get("sub") for nd in nodes) else 2):     # a flat box: names that do not fit their circle stand beside it, the circle keeps the number
+        nodes = [{"num": i + 1, "text": nd.get("text") or "", "head": "  ".join(str(nd[k]) for k in ("label", "sub") if nd.get(k))} for i, nd in enumerate(nodes)]
+        side_notes = True
     dw = min(h * 1.0, w * (0.5 if side_notes else 0.95))
     cx, cy = (w / 2 if not side_notes else w * 0.5), h / 2
     R = dw * 0.34
@@ -85,7 +90,7 @@ def _cycle(spec, w, h, st):
     out = ["".join(svg)]
     for (x, y), nd in zip(pts, nodes):
         out.append(_abs(x - r, y - r * 0.55, 2 * r, r * 1.1,
-                        f'<div data-x="text" class="dg-node" style="color:{on_color(st.c["accent"])};font-size:calc({max(st.t["small"], int(r * 0.26))}px*var(--fit,1))">{rich(nd.get("label", ""))}</div>'
+                        f'<div data-x="text" class="dg-node" style="color:{on_color(st.c["accent"])};font-size:calc({max(st.t["small"], int(r * 0.26))}px*var(--fit,1))">{f'<b data-ordinal>{nd["num"]}</b>' if nd.get("num") else rich(nd.get("label", ""))}</div>'
                         + (f'<div data-x="text" class="dg-sub" style="color:{on_color(st.c["accent"])}">{esc(nd.get("sub", ""))}</div>' if nd.get("sub") else ""),
                         "dg-center", bg=st.c["accent"]))
     if center:
@@ -95,7 +100,7 @@ def _cycle(spec, w, h, st):
     if side_notes:
         nw = (w - dw) / 2 - 12
         for (x, y), nd in zip(pts, nodes):
-            if not nd.get("text"):
+            if not nd.get("text") and not nd.get("head"):
                 continue
             right = x >= cx - 2
             nx = (cx + dw / 2 + 8) if right else 0
@@ -103,7 +108,7 @@ def _cycle(spec, w, h, st):
                 nx = x + r + 24
             ny = y - r
             out.append(_abs(nx, ny, nw, 2 * r + 20,
-                            f'<div class="dg-note {"r" if right else "l"}" data-fit>{_txt("", nd["text"], st)}</div>'))
+                            f'<div class="dg-note {"r" if right else "l"}" data-fit>{_txt(nd.get("head", ""), nd["text"], st)}</div>'))
     return f'<div class="diagram" style="position:relative;width:{w:.0f}px;height:{h:.0f}px">{"".join(out)}</div>'
 
 

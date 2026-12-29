@@ -20,7 +20,7 @@ import logging
 import re
 
 from .. import engine, visuals
-from . import budget, deck_like
+from . import budget, deck_like, suite, taste
 
 LOG = logging.getLogger(__name__)
 SAID = {"min_font": "有字偏小", "overflow": "有字放不下", "offslide": "有内容出了页面", "contrast": "有字看不清", "shrunk": "字太多，缩小了", "title": "标题太长"}
@@ -84,7 +84,7 @@ JSON only, the whole page in the same shape: {"title": "", "subtitle": "", "mess
 
 # keys whose words or numbers are not content
 STYLE = {"type", "chart", "diagram", "style", "src", "pic", "icon", "tone", "kind", "format", "key", "id", "from", "to", "lane", "decimals", "highlight", "totals", "start", "end", "at", "col", "weight", "col_weight", "across",
-         "panel", "check", "current", "active", "connect", "numbered", "cards", "quadrants", "x", "y", "align", "width", "better", "targets_label", "image", "legend", "labels", "axis", "zero", "size"}
+         "panel", "check", "current", "active", "connect", "numbered", "cards", "quadrants", "x", "y", "align", "width", "better", "targets_label", "image", "legend", "labels", "axis", "zero", "size", "gap", "y_min", "y_max"}
 
 
 def leaves(o, path=()):
@@ -395,13 +395,15 @@ def slide(pg: dict, k: int, source: str) -> dict:
             b["cols"] = 1 if n < 4 else 2
         if b["type"] == "table":
             b["grow"] = True
+        if b["type"] == "chart":
+            b.setdefault("gap", "auto")
         if b["type"] in ("table", "chart", "diagram", "timeline") and len(bs) > 1:
             b.setdefault("panel", "filled" if pg["k"] % 2 else "outline")
     if pg.get("takeaway"):
         bs.append({"type": "callout", "label": pg.get("lead") or "", "text": pg["takeaway"]})
         if not bs[-1]["label"]:
             bs[-1].pop("label")
-    out = {"layout": layout, "kicker": pg.get("chapter") or "", "title": pg["title"], "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "blocks": bs, "source": source, "notes": pg.get("notes") or ""}
+    out = {"layout": layout, "kicker": pg.get("chapter") or "", "title": pg["title"], "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "blocks": bs, "source": source, "notes": pg.get("notes") or "", "stage": pg.get("stage"), "text_scale": pg.get("text_scale")}
     return {a: v for a, v in out.items() if v}
 
 
@@ -456,7 +458,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     log("想好每页讲什么" if lang == "zh" else "planning the pages")
     if like:
         n = f"Write exactly {len(like['pages'])} content pages: the pages of last time, in the same order, with the same chapter and the same \"shows\"; only facts and figures are new. Leave a page out only when these facts have nothing for it."
-        about += "\n\nThe pages of last time:\n" + "\n".join(f"{i}. [{p.get('chapter') or ''}] {p['title']} | shows: {', '.join(dict.fromkeys(visuals.family(b) or 'points' for b in p['blocks']))}" for i, p in enumerate(like["pages"], 1))
+        about += "\n\nThe pages of last time:\n" + "\n".join(f"{i}. [{p.get('chapter') or ''}] {p['title']} | shows: {', '.join(dict.fromkeys(visuals.family(b) or 'points' for b in p['blocks']))}" + (f" | take its facts from: {', '.join(p['from'])}" if p.get("from") else "") for i, p in enumerate(like["pages"], 1))
     else:
         n = f"Write {pages} content pages." if pages else "Write 6 to 14 content pages: as many as the facts carry, never a page that is half empty."
     plan = ask(PLAN.replace("LANG", tongue).replace("FAMILIES", visuals.families_told()).replace("PAGES", n), f"Request: {request}{about}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
@@ -654,16 +656,21 @@ def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, see
     zh = lang == "zh"
     art, how = COVERS[seed % len(COVERS)]
     slides = [{"layout": "cover", "variant": {"cover": how}, **({"image": {"art": art, "hero": True}} if art else {}), "title": plan.get("title") or pages[0]["title"], "subtitle": plan.get("subtitle") or "", "meta": [{"label": str(m.get("label") or ""), "value": str(m.get("value") or "")} for m in plan.get("meta") or [] if isinstance(m, dict) and m.get("value")][:4]}]
+    own = suite.cover({**(style or {})}, {**plan, "title": slides[0]["title"]}, lang, seed, plan.get("photo"))      # a suite brings its own cover
+    if own:
+        slides[0] = own
+    elif (style or {}).get("cover") in ("split", "wash"):
+        slides[0]["variant"] = {"cover": style["cover"]}
     if len(pages) >= 8:
         names = list(dict.fromkeys(p["chapter"] for p in pages if p.get("chapter")))
         items = [{"title": c, "text": next(p["title"] for p in pages if p.get("chapter") == c)} for c in names] if 3 <= len(names) <= 7 else []
         if items:
             slides.append({"layout": "agenda", "title": "目录" if zh else "Contents", "items": items})
     slides += [slide(p, p["k"], source) for p in pages]
-    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[0], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[0], {}), "seed": seed, **(style or {})}, "slides": slides}
+    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[0], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[0], {}), "seed": seed, **{k: v for k, v in (style or {}).items() if k not in ("cover", "suite")}}, "slides": slides}
 
 
-def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5) -> dict:
+def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5, loud: bool | None = None) -> dict:
     """Pages -> a spec that passes the engine's checks, or the best one found. No model unless `repair` is given."""
     pages = copy.deepcopy(pages)
     for p in pages:
@@ -734,6 +741,18 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
                 best[i], _last[i] = (copy.deepcopy(cand[i]), w), bad.get(i, [])
     if [w for _, w in best] != now or [p for p, _ in best] != pages:
         pages = [p for p, _ in best]
+        spec, rep, bad = look(pages)
+    if any(_worth(x)[0] for x in bad.values()) and (style or {}).get("stage") not in (None, "none"):       # the ground goes where it breaks a page, never the page
+        _, _, off = suite.govern(spec)
+        if off:
+            first = len(spec["slides"]) - len(pages)
+            pages = [{**p, "stage": "none"} if i + first + 1 in off else p for i, p in enumerate(pages)]
+            spec, rep, bad = look(pages)
+    if (tries > 0) if loud is None else loud:                    # a page with room speaks louder: the largest type that breaks nothing (studio/taste.py)
+        first = len(spec["slides"]) - len(pages)
+        bare = {**spec, "slides": [{k: v for k, v in s.items() if k != "text_scale"} for s in spec["slides"]]}
+        big, _ = taste.settle(bare, lambda s, **_k: {"report": engine.preview(s, shots=[])["report"]})
+        pages = [{**p, "text_scale": s.get("text_scale")} for p, s in zip(pages, big["slides"][first:])]
         spec, rep, bad = look(pages)
     forms, first = [[visuals.form(b) for b in p["blocks"]] for p in pages], len(spec["slides"]) - len(pages)
     boxes = []                                                      # where each block of each page stands, as shares of the slide

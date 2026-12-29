@@ -132,6 +132,16 @@ def test_qualitative_one_line_many_pages_survives_planner_rewrite(tmp_path, monk
     assert len({p["id"] for p in r["report"]["picks"]}) == 4
 
 
+def test_written_papers_become_a_deck_and_not_one_page_four_ways(tmp_path):
+    """29 Dec 2026: "make me a ppt" with a weekly report came back as four versions of one page."""
+    def ask(*_a):
+        raise AssertionError("no model is asked for four looks here")
+    facts = [{"id": "H1", "text": NOTES}]
+    for files, brief in (([{"name": "周报.md"}], {}), ([{"name": "plan.pdf"}, {"name": "a.csv"}], {}), ([{"name": "a.csv"}], {"pages": 6})):
+        assert front.try_deck(tmp_path, {"files": files}, facts, "帮我弄个ppt", ask, {"lang": "zh", **brief}, 1) is None
+    assert not front.story({"files": [{"name": "你写的话.txt"}, {"name": "a.csv"}, {"name": "s.pptx", "role": "sample"}]}, {})
+
+
 def test_notes_without_claim_still_make_four_looks(tmp_path, monkeypatch):
     """A model that returns only source still yields four looks: claim is taken from the request sentence."""
     monkeypatch.setattr(front, "taste_path", lambda: tmp_path / "taste.json")
