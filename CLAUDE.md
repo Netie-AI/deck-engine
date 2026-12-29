@@ -328,6 +328,12 @@ fold of formbank / taste / lessons / same-mode / media, consolidation, write-bac
 Project spaces call `deck_engine.memory.open(store)`. The engine calls no model; pass `ask` from the studio when one is there.
 SQLite lives under the user data dir, never in git.
 
+## Project spaces (docs/PROJECT-SPACE.md is the contract)
+
+`deck_engine/project/`: one folder per project, ontology with provenance quotes, cited answers, two-page action map.
+Studio chats stay in `same/projects/`. Memory is only `deck_engine.memory.open(store)`; do not build a second store here.
+`python -m deck_engine project demo -o out/project-demo`.
+
 ## Same format (docs/SAME-FORMAT.md is the contract)
 
 `studio/same.py`, used by the front page: a project holds the papers, a sample holds the format, one request says who it is

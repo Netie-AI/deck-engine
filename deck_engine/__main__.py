@@ -21,6 +21,7 @@
     python -m deck_engine dsh install|uninstall|status [--home DIR]            DeepSeek Harness MCP (reversible)
     python -m deck_engine dsh mcp                                              stdio MCP server (DSH launches this)
     python -m deck_engine memory demo|map|retrieve                             local structured memory
+    python -m deck_engine project demo [-o out/project-demo]                   project space: papers, ontology, cited ask, two-page map
 
 A spec with `data` (see sources.py) is bound before it renders. DMS tables are read from --dms or
 DECK_ENGINE_DMS_URL.
@@ -147,6 +148,8 @@ def main(argv=None):
     mem.add_argument("--store", default="")
     mem.add_argument("--project", default="")
     mem.add_argument("--budget", type=int, default=400)
+    pj = sub.add_parser("project", help="project spaces: dump papers, cite answers, two-page action map")
+    pj.add_argument("project_args", nargs=argparse.REMAINDER)
     dsh = sub.add_parser("dsh", help="register Deck Engine with DeepSeek Harness (MCP, reversible)")
     dsh.add_argument("action", choices=("install", "uninstall", "status", "mcp"))
     dsh.add_argument("--home", help="DSH home (default DSH_HOME or ~/.dsh); tests pass a temp dir")
@@ -218,6 +221,9 @@ def main(argv=None):
                 argv2 += ["--project", a.project]
             argv2 += ["--budget", str(a.budget)]
         return memory_main(argv2)
+    if a.cmd == "project":
+        from .project.__main__ import main as project_main
+        return project_main(a.project_args)
     if a.cmd == "studio":
         from .studio import app as studio
         print(f"Deck Studio on http://127.0.0.1:{a.port}/  (model: {studio.model.info()['model'] or 'none, set OPENVAULT_KEY'})")
