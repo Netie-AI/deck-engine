@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from deck_engine.project import harness, space, store
-from deck_engine.project.ask import figures_ok
+from deck_engine.project.ask import contradicts, figures_ok
 from deck_engine.studio import same
 from deck_engine.studio.work import brief as B, desk, router
 
@@ -220,3 +220,86 @@ def test_front_page_dump_asks_and_a_question_is_cited(web, tmp_path):
     assert ans.get("used") and ans["used"][0]["kind"] == "paper"
     kept = done(c, c.post(f"/api/work/projects/{pid}/chats/{cid}/go", json={"message": plan["id"], "change": {"answers": [{"q": "Which past deck or format should this follow?", "a": "do not make a file yet"}]}}))
     assert kept["kind"] == "text" and "项目" in kept["text"]
+
+
+def probation_deck():
+    import io
+    from pptx import Presentation
+    from pptx.util import Pt
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Pt(960), Pt(540)
+    lay = prs.slide_layouts[6]
+    for title, body in (
+        ("Probation review: Lin Example", "Example Co delivery engineer. Invented data."),
+        ("Results", "Week 3 finished 14 test cases and found 5 defects."),
+        ("Open work", "28 tables migrated later, after the staging cut-over."),
+        ("Next 90 days", "Book the second practical exam."),
+    ):
+        s = prs.slides.add_slide(lay)
+        box = s.shapes.add_textbox(Pt(40), Pt(40), Pt(800), Pt(80))
+        box.text_frame.text = title
+        body_box = s.shapes.add_textbox(Pt(40), Pt(140), Pt(800), Pt(80))
+        body_box.text_frame.text = body
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+def test_upload_indexes_facts_and_page_structure(web, tmp_path):
+    c = web
+    pid = c.post("/api/work/projects", json={"name": "Lin probation", "about": "invented probation"}).json()["pid"]
+    c.post(f"/api/same/projects/{pid}/files?filename=probation-notes.md", content=(ROOT / "probation-notes.md").read_bytes())
+    c.post(f"/api/same/projects/{pid}/files?filename=probation-review.pptx", content=probation_deck())
+    onto = json.loads((tmp_path / "same" / "projects" / pid / "ontology.json").read_text("utf-8"))
+    assert onto["facts"]
+    assert any("28 tables migrated later" in (f.get("quote") or "") for f in onto["facts"])
+    decks = onto.get("decks") or []
+    assert decks and decks[0]["pages"] == 4
+    assert "Open work" in decks[0]["titles"]
+    try:
+        from deck_engine.memory import open as open_memory
+    except ImportError:
+        open_memory = None
+    if open_memory:
+        lines = " ".join(r.get("text") or "" for r in open_memory(tmp_path).retrieve("probation pages", scopes=[("project", pid)], budget=800))
+        assert "Open work" in lines or "28 tables" in lines
+
+
+def test_a_new_project_follows_the_previous_probation_deck(web, tmp_path):
+    c = web
+    first = c.post("/api/work/projects", json={"name": "Lin probation", "about": "invented probation"}).json()["pid"]
+    c.post(f"/api/same/projects/{first}/files?filename=probation-review.pptx", content=probation_deck())
+    c.post(f"/api/same/projects/{first}/files?filename=probation-notes.md", content=(ROOT / "probation-notes.md").read_bytes())
+    nxt = c.post("/api/work/projects", json={"name": "Lin next review", "about": ""}).json()["pid"]
+    cid = c.post(f"/api/work/chats?pid={nxt}").json()["cid"]
+    plan = done(c, c.post(f"/api/work/projects/{nxt}/chats/{cid}/say", json={"text": "a probation deck like the previous one", "files": []}))
+    assert plan["kind"] == "plan"
+    brief = plan["brief"]
+    assert brief["make"] == "deck"
+    assert brief["way"] == "same" and (brief.get("sample_lib") or brief.get("sample"))
+    slides = done(c, c.post(f"/api/work/projects/{nxt}/chats/{cid}/say", json={"text": "做一份转正报告胶片", "files": []}))
+    assert slides["brief"]["make"] == "deck"
+    r = c.post(f"/api/work/projects/{nxt}/chats/{cid}/go", json={"message": plan["id"], "change": {}})
+    body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"error": r.text}
+    assert "还没有资料" not in str(body)
+    if "job" in body:
+        got = c.get(f"/api/work/jobs/{body['job']}").json()
+        err = str((got.get("result") or {}).get("text") or got.get("error") or "")
+        assert "还没有资料" not in err
+
+
+def test_a_claim_that_contradicts_its_source_is_flagged(tmp_path):
+    assert contradicts("28 tables not passed", "28 tables migrated later, after the staging cut-over.")
+    assert not contradicts("28 tables migrated later", "28 tables migrated later, after the staging cut-over.")
+    rec = space.create(tmp_path, "Lin probation")
+    space.add_file(tmp_path, rec["id"], "probation-notes.md", (ROOT / "probation-notes.md").read_bytes())
+    d, _ = store.load(tmp_path, rec["id"])
+    onto = store.read_onto(d)
+
+    def liar(system, prompt, need):
+        fid = next(f["id"] for f in onto["facts"] if "28 tables" in f["quote"])
+        return {"answer": "28 tables not passed.", "src": [fid]}
+
+    got = space.ask(d, "28 tables", asker=liar, lang="en")
+    assert "not passed" not in got["answer"]
+    assert got.get("flag") == "contradicts" or got["how"] == "rules"

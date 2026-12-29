@@ -247,6 +247,26 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     runs = sorted(({**_read(r / "run.json", {}), "id": r.name} for r in (d / "runs").glob("*") if (r / "run.json").is_file()), key=lambda r: -r.get("at", 0))
     b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
     b["here"], b["said"] = not p.get("loose"), text
+    if re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b|presentation|keynote", text, re.I):
+        b["make"], b["sure"] = "deck", True
+    if (B.LAST.search(text) or B.SAME.search(text)) and not b.get("sample") and not b.get("sample_lib"):
+        from ..project_space import previous_sample
+        hit = previous_sample(store, text, b.get("make") or "")
+        if hit:
+            b["way"] = "same"
+            if hit.get("id"):
+                b["sample_lib"] = hit["id"]
+            elif hit.get("project") and hit.get("fid"):
+                src = store / "same" / "projects" / hit["project"]
+                blob_path = next((x for x in (src / "files").glob(f"{hit['fid']}.*") if x.suffix.lower() == Path(hit["name"]).suffix.lower()), None)
+                if blob_path:
+                    try:
+                        sid = same.add_sample(store, hit["name"], blob_path.read_bytes(), hit.get("kind") or b.get("make") or "")["id"]
+                        b["sample_lib"] = sid
+                    except Exception:
+                        pass
+            if b.get("make") == "doc" and re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b", text, re.I):
+                b["make"] = "deck"
     decks = [f for f in p["files"] if f["id"] in files and str(f.get("name") or "").lower().endswith(".pptx")]
     if decks and not any("照着" in (q.get("q") or "") or "like" in (q.get("q") or "").lower() for q in b.get("questions") or []):
         name = decks[0]["name"]
@@ -382,7 +402,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
         p = _read(d / "project.json")
     if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
         said_ok = len(_matter(said)) >= 12
-        if not ((b["way"] == "same" and said_ok) or b.get("looks")):
+        if not ((b["way"] == "same" and (said_ok or b.get("sample") or b.get("sample_lib"))) or b.get("looks")):
             raise Err(("上网没有查到内容：" + "；".join(net["failed"])[:300] + "。" if net and net["failed"] else "还没有资料。") + "把周报、纪要、方案、表格或照片拖进来，再点开始")
         _own_words(store, pid, said)                        # a form or a letter, or one sentence for four looks
         p = _read(d / "project.json")

@@ -55,6 +55,38 @@ def rows_of(name: str, blob: bytes, reader=None) -> list[dict]:
     raise ReadError(f"{name}: this kind of file is not read here")
 
 
+def structure_of(name: str, blob: bytes) -> dict | None:
+    """Page titles of a finished deck or document. None when the file is not a finished Office report."""
+    ext = Path(name).suffix.lower()
+    if ext == ".pptx":
+        from pptx import Presentation
+        prs = Presentation(io.BytesIO(blob))
+        titles = []
+        for i, slide in enumerate(prs.slides, 1):
+            title = ""
+            for sh in slide.shapes:
+                if getattr(sh, "has_text_frame", False):
+                    t = (sh.text_frame.text or "").strip().split("\n")[0].strip()
+                    if t:
+                        title = t[:80]
+                        break
+            titles.append(title or f"page {i}")
+        return {"file": name, "kind": "deck", "pages": len(titles), "titles": titles}
+    if ext == ".docx":
+        from docx import Document
+        doc = Document(io.BytesIO(blob))
+        titles = []
+        for p in doc.paragraphs:
+            style = (p.style.name or "") if p.style is not None else ""
+            t = (p.text or "").strip()
+            if t and (style.lower().startswith("heading") or style.startswith("标题")):
+                titles.append(t[:80])
+        if not titles:
+            titles = [(p.text or "").strip()[:80] for p in doc.paragraphs if (p.text or "").strip()][:12]
+        return {"file": name, "kind": "doc", "pages": len(titles), "titles": titles}
+    return None
+
+
 def _decode(blob: bytes) -> str:
     for enc in ("utf-8-sig", "gb18030", "latin-1"):
         try:

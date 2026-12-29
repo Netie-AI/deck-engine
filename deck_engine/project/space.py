@@ -70,7 +70,9 @@ def build(store_dir: Path, pid: str, ask=None, reader=None) -> dict:
     onto["name"] = rec.get("name")
     onto["about"] = rec.get("about")
     onto["at"] = time.time()
+    onto["decks"] = _decks_of(d, rec.get("files") or [])
     store.write_index(d, onto)
+    _remember_index(d, rec, onto)
     return onto
 
 
@@ -101,8 +103,38 @@ def index_folder(folder: Path, files: list[dict] | None = None, ask=None, reader
     onto["name"] = rec.get("name")
     onto["about"] = rec.get("about")
     onto["at"] = time.time()
+    onto["decks"] = _decks_of(folder, items)
     store.write_index(folder, onto)
+    _remember_index(folder, rec, onto)
     return onto
+
+
+def _decks_of(folder: Path, items: list[dict]) -> list[dict]:
+    out = []
+    for item in items:
+        name = item.get("name") or ""
+        hits = [p for p in (folder / "files").glob(f"{item['id']}.*") if p.suffix.lower() not in (".txt", ".orig")]
+        if not hits:
+            continue
+        try:
+            got = read.structure_of(name, hits[0].read_bytes())
+        except Exception:
+            got = None
+        if got:
+            out.append(got)
+    return out
+
+
+def _remember_index(folder: Path, rec: dict, onto: dict) -> None:
+    """Write facts and finished-file structure into project memory through open(store)."""
+    root = store_root(folder)
+    pid = folder.name
+    for deck in onto.get("decks") or []:
+        titles = "; ".join(t for t in (deck.get("titles") or []) if t)[:280]
+        remember(root, f"{deck.get('file')}: {deck.get('pages')} pages: {titles}", pid, typ="style")
+    for fact in (onto.get("facts") or [])[:24]:
+        line = f"{fact.get('name')} {fact.get('loc')}: {fact.get('quote') or fact.get('text')}"
+        remember(root, line[:400], pid, typ="fact")
 
 
 def load_onto(folder: Path) -> dict:

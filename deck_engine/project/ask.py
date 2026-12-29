@@ -54,6 +54,23 @@ def used_of(cites: list[dict], memories: list[dict]) -> list[dict]:
     return out
 
 
+OPEN = re.compile(r"\blater\b|pending|not yet|in progress|稍后|尚未|还没|未完成|migrat", re.I)
+FAILED = re.compile(r"not passed|failed|未通过|没通过|不通过|未达标", re.I)
+PASSED = re.compile(r"\bpassed\b|通过|达标", re.I)
+
+
+def contradicts(claim: str, source: str) -> bool:
+    """True when the claim flips the source line: later work called a fail, a pass called a fail, or the reverse."""
+    c, s = claim or "", source or ""
+    if OPEN.search(s) and FAILED.search(c) and not FAILED.search(s):
+        return True
+    if PASSED.search(s) and FAILED.search(c) and not FAILED.search(s):
+        return True
+    if FAILED.search(s) and PASSED.search(c) and not PASSED.search(s):
+        return True
+    return False
+
+
 def figures_ok(answer: str, facts: list[dict]) -> bool:
     known = set()
     for f in facts:
@@ -114,10 +131,15 @@ def answer(onto: dict, query: str, ask=None, project_id: str | None = None, lang
                 src = [h["id"] for h in hits[:4]]
             text = str(raw.get("answer") or "").strip()
             used = [f for f in facts if f["id"] in src] or hits
-            if not text or not src or not figures_ok(text, used):
+            clash = any(contradicts(text, f.get("quote") or f.get("text") or "") for f in used)
+            if not text or not src or not figures_ok(text, used) or clash:
                 got = fallback()
+                if clash:
+                    got["flag"] = "contradicts"
             else:
                 got = {"answer": text, "src": src, "cites": cites_of(facts, src), "how": "model"}
     got["cites"] = got.get("cites") or cites_of(facts, got.get("src") or [])
     got["used"] = used_of(got["cites"], remembered)
+    if any(contradicts(got.get("answer") or "", c.get("quote") or "") for c in got["cites"]):
+        got["flag"] = "contradicts"
     return got

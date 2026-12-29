@@ -75,8 +75,12 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     looks = bool(LOOKS.search(t))
     if looks:
         make = "deck"
+    if re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b|presentation|keynote", t, re.I):
+        make = "deck"
+    elif re.search(r"\bdocx?\b|word文档|(?:^|[^a-z])文档", t, re.I) and make != "deck":
+        make = "doc"
     named = bool(make)
-    same, last = bool(SAME.search(t)), bool(LAST.search(t)) and bool(runs)
+    same, last = bool(SAME.search(t)), bool(LAST.search(t))
     if not make and skill and skill.get("output") in MAKES:
         make = skill["output"]
     from app_studio import ready
