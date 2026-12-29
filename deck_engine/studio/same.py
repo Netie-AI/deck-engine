@@ -160,6 +160,11 @@ def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
         LK.after_upload(store, name, blob, "reference")
     except Exception:
         pass
+    try:
+        from .project_space import index_same
+        index_same(d)
+    except Exception:
+        pass
     return {"added": added, "skipped": bad}
 
 
@@ -224,6 +229,11 @@ def drop_file(store: Path, pid: str, fid: str) -> dict:
         for f in (d / "files").glob(f"{fid}.*"):
             f.unlink()
     _write(d / "project.json", p)
+    try:
+        from .project_space import index_same
+        index_same(d)
+    except Exception:
+        pass
     return view(store, pid)
 
 

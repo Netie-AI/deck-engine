@@ -20,6 +20,7 @@
     python -m deck_engine hub token add|revoke --root DIR --alias NAME          add prints the token once
     python -m deck_engine dsh install|uninstall|status [--home DIR]            DeepSeek Harness MCP (reversible)
     python -m deck_engine dsh mcp                                              stdio MCP server (DSH launches this)
+    python -m deck_engine project demo [-o out/project-demo]                   project space: papers, ontology, cited ask, two-page map
 
 A spec with `data` (see sources.py) is bound before it renders. DMS tables are read from --dms or
 DECK_ENGINE_DMS_URL.
@@ -143,6 +144,8 @@ def main(argv=None):
     ht.add_argument("action", choices=("add", "revoke"))
     ht.add_argument("--root", required=True)
     ht.add_argument("--alias", required=True)
+    pj = sub.add_parser("project", help="project spaces: dump papers, cite answers, two-page action map")
+    pj.add_argument("project_args", nargs=argparse.REMAINDER)
     dsh = sub.add_parser("dsh", help="register Deck Engine with DeepSeek Harness (MCP, reversible)")
     dsh.add_argument("action", choices=("install", "uninstall", "status", "mcp"))
     dsh.add_argument("--home", help="DSH home (default DSH_HOME or ~/.dsh); tests pass a temp dir")
@@ -202,6 +205,9 @@ def main(argv=None):
         for t in dms["tables"]:
             print(f"  {t['table']:<24} {t.get('row_count', '?'):>7} rows  {', '.join(t.get('columns') or []) or t.get('error', '')}")
         return 0
+    if a.cmd == "project":
+        from .project.__main__ import main as project_main
+        return project_main(a.project_args)
     if a.cmd == "studio":
         from .studio import app as studio
         print(f"Deck Studio on http://127.0.0.1:{a.port}/  (model: {studio.model.info()['model'] or 'none, set OPENVAULT_KEY'})")
