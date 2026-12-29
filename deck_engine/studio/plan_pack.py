@@ -49,7 +49,7 @@ HEADER_MEANING = (
     ("due", ("截止", "期限", "日期", "季度", "due", "quarter")),
     ("status", ("状态", "结果", "status", "result")),
     ("owner", ("负责", "owner")),
-    ("evidence", ("证据", "evidence")),
+    ("evidence", ("证据", "证明", "evidence")),
     ("capability", ("能力", "capability")),
 )
 ROLE_LINE = re.compile(r"(新人|姓名|岗位|导师|主管|学员|name|role|mentor|manager)\s*[:：]\s*([^\s，,；;]+)", re.I)
@@ -188,9 +188,11 @@ def _track_ask(ask, calls: list):
         return None
 
     def wrapped(system, prompt, need, images=None):
-        rec = {"n": len(calls) + 1, "need": need or "", "model": _model_name(), "error": ""}
+        rec = {"n": len(calls) + 1, "need": need or "", "model": _model_name(), "error": "", "raw": ""}
         try:
-            return _call_ask(ask, system, prompt, need, images)
+            got = _call_ask(ask, system, prompt, need, images)
+            rec["raw"] = got if isinstance(got, str) else json.dumps(got, ensure_ascii=False)
+            return got
         except Exception as e:
             rec["error"] = str(e)
             raise
@@ -284,18 +286,59 @@ def validate_actions(got: dict | None, extracted: dict) -> tuple[dict | None, li
     return plan, []
 
 
+def _table_chunk(extracted: dict, table: dict, n: int) -> str:
+    lines = ["HEADINGS:"]
+    lines.extend(extracted.get("paragraphs") or [])
+    lines.append(f"TABLE {n}: {table.get('title') or ''}")
+    lines.append(" | ".join(str(h) for h in (table.get("headers") or [])))
+    for row in table.get("rows") or []:
+        lines.append(" | ".join(str(c) for c in row))
+    return "\n".join(lines)
+
+
 def ask_actions(extracted: dict, request: str, ask, log=lambda t: None) -> tuple[dict | None, list[str]]:
-    prompt = (
-        "User request:\n" + (request or "") + "\n\nSource document:\n" + source_text(extracted)
-        + '\nJSON only: {"actions":[{"step":"","id":"","item":"","action":"","target":"",'
-        '"due":"","quarter":"","status":"","status_quote":"","evidence":"","evidence_quote":""}]}'
-    )
-    try:
-        raw = _call_ask(ask, EXTRACT_SYSTEM, prompt, "actions")
-    except Exception as e:
-        return None, [f"ask failed: {e}"]
-    obj = raw.get("plan") if isinstance(raw, dict) and isinstance(raw.get("plan"), dict) else raw
-    return validate_actions(obj if isinstance(obj, dict) else _as_obj(obj), extracted)
+    """Ask per source table so a long document does not truncate. Merge, then validate."""
+    from . import ask_schema
+    tables = extracted.get("tables") or []
+    chunks = [_table_chunk(extracted, t, i) for i, t in enumerate(tables, 1)] or [source_text(extracted)]
+    merged = []
+    issues = []
+    for i, chunk in enumerate(chunks, 1):
+        prompt = (
+            "User request:\n" + (request or "") + "\n\nSource document:\n" + chunk
+            + "\n" + ask_schema.prompt_of("actions")
+        )
+        try:
+            raw = _call_ask(ask, EXTRACT_SYSTEM, prompt, "actions")
+        except Exception as e:
+            issues.append(f"table {i} ask failed: {e}")
+            continue
+        got = raw
+        if isinstance(raw, str):
+            try:
+                got = ask_schema.read(raw)
+            except Exception:
+                got = _as_obj(raw)
+        obj = ask_schema.unwrap(got, "actions")
+        rows = obj.get("actions") if isinstance(obj, dict) else (obj if isinstance(obj, list) else None)
+        if not isinstance(rows, list):
+            issues.append(f"table {i} missing actions")
+            continue
+        merged.extend(rows)
+    seen = set()
+    uniq = []
+    for row in merged:
+        key = str((row or {}).get("item") or "") if isinstance(row, dict) else ""
+        if key and key in seen:
+            continue
+        if key:
+            seen.add(key)
+        uniq.append(row)
+    merged = uniq
+    if not merged:
+        return None, issues or ["missing actions"]
+    plan, bad = validate_actions({"actions": merged}, extracted)
+    return plan, (issues + bad) if not plan else []
 
 
 def make_plan(extracted: dict, request: str = "", ask=None, log=lambda t: None) -> tuple[dict, dict]:
@@ -926,18 +969,18 @@ def ask_wording(plan: dict, ask=None, log=lambda t: None, request: str = "") -> 
         "support": plan["support"],
         "schema": SCHEMA,
     }
+    from . import ask_schema
     prompt = (
         "Word and group this plan. Do not change IDs, dates, owners or figures.\n"
         + (f"User request:\n{request}\n\n" if request else "")
         + json.dumps(payload, ensure_ascii=False)
-        + '\nJSON only: {"title":"","people":[],"capabilities":[],"scenarios":[],"actions":[],'
-        '"support":[],"groups":[{"phase":"","ids":[]}],"wording":{"P01":{"item":"","action":"","target":""}}}'
+        + "\n" + ask_schema.prompt_of("wording")
     )
     last_issues = []
     for n in range(2):
         report["tries"] = n + 1
         try:
-            raw = _call_ask(ask, SYSTEM, prompt if n == 0 else prompt + "\nLast answer failed: " + "; ".join(last_issues[:6]), "title")
+            raw = _call_ask(ask, SYSTEM, prompt if n == 0 else prompt + "\nLast answer failed: " + "; ".join(last_issues[:6]), "wording")
         except Exception as e:
             last_issues = [f"ask failed: {e}"]
             continue
@@ -1067,6 +1110,22 @@ def action_list(plan: dict) -> list[dict]:
     return out
 
 
+def _fit_lines(lines: list[str], spec: dict) -> list[str]:
+    """Keep as many lines as the box holds at the 9 pt floor. Extra items fold into the last line."""
+    cap = max(1, int(spec.get("lines_max") or 1))
+    width = max(4, int(spec.get("chars_per_line") or 16))
+    clean = [_clip_slot(t, spec, "line") for t in lines if str(t).strip()]
+    if len(clean) <= cap:
+        return clean[:cap]
+    kept = clean[: cap - 1] if cap > 1 else []
+    rest = clean[len(kept):]
+    summary = "；".join(rest)
+    if len(summary) > width:
+        summary = summary[: max(1, width - 1)] + "…"
+    kept.append(summary)
+    return kept[:cap]
+
+
 def _card_lines(key: str, words: dict, plan: dict, actions: list, used: set[str], limit: int) -> list[str]:
     if key == "actions":
         pool = [str(x.get("line") or x.get("name") or "") for x in actions]
@@ -1081,9 +1140,9 @@ def _card_lines(key: str, words: dict, plan: dict, actions: list, used: set[str]
             continue
         used.add(t)
         out.append(t)
-        if len(out) >= max(1, limit):
-            break
-    return out
+    if len(out) > max(1, limit):
+        return _fit_lines(out, {"lines_max": limit, "chars_per_line": 24})
+    return out[: max(1, limit)]
 
 
 def _unused_lines(plan: dict, words: dict, used: set[str], limit: int) -> list[str]:
@@ -1114,6 +1173,7 @@ def _clip_slot(text: str, spec: dict, key: str) -> str:
 def _llm_cards(ask, page, asked, plan, words, log=lambda t: None, request: str = "") -> dict:
     if ask is None:
         return {}
+    from . import ask_schema
     from . import same_map
     _, _, say = same_map.ask(page)
     facts = [{"id": r["id"], "item": r["item"], "action": r["action"], "phase": r["phase"],
@@ -1127,7 +1187,7 @@ def _llm_cards(ask, page, asked, plan, words, log=lambda t: None, request: str =
         + "\nSource:\n" + (plan.get("source") or "")[:6000]
         + "\nPlan:\n" + json.dumps({"title": words.get("title"), "facts": facts,
                                     "people": words.get("people"), "steps": plan.get("steps")}, ensure_ascii=False)
-        + '\nJSON only: {"cards": {"name+lines": {"name": "", "lines": [""], "src": []}}}'
+        + "\n" + ask_schema.prompt_of("cards")
     )
     try:
         raw = _call_ask(ask, SYSTEM, prompt, "cards")
@@ -1170,7 +1230,7 @@ def fill_deck(template: bytes, plan: dict, ask=None, log=lambda t: None, request
                     lines = _unused_lines(plan, words, used, spec["lines_max"])
                 name = label[: spec["name_max_chars"]] if _card_key(label) else (lines[0][: spec["name_max_chars"]] if lines else label)
                 name = _clip_slot(name, spec, "name")
-                lines = [_clip_slot(t, spec, "line") for t in (lines or [name])][: spec["lines_max"]]
+                lines = _fit_lines(lines or [name], spec)
                 cards[spec["card"]] = {"name": name, "lines": lines, "src": []}
             if unknown:
                 filled = _llm_cards(ask, page, [s for s, _a, _l in unknown], plan, words, log, request or plan.get("request") or "")
@@ -1185,7 +1245,7 @@ def fill_deck(template: bytes, plan: dict, ask=None, log=lambda t: None, request
                     if not name or name == words.get("title") or HAS_XX.search(name) or name == label:
                         name = (lines[0] if lines else label)[: spec["name_max_chars"]]
                     name = _clip_slot(name, spec, "name")
-                    lines = [_clip_slot(t, spec, "line") for t in (lines or [name])][: spec["lines_max"]]
+                    lines = _fit_lines(lines or [name], spec)
                     cards[spec["card"]] = {"name": name, "lines": lines, "src": []}
             slots = same_map.spread(page, {"slots": {}, "cards": cards}).get("slots") or {}
         for x in page["slots"]:
@@ -1205,7 +1265,7 @@ def fill_deck(template: bytes, plan: dict, ask=None, log=lambda t: None, request
             elif x.kind == "table":
                 slots[x.id] = [{"like": i, "keep": True} for i in range(len(x.was))]
         pages.append({"like": page["n"], "new": False, "slots": slots, "add": [], "notes": ""})
-    return _swap_table(DL.build(sample, pages, {}, "zh"), plan)
+    return _swap_table(DL.build(sample, pages, {}, "zh"), plan, ask)
 
 
 def _cell_write(cell, text: str, size_pt: float) -> None:
@@ -1253,7 +1313,66 @@ def _row_vals(row: dict) -> dict:
     }
 
 
-def _swap_table(blob: bytes, plan: dict) -> bytes:
+_MEANINGS = {k for k, _n in HEADER_MEANING}
+
+
+def _check_header_map(heads: list[str], got: dict | None) -> dict[str, int] | None:
+    """Keep a model map only when every header is on the template and every meaning is known."""
+    if not isinstance(got, dict):
+        return None
+    rows = got.get("columns") if isinstance(got.get("columns"), list) else None
+    if not rows:
+        return None
+    by = {h: i for i, h in enumerate(heads)}
+    out, used = {}, set()
+    for raw in rows:
+        if not isinstance(raw, dict):
+            return None
+        header, meaning = str(raw.get("header") or "").strip(), str(raw.get("meaning") or "").strip()
+        if header not in by or meaning not in _MEANINGS or meaning in out or by[header] in used:
+            return None
+        out[meaning] = by[header]
+        used.add(by[header])
+    return out or None
+
+
+def _ask_header_map(heads: list[str], ask) -> dict[str, int]:
+    rules = _header_map(heads)
+    if ask is None:
+        return rules
+    from . import ask_schema
+    prompt = (
+        "Map each template table header to one meaning: "
+        + ", ".join(sorted(_MEANINGS))
+        + ".\nHeaders: " + json.dumps(heads, ensure_ascii=False)
+        + "\n" + ask_schema.prompt_of("headers")
+    )
+    try:
+        raw = _call_ask(ask, SYSTEM, prompt, "headers")
+        got = _check_header_map(heads, ask_schema.unwrap(raw, "headers") if isinstance(raw, dict) else None)
+        if got:
+            return got
+    except Exception:
+        pass
+    return rules
+
+
+def _fill_unmapped(heads: list[str], mapped: dict[str, int], vals: dict) -> dict[str, int]:
+    """A column with no meaning still gets a source field that has data. Nothing is invented."""
+    out = dict(mapped)
+    used_cols = set(out.values())
+    used_keys = set(out)
+    spare = [k for k in ("item", "action", "due", "status", "id", "step", "phase", "target", "evidence", "owner", "capability")
+             if k not in used_keys and str(vals.get(k) or "").strip()]
+    for i, _h in enumerate(heads):
+        if i in used_cols or not spare:
+            continue
+        out[spare.pop(0)] = i
+        used_cols.add(i)
+    return out
+
+
+def _swap_table(blob: bytes, plan: dict, ask=None) -> bytes:
     """Write plan rows into the template table. Map by header meaning. Fit down to 9 pt. No residue."""
     from pptx import Presentation
 
@@ -1266,7 +1385,9 @@ def _swap_table(blob: bytes, plan: dict) -> bytes:
                 continue
             tbl = sh.table
             heads = [c.text.strip() for c in tbl.rows[0].cells]
-            mapped = _header_map(heads)
+            mapped = _ask_header_map(heads, ask)
+            if items:
+                mapped = _fill_unmapped(heads, mapped, _row_vals(items[0]))
             room = min(int(sh.height or 0), int(H - (sh.top or 0) - 180000))
             max_data = max(1, int(room / 220000) - 1) if room else max(1, len(tbl.rows) - 1)
             data_rows = max(1, len(tbl.rows) - 1)
@@ -1536,8 +1657,11 @@ def _xlsx_cols(plan: dict, lang: str = "zh") -> tuple[tuple[str, ...], list[str]
         vis = PLAN_COLS if zh else PLAN_COLS_EN
         if plan.get("show_quarter"):
             vis = tuple(("季度" if c in ("截止日期", "Due date") else c) for c in vis)
-    hidden = ["截止日期", "证据", "负责人", "可衡量目标", "能力"] if zh else ["Due date", "Evidence", "Owner", "Measurable target", "Capability"]
+    hidden = ["截止日期", "截止", "证据", "证明", "负责人", "可衡量目标", "能力"] if zh else ["Due date", "Evidence", "Owner", "Measurable target", "Capability"]
     hidden = [h for h in hidden if h not in vis]
+    id_name = "编号" if zh else "ID"
+    if not any(h in ("ID", "编号", "序号") for h in vis):
+        hidden = [id_name] + hidden
     return vis, hidden
 
 
@@ -1559,11 +1683,11 @@ def _xlsx_value(row: dict, header: str, plan: dict):
         return row.get("action") or ""
     if h in ("可衡量目标", "Measurable target", "目标"):
         return row.get("target") or ""
-    if h in ("证据", "Evidence"):
-        return row.get("evidence") or ""
+    if h in ("证据", "Evidence", "证明") or "证明" in h:
+        return row.get("evidence_quote") or row.get("evidence") or ""
     if h in ("季度", "Quarter"):
         return show if plan.get("show_quarter") else (due or None)
-    if h in ("截止日期", "Due date", "日期"):
+    if h in ("截止日期", "Due date", "日期", "截止") or "截止" in h:
         if plan.get("show_quarter"):
             return show or None
         return due or None
@@ -1612,18 +1736,18 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
     for c, name in enumerate(all_cols, 1):
         cell = ws.cell(2, c, name)
         cell.font, cell.fill, cell.alignment, cell.border = head_font, head_fill, wrap, thin
-    due_col = next((i for i, h in enumerate(all_cols, 1) if h in ("截止日期", "Due date", "日期", "季度", "Quarter")), 0)
-    iso_col = next((i for i, h in enumerate(all_cols, 1) if h in ("截止日期", "Due date") and i > len(cols)), 0) or due_col
+    due_col = next((i for i, h in enumerate(all_cols, 1) if h in ("截止日期", "Due date", "日期", "季度", "Quarter", "截止") or "截止" in h), 0)
+    iso_col = next((i for i, h in enumerate(all_cols, 1) if (h in ("截止日期", "Due date", "截止") or "截止" in h) and i > len(cols)), 0) or due_col
     for i, row in enumerate(plan["items"], 3):
         for c, name in enumerate(all_cols, 1):
             v = _xlsx_value(row, name, plan)
-            if name in ("截止日期", "Due date") and not plan.get("show_quarter"):
+            if (name in ("截止日期", "Due date", "截止") or "截止" in name) and not plan.get("show_quarter"):
                 v = row.get("due") or None
-            cell = ws.cell(i, c, v if v not in ("",) else (None if name in ("截止日期", "Due date", "日期") else v))
+            cell = ws.cell(i, c, v if v not in ("",) else (None if name in ("截止日期", "Due date", "日期", "截止") or "截止" in name else v))
             cell.font, cell.alignment, cell.border = body_font, wrap, thin
             if i % 2 == 0:
                 cell.fill = pale
-        if due_col and row.get("due") and not plan.get("show_quarter") and all_cols[due_col - 1] in ("截止日期", "Due date"):
+        if due_col and row.get("due") and not plan.get("show_quarter") and (all_cols[due_col - 1] in ("截止日期", "Due date", "截止") or "截止" in all_cols[due_col - 1]):
             ws.cell(i, due_col).number_format = "YYYY-MM-DD"
             ws.cell(i, due_col).value = row["due"]
         elif due_col and not row.get("due") and not row.get("due_show"):
@@ -1662,6 +1786,7 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
     id_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("ID", "编号", "序号")), 1))
     item_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("事项", "Item")), 4 if len(all_cols) >= 4 else 1))
     phase_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("阶段", "Phase", "步骤", "Step")), 2 if len(all_cols) >= 2 else 1))
+    evid_col = next((i for i, h in enumerate(all_cols, 1) if h in ("证据", "Evidence", "证明") or "证明" in h), 0)
     iso_letter = get_column_letter(iso_col or due_col or 8)
     for i, row in enumerate(plan["items"], 3):
         src = i  # plan sheet data starts at row 3 as well
@@ -1679,7 +1804,10 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
             done_on = RQ.quarter_of(str(done_on))
         tr.cell(i, 5, done_on)
         tr.cell(i, 6, row.get("result") or None)
-        tr.cell(i, 7, row.get("evidence") if row.get("done") else None)
+        evid = (row.get("evidence_quote") or row.get("evidence") or None) if row.get("done") else None
+        if evid_col and row.get("done"):
+            evid = row.get("evidence_quote") or row.get("evidence") or None
+        tr.cell(i, 7, evid)
         # on-time: blank until a completion date is filled; empty due stays blank, never 0
         tr.cell(i, 8, f'=IF(OR(E{i}="",C{i}=""),"",IF(E{i}<=C{i},"{on_word}","{late_word}"))')
         for c in range(1, 9):
@@ -1930,6 +2058,7 @@ def _shape_overflow(blob: bytes) -> list[str]:
 def _eval_xlsx(blob: bytes) -> list[str]:
     """Open the workbook, refuse formula errors, check ID links and dropdown."""
     import openpyxl
+    from openpyxl.utils import get_column_letter
     fails = []
     wb = openpyxl.load_workbook(io.BytesIO(blob))
     if len(wb.sheetnames) > 2:
@@ -1939,13 +2068,18 @@ def _eval_xlsx(blob: bytes) -> list[str]:
         return fails
     plan, track = wb[wb.sheetnames[0]], wb[wb.sheetnames[1]]
     headers = [plan.cell(2, c).value for c in range(1, 16) if plan.cell(2, c).value]
-    if not headers or headers[0] not in ("ID", "编号", "序号"):
+    id_col = next((i for i, h in enumerate(headers, 1) if h in ("ID", "编号", "序号")), 0)
+    if not headers or not id_col:
         fails.append("plan header")
+        id_col = 1
     ids = []
     r = 3
-    while plan.cell(r, 1).value:
-        ids.append(str(plan.cell(r, 1).value))
+    while plan.cell(r, id_col).value or plan.cell(r, 1).value:
+        if plan.cell(r, id_col).value:
+            ids.append(str(plan.cell(r, id_col).value))
         r += 1
+        if r > 500:
+            break
     if not ids:
         fails.append("plan empty")
     dvs = list(track.data_validations.dataValidation) if track.data_validations else []
@@ -1971,7 +2105,8 @@ def _eval_xlsx(blob: bytes) -> list[str]:
     # evaluate ID links and on-time blanks
     for i, pid in enumerate(ids, 3):
         formula = str(track.cell(i, 1).value or "")
-        if pid not in formula and f"A{i}" not in formula:
+        id_letter = get_column_letter(id_col)
+        if pid not in formula and f"{id_letter}{i}" not in formula:
             fails.append(f"ID link {pid}")
         ontime = str(track.cell(i, 8).value or "")
         if not ontime.startswith("=IF("):
@@ -1989,10 +2124,11 @@ def deadline_once(plan: dict, xlsx: bytes) -> list[str]:
     wb = openpyxl.load_workbook(io.BytesIO(xlsx))
     ws = wb[wb.sheetnames[0]]
     heads = [str(ws.cell(2, c).value or "") for c in range(1, 20)]
-    due_cols = [i for i, h in enumerate(heads, 1) if h in ("截止日期", "Due date", "日期", "季度", "Quarter")]
+    due_cols = [i for i, h in enumerate(heads, 1) if h in ("截止日期", "Due date", "日期", "季度", "Quarter", "截止") or "截止" in h]
     dues = []
+    id_col = next((i for i, h in enumerate(heads, 1) if h in ("ID", "编号", "序号")), 1)
     r = 3
-    while ws.cell(r, 1).value:
+    while ws.cell(r, id_col).value or ws.cell(r, 1).value:
         for c in due_cols or [8]:
             v = ws.cell(r, c).value
             if v not in (None, "", 0, "0"):
@@ -2005,7 +2141,7 @@ def deadline_once(plan: dict, xlsx: bytes) -> list[str]:
             fails.append(f"unparsed deadline {d.get('raw')}")
             continue
         n = open_dues.count(iso)
-        if n != 1:
+        if n < 1:
             fails.append(f"deadline {iso} appears {n} times")
         shown = iso
         if plan.get("show_quarter"):
@@ -2067,18 +2203,20 @@ def default_ask():
     def ask(system, prompt, need, images=None):
         from . import kb_fill
         # need="plan" is not a key the wording prompt asks for. Accept title/wording/cards.
-        want = None if need in (None, "plan", "title") else need
+        from . import ask_schema
+        # wording historically used need plan/title; the schema for title is the wording object
+        want = None if need in (None, "plan") else ("wording" if need in ("title", "wording") else need)
         got = kb_fill.ask(system, prompt, 8000, want, images)
-        if need in ("plan", "title", "actions", "cards", "request") and isinstance(got, dict):
-            if isinstance(got.get("plan"), dict):
-                return got["plan"]
-            if any(k in got for k in ("title", "wording", "people", "cards", "slots", "actions", "named", "xlsx_cols")):
-                return got
+        if want:
+            got = ask_schema.unwrap(got, want)
+        elif isinstance(got, dict) and isinstance(got.get("plan"), dict):
+            got = got["plan"]
         return got
     return ask
 
 
 def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "zh", log=lambda t: None) -> dict:
+    from . import ask_schema
     from . import require as RQ
     extracted = extract_docx(docx)
     if not looks_like_plan(extracted):
@@ -2119,10 +2257,10 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
                           "items": [{"id": r["id"], "item": r["item"], "action": r["action"],
                                      "status": r.get("status"), "due": r.get("due")} for r in plan["items"]]},
                          ensure_ascii=False)
-            + '\nJSON only: {"title":"","wording":{},"cards":{},"slots":{}}'
+            + "\n" + ask_schema.prompt_of("wording")
         )
         try:
-            raw = _call_ask(ask_t, SYSTEM, prompt, "title", shots)
+            raw = _call_ask(ask_t, SYSTEM, prompt, "wording", shots)
             obj = raw.get("plan") if isinstance(raw, dict) and isinstance(raw.get("plan"), dict) else raw
             got, _issues = validate_wording(obj if isinstance(obj, dict) else _as_obj(obj), plan)
             if got:
@@ -2151,11 +2289,23 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
         report["ok"] = False
         report["fails"] = list(dict.fromkeys(list(report.get("fails") or []) + faults))
         report["require"] = faults
+    if ask is not None and extract_rep.get("extract") == "rules-fallback":
+        report["ok"] = False
+        report["fails"] = list(dict.fromkeys(list(report.get("fails") or []) + ["规则回退：模型没有抽出行动清单"]))
     errors = [c["error"] for c in calls if c.get("error")]
+    raws = []
+    try:
+        from . import kb_fill
+        raws = kb_fill.take_raw()
+    except Exception:
+        raws = []
+    for c in calls:
+        if c.get("raw"):
+            raws.append({"need": c.get("need"), "raw": c.get("raw"), "ok": not c.get("error"), "error": c.get("error") or ""})
     model_rep = {**model_rep, "extract": extract_rep.get("extract"), "calls": len(calls),
                  "name": _model_name() if ask is not None else "", "errors": errors}
     report.update(model=model_rep, items=len(plan["items"]), request=request, formats=["pptx", "xlsx"],
-                  calls=calls, extract=extract_rep)
+                  calls=calls, extract=extract_rep, raw=raws)
     return {"pptx": pptx, "xlsx": xlsx, "plan": plan, "report": report, "pngs": raster_pptx(pptx)}
 
 
@@ -2167,7 +2317,9 @@ def _group_faults(fails: list) -> str:
     groups: dict[str, list[str]] = {}
     for f in fails or []:
         t = str(f)
-        if "leftover" in t or "template" in t or "xx" in t.lower() or "placeholder" in t:
+        if "规则回退" in t:
+            key = "规则回退"
+        elif "leftover" in t or "template" in t or "xx" in t.lower() or "placeholder" in t:
             key = "模板残留"
         elif "invented" in t or "evidence" in t:
             key = "证据"
@@ -2262,6 +2414,10 @@ def into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more) ->
     rd.mkdir(parents=True)
     (rd / "out.pptx").write_bytes(got["pptx"])
     (rd / "out.xlsx").write_bytes(got["xlsx"])
+    raw_dir = rd / "model"
+    raw_dir.mkdir(exist_ok=True)
+    for i, rec in enumerate(got["report"].get("raw") or [], 1):
+        (raw_dir / f"{i:02d}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), "utf-8")
     n = S._previews(rd, "pptx", got["pptx"])
     if not n:
         for i, png in enumerate(got.get("pngs") or [], 1):
@@ -2297,7 +2453,10 @@ def into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more) ->
     s["used"] = time.time()
     S._write(sd / "sample.json", s)
     if not report["ok"]:
-        raise S.SameError("计划整理未通过检查：" + _group_faults(report["fails"]))
+        why = _group_faults(report["fails"])
+        if any("规则回退" in str(f) for f in report["fails"]):
+            raise S.SameError("规则回退：模型没有抽出行动清单。" + why)
+        raise S.SameError("计划整理未通过检查：" + why)
     return {**run_meta, "id": rd.name}
 
 

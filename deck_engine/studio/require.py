@@ -26,19 +26,6 @@ SLASH_STEPS = re.compile(
     re.I,
 )
 TABLE_COLS = re.compile(r"第\s*\d+\s*张表\s*[:：]?\s*([^\n。]+)", re.I)
-PARSE_SCHEMA = {
-    "type": "object",
-    "required": ["named", "xlsx_cols"],
-    "properties": {
-        "named": {"type": "array"},
-        "xlsx_cols": {"type": "array"},
-        "n_steps": {"type": "integer"},
-        "quarters": {"type": "boolean"},
-        "no_names": {"type": "boolean"},
-        "wants_xlsx": {"type": "boolean"},
-        "tool": {"type": "string"},
-    },
-}
 PAGES = re.compile(r"([两二三四五六七八九十]|\d{1,2})\s*(?:页|pages?|slides?)", re.I)
 PAGE_CN = {"两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
 
@@ -110,12 +97,10 @@ def parse(request: str, ask=None) -> dict:
     rules = _parse_rules(request)
     if ask is None:
         return rules
+    from . import ask_schema
     prompt = (
         "Read the user request. Return the named steps and the Excel columns.\n"
-        + (request or "")
-        + '\nJSON only: {"named":[],"xlsx_cols":[],"n_steps":0,"quarters":false,'
-        '"no_names":false,"wants_xlsx":false,"tool":""}'
-        + "\nSchema: " + str(PARSE_SCHEMA)
+        + (request or "") + "\n" + ask_schema.prompt_of("request")
     )
     try:
         raw = ask("Parse the request into JSON. Do not invent steps or columns.", prompt, "request")
@@ -126,7 +111,7 @@ def parse(request: str, ask=None) -> dict:
             return rules
     except Exception:
         return rules
-    got = raw.get("request") if isinstance(raw, dict) and isinstance(raw.get("request"), dict) else raw
+    got = ask_schema.unwrap(raw, "request")
     if not isinstance(got, dict):
         return rules
     named = [str(x).strip() for x in (got.get("named") or []) if str(x).strip()]

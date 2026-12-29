@@ -154,7 +154,9 @@ def _weak(kind):
 @pytest.mark.parametrize("kind", ["garbage", "partial", "partial-json", "fenced", "invented-date", "raise", "empty"])
 def test_weak_model_still_validates(kind):
     got = P.run(plan_docx(), template_pptx(), "clean up this plan", ask=_weak(kind))
-    _assert_outputs(got)
+    assert got["pptx"] and got["xlsx"]
+    assert got["report"]["ok"] is False
+    assert any("规则回退" in f for f in got["report"]["fails"])
     # invented date must not land on the slide or the sheet
     if kind == "invented-date":
         prs = Presentation(io.BytesIO(got["pptx"]))
@@ -169,11 +171,45 @@ def test_weak_model_still_validates(kind):
         assert "2027-01-01" not in "\n".join(text)
 
 
+def _fixture_actions():
+    extracted = P.extract_docx(plan_docx())
+    plan = P.build_plan(extracted)
+    src = P.source_text(extracted)
+    rows = []
+    for r in plan["items"]:
+        item = r["item"]
+        quote = item if item in src else ""
+        st = r.get("status") or ""
+        rows.append({
+            "step": r.get("phase") or "",
+            "item": item,
+            "action": r.get("action") or item,
+            "target": r.get("target") or item,
+            "due": r.get("due") or "",
+            "status": st if st and st in src else "",
+            "status_quote": st if st and st in src else "",
+            "evidence": (r.get("evidence") or "") if quote else "",
+            "evidence_quote": quote,
+        })
+    return rows
+
+
 def test_good_model_wording_is_kept():
     plan = _plan()
     first = plan["items"][0]["id"]
+    actions = _fixture_actions()
 
     def ask(system, prompt, need):
+        if need == "actions" or "Source document:" in (prompt or ""):
+            return {"actions": [dict(r) for r in actions if r["item"] in (prompt or "")]}
+        if need == "headers" or "Map each template table header" in (prompt or ""):
+            return {"columns": [
+                {"header": "编号", "meaning": "id"}, {"header": "阶段", "meaning": "phase"},
+                {"header": "事项", "meaning": "item"}, {"header": "行动", "meaning": "action"},
+                {"header": "可衡量目标", "meaning": "target"}, {"header": "截止日期", "meaning": "due"},
+            ]}
+        if need == "request":
+            return {"named": [], "xlsx_cols": []}
         return {
             "title": "现场工程师试用期一页计划",
             "people": ["新人 林示例", "导师 周示例"],

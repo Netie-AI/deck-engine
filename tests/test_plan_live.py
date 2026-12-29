@@ -31,8 +31,32 @@ def stub_ask(system, prompt, need, images=None):
     if need == "request" or ("xlsx_cols" in (prompt or "") and "named" in (prompt or "") and "Source document:" not in (prompt or "")):
         return {"named": list(STEPS), "xlsx_cols": list(XLSX_COLS), "n_steps": 4,
                 "quarters": True, "wants_xlsx": True, "tool": "xlsx"}
+    if need == "headers" or "Map each template table header" in (prompt or ""):
+        meaning = {"事项": "item", "截止日期": "due", "编号": "id", "阶段": "phase", "行动": "action",
+                   "可衡量目标": "target", "步骤": "step", "状态": "status", "证明": "evidence", "证据": "evidence"}
+        heads = ["事项", "截止日期", "编号", "阶段", "行动", "可衡量目标"]
+        m = re.search(r"Headers:\s*(\[.*?\])", prompt or "")
+        if m:
+            try:
+                heads = json.loads(m.group(1))
+            except ValueError:
+                pass
+        return {"columns": [{"header": h, "meaning": meaning.get(h, "item")} for h in heads]}
     if need == "actions" or "Source document:" in (prompt or ""):
-        return {"actions": [dict(r) for r in PLAN_ROWS]}
+        return {"actions": [dict(r) for r in PLAN_ROWS if r["item"] in (prompt or "")]}
+    if need in ("title", "wording") or "Word and group this plan" in (prompt or ""):
+        wording = {i: {"item": "", "action": "", "target": ""} for i in ids}
+        return {
+            "title": "站点学员两页计划",
+            "people": ["岗位 站点学员"],
+            "capabilities": ["安全作业"],
+            "scenarios": ["机房巡检"],
+            "actions": [f"第{n}步 {name}" for n, name in enumerate(STEPS, 1)],
+            "support": ["导师每周复盘"],
+            "groups": [{"phase": "第一阶段", "ids": ids[:1]}],
+            "wording": wording,
+            "slots": {},
+        }
     if need == "cards" or "Fill these template cards" in (prompt or ""):
         cards = {}
         for m in re.finditer(r'"card":\s*"([^"]+)"', prompt):
@@ -238,6 +262,8 @@ def test_front_page_plan_and_go_uses_the_model(tmp_path, monkeypatch):
     hold = items.index(CONDITIONAL_ITEM)
     assert statuses[hold] != "已完成"
     assert report.get("fidelity") is not None
+    raw_dir = rd / "model"
+    assert raw_dir.is_dir() and list(raw_dir.glob("*.json"))
     need = RQ.parse(REQUEST)
     assert need["named"] == list(STEPS)
     assert need["xlsx_cols"] == list(XLSX_COLS)
