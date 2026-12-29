@@ -121,3 +121,4 @@ No security holes, keys or customer data here.
 - [fixed: tests/test_same_map.py::test_a_row_left_bare_goes_back_and_is_never_ok] 2026-12-29 deck_engine/studio/deck_like.py | ok-not-measured | a light model left 13 boxes of a dense page empty and the report did not say so
 - [open] 2026-12-29 tests/test_render.py | golden-chrome | approved slide PNGs differ from this Linux Chrome by more than 0.012; the same diffs fail on claude/one-version fb02994
 - [open] 2026-12-29 tests/test_workbook.py | month-share | manpower-review expected findings still say 211 percent; the demo now writes 210 percent; same fail on claude/one-version fb02994
+- [fixed: tests/test_studio_zh.py::test_deck_load_does_not_wait_on_google_fonts] 2026-12-29 deck_engine/studio/static/index.html | fonts-block-load | /deck/ loaded Inter and Fraunces from Google Fonts, so a stalled fonts.gstatic.com request kept window load from firing and Playwright goto timed out waiting for load

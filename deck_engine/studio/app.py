@@ -2243,6 +2243,11 @@ def create_app() -> FastAPI:
     def front():
         return Response(fresh((STATIC / "work.html").read_text("utf-8")), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
+    @app.get("/static/inter.woff2", include_in_schema=False)
+    def letters():
+        return FileResponse(ROOT.parent / "assets" / "fonts" / "Inter-var.woff2", media_type="font/woff2",
+                            headers={"Cache-Control": "public, max-age=604800"})
+
     @app.get("/deck")
     @app.get("/deck/")
     def index():

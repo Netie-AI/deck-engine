@@ -232,6 +232,18 @@ def test_home_pages_have_no_english_left(site, chrome, path):
     pg.context.close()
 
 
+def test_deck_load_does_not_wait_on_google_fonts(site, chrome):
+    """/deck/ must fire load with no Google Fonts request: the chat goto waits for load."""
+    pg = chrome.new_context(viewport={"width": 1280, "height": 900}).new_page()
+    google = []
+    pg.on("request", lambda r: google.append(r.url) if re.search(r"fonts\.(googleapis|gstatic)\.com", r.url) else None)
+    pg.route(re.compile(r"fonts\.(googleapis|gstatic)\.com"), lambda r: r.abort())
+    pg.goto(site[0] + "/deck/", wait_until="load", timeout=30000)
+    assert pg.evaluate("document.readyState") == "complete"
+    assert google == [], google
+    pg.context.close()
+
+
 def test_the_users_words_stay_and_the_switch_goes_back(site, chrome):
     base, studio = site
     from fastapi.testclient import TestClient
