@@ -5,6 +5,8 @@ styles), PDF, HTML and PNG previews. A standalone service next to Netie DMS. DMS
 and never imports it. A spec can also name its data (DMS warehouse tables, CSV/JSON files, inline
 rows) and the engine fetches and binds it at render time (`sources.py`).
 
+Read docs/WHY.md first: the goal, the five steps of the loop and what waits. Work that shortens no step waits.
+
 ## Laws (do not break)
 
 1. DMS talks to the engine over HTTP only (`POST /render`, `/check`, `/best-of`, `/compose`,

@@ -7,6 +7,7 @@ Start with the first table. The rest is for people who change the code.
 
 | What / 看什么 | Where / 在哪里 |
 |---|---|
+| Why this exists, the one goal, what waits / 为什么做、唯一的目标、什么先不做 | [WHY.md](WHY.md) |
 | Guide, Chinese and English on every page / 教程，每页中英对照 | `deck_engine/studio/work/playbook/guide.pdf`; in the app: Examples and guide / 示例和教程 |
 | Posters, pictures, video / 海报、图片、视频 | `media_engine/static/guide.pdf` |
 | Every example with its papers and finished files / 全部例子、资料、成品 | `python packaging/share.py --zip`, then open `index.html` |
