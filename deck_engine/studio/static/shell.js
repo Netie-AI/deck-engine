@@ -10,6 +10,7 @@
     ["library", "/#/library", "Results and templates", "成果和模板", I('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>')],
     ["play", "/#/play", "Examples and guide", "示例和教程", I('<path d="M8 4.2C6.6 3.2 4.6 2.9 2.2 3v9.4c2.4-.1 4.4.2 5.8 1.2 1.4-1 3.4-1.3 5.8-1.2V3c-2.4-.1-4.4.2-5.8 1.2zM8 4.2v9.4"/>')],
     ["custom", "/#/skills", "Skills, memory, connections", "技能、记忆、连接", I('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>')],
+    ["memory", "/memory/", "Memory map", "记忆地图", I('<path d="M3 4.5h10v8H3z"/><path d="M5.5 7h5M5.5 9.5h3.5"/>')],
   ];
   const EDITORS = [
     ["deck", "/deck/", "Slides", "胶片", I('<rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.2"/><path d="M8 11v2.6M5.4 13.6h5.2M5 7.8V6.4M8 7.8V5M11 7.8V6"/>')],
@@ -33,6 +34,7 @@
     if (path.startsWith("/cases")) return "projects";
     if (path.startsWith("/annotate")) return "media";
     if (path.startsWith("/video")) return "media";              // the film page is a part of posters and video
+    if (path.startsWith("/memory")) return "memory";
     return ([...EDITORS].sort((a, b) => b[1].length - a[1].length).find((t) => path.startsWith(t[1])) || [""])[0];
   }
   function link(t, on) {

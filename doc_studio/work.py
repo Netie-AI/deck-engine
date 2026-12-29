@@ -316,6 +316,10 @@ def write_context(o: dict) -> str:
         parts.append("## Tables\n" + o["tables"])
     if o.get("files_text"):
         parts.append("## The user's files (masked)\n" + o["files_text"])
+    from deck_engine.memory import prompt_for
+    remembered = prompt_for(str(o.get("prompt") or ""), agent="doc", budget=600)
+    if remembered:
+        parts.append("## Remembered\n" + remembered)
     return "\n\n".join(parts)
 
 

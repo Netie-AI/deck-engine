@@ -232,7 +232,7 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     log("看你要做什么")
     record: list = []
     runs = sorted(({**_read(r / "run.json", {}), "id": r.name} for r in (d / "runs").glob("*") if (r / "run.json").is_file()), key=lambda r: -r.get("at", 0))
-    b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
+    b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d, query=text), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
     b["here"], b["said"] = not p.get("loose"), text
     if b.get("looks") or B.LOOKS.search(text):
         b["make"], b["sure"], b["looks"] = "deck", True, True
@@ -298,7 +298,7 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None) -> di
         return _say(store, pid, cid, role="desk", kind="text", text="要先连上模型才能回答问题。请在「连接」里填自己的 key。")
     facts = _facts(store, pid, log, record)[0] if same._papers(p) else []
     log("找答案")
-    got = _ask(record)(ANSWER, f"Question: {text}\n\nRemembered:\n{M.told(store, d) or 'nothing'}\n\nFacts:\n" + ("\n".join(f"{f['id']} {f['when']} {f['text']}" for f in facts) or "none"), "answer")
+    got = _ask(record)(ANSWER, f"Question: {text}\n\nRemembered:\n{M.told(store, d, query=text) or 'nothing'}\n\nFacts:\n" + ("\n".join(f"{f['id']} {f['when']} {f['text']}" for f in facts) or "none"), "answer")
     src = [f["text"] for f in facts if f["id"] in (got.get("src") or [])][:4]
     return _say(store, pid, cid, role="desk", kind="text", text=str(got["answer"]), src=src)
 
@@ -434,7 +434,7 @@ def _done(r: dict) -> str:
 def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     d = _dir(store, "projects", pid)
     p = _read(d / "project.json")
-    known = M.told(store, d)
+    known = M.told(store, d, query=str(b.get("said") or b.get("request") or ""))
     raw = str(b.get("said") or b["request"])
     want = (raw if b.get("looks") or B.LOOKS.search(raw) else b["request"]) + (f"\nAnswers of the person:\n{told}" if told else "")
     meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about", "said", "looks")}, "told": told}
@@ -1210,6 +1210,11 @@ def pick(store: Path, pid: str, cid: str | None, rid: str, i: int, log=lambda t:
     FR.keep(full, 0)
     x = SU.of_page(full, g.get("seed") or 0)               # one page was liked: its colour and its depth become the design of the whole deck
     change_project(store, pid, look=x["style"])
+    try:
+        from deck_engine.memory import open as open_memory
+        open_memory(store).accept(agent="deck", project=pid, note=f"kept look {full.get('zh') or full.get('id') or i}")
+    except Exception:
+        pass
     return _tell(store, pid, cid, rid, f"记下了「{full.get('zh') or full.get('id') or '这一页'}」。这个项目以后的胶片，整份都用这个风格。")
 
 

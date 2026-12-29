@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Shared local memory (`deck_engine/memory/`): typed, versioned, scoped; every generator reads it; map at `/memory/`.
 - One version: whole-deck designs, recipes, forms that grow with the data, tools for a model (`suite`, `recipe`, `fit`, `agent`), dense decks (密排),
   the learning kit, product catalogs, pitch templates, the DeepSeek harness plug-in (MCP) and seven more skills are together, in both languages.
 - `packaging/release.py`: from the source to the kit in one command. `packaging/share.py`: every example and guide in one folder with a start page.

@@ -183,6 +183,11 @@ def edit(store: Path, pid: str, cid: str | None, rid: str, page: int, sets: list
     text = f"改好了第 {page} 页。" + (f"请看一下：{left}，要不要一起改？" if left else "")
     from . import front as FR
     FR.touch(g, page, 0.5)
+    try:
+        from deck_engine.memory import open as open_memory
+        open_memory(store).accept(agent="deck", project=pid, edited=True, note=f"page {page} edited by hand")
+    except Exception:
+        pass
     return desk._tell(store, pid, cid, out, text, pages=[page])
 
 

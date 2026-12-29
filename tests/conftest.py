@@ -176,6 +176,13 @@ def _no_lessons_in_home(monkeypatch):
     monkeypatch.setenv("DECK_STUDIO_LESSONS", "0")
 
 
+@_pytest.fixture(autouse=True)
+def _no_memory_in_home(tmp_path, monkeypatch):
+    """Tests never open the real ~/.deck-studio memory. A test that passes its own store still wins."""
+    if not __import__("os").environ.get("DECK_STUDIO_STORE"):
+        monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path / "_memory_store"))
+
+
 # connections.apply / dsh pick write these into this process. Restore them after every
 # test (hooks, not a fixture: must run after monkeypatch teardown). A dummy DeepSeek
 # key plus DECK_STUDIO_PROVIDER=deepseek made later tests call api.deepseek.com (401)

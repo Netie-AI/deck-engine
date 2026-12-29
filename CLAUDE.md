@@ -318,6 +318,14 @@ has two shelves (person, project) and refuses secrets. Slides come from `studio/
 The navigation of every page is `static/shell.js` (one line per page, no numbers); the editors' Chinese labels are `static/zh.js`.
 The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
 
+## Memory (docs/MEMORY.md is the contract)
+
+`deck_engine/memory/` is the one local store every agent reads and writes: typed memories, scopes (user, project, session),
+versioned facts, retrieve by relevance + recency + importance within a token budget, extract with a rules fallback,
+fold of formbank / taste / lessons / same-mode / media, consolidation, write-back after accept or edit. Page `/memory/`.
+Project spaces call `deck_engine.memory.open(store)`. The engine calls no model; pass `ask` from the studio when one is there.
+SQLite lives under the user data dir, never in git.
+
 ## Same format (docs/SAME-FORMAT.md is the contract)
 
 `studio/same.py`, used by the front page: a project holds the papers, a sample holds the format, one request says who it is

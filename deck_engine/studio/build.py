@@ -823,8 +823,10 @@ def design(opts: dict, sets: list[dict], plan: dict | None, stage=None, progress
         opts["_pages"] = pages.deal(plan, opts.get("seed"), look["art"], look["covers"], pages.deck_kind(plan, opts.get("brief", "")))
         stage("write", "running", f"page plan: {pages.distinct(opts['_pages'])} page shapes dealt")
     U = prompts.Part
+    from deck_engine.memory import prompt_for
+    remembered = prompt_for(str(opts.get("brief") or ""), agent="deck", budget=600)
     parts = (prompts.writer_system(opts, plan)
-             + [U("lessons", lessons.preamble("deck"), 6)] + _opts_parts(opts, sets, plan, trim=True)
+             + [U("lessons", lessons.preamble("deck"), 6), U("memory", remembered, 6)] + _opts_parts(opts, sets, plan, trim=True)
              + [U("storyline", _outline_text(plan), 1), U("budgets per slide", per_slide, 5), U("binding", BINDING, 3),
                 U("reference spec", ref.strip(), 3), U("ask", "Write the deck spec now.", 1)])
     parts, cuts = prompts.guard(parts, prompts.WRITER_TOKENS)

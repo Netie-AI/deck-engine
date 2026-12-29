@@ -422,6 +422,10 @@ def by_model(brief: str, want: dict | None = None, notes: list[str] | None = Non
     user = f"LANG: {rules['lang']}\nBRIEF:\n{brief.strip()}\n\nA first reading by rules (correct it):\n{json.dumps({k: rules[k] for k in ('use', 'layout', 'text')}, ensure_ascii=False)}"
     if notes:
         user += "\n\nMEMORY (what this person changed on earlier posters):\n" + "\n".join("- " + n for n in notes[:8])
+    from deck_engine.memory import prompt_for
+    remembered = prompt_for(brief, agent="media", budget=400)
+    if remembered:
+        user += "\n\n" + remembered
     pre = lessons.preamble("media")
     usage: dict = {}
     said = ""

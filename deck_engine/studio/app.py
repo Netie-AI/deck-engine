@@ -1150,6 +1150,8 @@ def create_app() -> FastAPI:
     app.include_router(annotate_router(RENDER, STATIC))
     from .work.router import build as work_router
     app.include_router(work_router(lambda: STORE, POOL, RENDER))
+    from .memory_page import build as memory_router
+    app.include_router(memory_router(lambda: STORE, STATIC))
 
     # Films need ffmpeg: the exe fetches it once, after it has opened (media_engine/getff.py)
     if os.environ.get("DECK_STUDIO_GET_FFMPEG") == "1":

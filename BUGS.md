@@ -113,3 +113,5 @@ No security holes, keys or customer data here.
 - [fixed: tests/test_learnkit.py::test_after_brief_asks_sources_from_plan_and_papers] 2026-12-29 deck_engine/studio/learnkit/knowledge.py | question-without-sense | the plan card asked where a month in the papers comes from
 - [fixed: tests/test_playbook.py::test_the_annotator_stops_on_a_mark_that_is_not_exact] 2026-12-29 docs/guide/annotate.py | look-blind | a guide picture marked a button that was covered by the message box
 - [fixed: tests/test_suite.py::test_a_long_title_stays_clear_of_the_chapter_in_the_corner] 2026-12-29 deck_engine/layouts.py | corner-not-reserved | a long title ran under the chapter label in packs whose tabs have a bar of their own
+- [open] 2026-12-29 tests/golden | golden-linux-drift | on this Linux VM, retail-board, portfolio-matrix and before-after slides differ from tests/golden by more than 0.012; the same diffs fail on claude/one-version
+- [open] 2026-12-29 doc_studio/workbook/demo.py | workbook-example-drift | manpower-review findings say 11 month actual is 211% of plan; expected.json still says 210%; the same mismatch fails on claude/one-version
