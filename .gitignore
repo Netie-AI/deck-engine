@@ -34,3 +34,4 @@ battletest/drop/*
 battletest/results/
 deck_engine/build_info.json
 deploy/team-server/probe.env
+/selftest.txt

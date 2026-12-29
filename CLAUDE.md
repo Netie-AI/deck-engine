@@ -160,6 +160,9 @@ top; a slide keeps its own colours. `tests/test_app_switcher.py` holds all of th
   measured and taken back when it breaks a page, and every figure is proved. What a person types under a deck goes here first (`desk._hands`), and a
   new deck gets one look at its weakest pages (`desk._better`). Other agents use the same tools: `python -m deck_engine.studio.agent mcp RUN_FOLDER`.
   A new ability is a `@tool` with a rule in it and a test that the rule holds; never a rule only in the prompt.
+- `studio/dense_mode.py` (密排 on the plan card): every section and table of the papers gets a page. Its style says `variety: false`: such pages are packed to the edge, so a
+  design gives them colour, cover and depth only (`suite.packed`), and each page keeps all of its own geometry for later changes.
+- `studio/learnkit/`: what this laptop learned (catalog, glossary, answers, feedback); `hook.py` is its one door. The plan card asks three questions at most.
 - Tests: tests/test_suite.py, tests/test_agent.py. After a change draw two examples in three designs and look.
 
 ## Brand
@@ -261,6 +264,8 @@ what can be shared from it is a skill: structure only, no words, numbers or pict
 
 ## Playbook, marks and guides
 
+- `docs/README.md` lists every document (tests/test_docs_index.py). `packaging/share.py` makes one folder with every example and guide, `packaging/release.py` the exe
+  and the kit. A new ability gets a case in cases.json with a picture (`docs/guide/deck_pics.py`), then `play_pics.py` and `playbook.py`.
 - `studio/work/playbook/cases.json` is the one source of the page `/#/play`, the guide and the pack. `[[name]]` is the exact word on a control;
   tests/test_playbook.py looks each one up. A finished file is `demos/<id>/golden.json` or an `examples/*.json`; its figures are proved from the papers.
 - `deck_engine/marks.py`: `marks` on an image block (`{shape box|circle|arrow|bracket, at shares of the picture, label, text}`). Every mark has an

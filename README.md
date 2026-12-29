@@ -14,6 +14,8 @@ What it will not do: make up a figure. Numbers come from your rows and are trace
 that fails a check (text cut off, too small, too pale, a number with no source) is marked not shippable.
 On a poster, a picture model draws the scene only; the words are set as real type and read back.
 
+All documents, guides and examples in one list: [docs/README.md](docs/README.md) (中文和英文). Release for colleagues: `python packaging/release.py`.
+
 ## Install and run
 
 Windows, Python 3.13 (python.org), and Chrome or Edge. The browser you already have is used.

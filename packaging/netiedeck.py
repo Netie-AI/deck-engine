@@ -48,6 +48,13 @@ def _say_to(path: Path) -> None:
     sys.stdout = sys.stderr = open(path, "a", encoding="utf-8", buffering=1)
 
 
+def _word_templates() -> None:
+    """python-docx opens docx/parts/../templates; in the one file the folder parts does not exist, and only Windows does not mind."""
+    base = Path(getattr(sys, "_MEIPASS", "") or "/nowhere") / "docx"
+    if (base / "templates").is_dir():
+        (base / "parts").mkdir(exist_ok=True)
+
+
 def _splash_off() -> None:
     try:
         import pyi_splash
@@ -235,6 +242,7 @@ def _self_update():
 
 def main() -> int:
     _site_config()
+    _word_templates()
     if "--dsh-mcp" in sys.argv:
         from deck_engine.studio.dsh_plugin.mcp import main as mcp_main
         return mcp_main()
