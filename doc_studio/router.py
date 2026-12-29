@@ -138,11 +138,43 @@ def _opts(pid: str, p: dict) -> dict:
     private = work.private_all(sets, metas)
     ans = work.answers_text(und, answers)
     grids = "\n".join(compose.grid_text(ds) for ds in work.grid_sets(sets))
+    pics = _pictures(root, metas) if st["format"] == "catalog" else []
     return {"prompt": req.get("prompt") or "", "format": st["format"], "lang": st["lang"], "pack": st["pack"],
             "title": st["title"], "answers": ans, "sets": sets, "private": private, "files": work.files_raw(root, metas),
+            "pictures": pics,
             "tables": work.tables_text(sets, private), "files_text": notes.for_prompt(root, metas, cap_chars=60_000),
             "free": "\n".join([req.get("prompt") or "", ans, notes.all_text(root, metas), grids]),
             "roles": model.info(deck._settings())["roles"]}
+
+
+def _pictures(root, metas: list[dict]) -> list[tuple[str, str]]:
+    """Uploaded photos as data: URIs. Match by the original filename, not img/01.jpg."""
+    import base64
+    out = []
+    for m in metas:
+        orig = (m.get("name") or "").strip()
+        imgs = notes.images(root, m)
+        for i, p in enumerate(imgs):
+            try:
+                b = p.read_bytes()
+            except OSError:
+                continue
+            mime = "image/jpeg"
+            if b[:8] == b"\x89PNG":
+                mime = "image/png"
+            elif b[:4] == b"RIFF":
+                mime = "image/webp"
+            uri = "data:" + mime + ";base64," + base64.b64encode(b).decode()
+            names = []
+            if orig:
+                names.append(orig)
+                if len(imgs) > 1:
+                    stem = Path(orig).stem
+                    suf = Path(orig).suffix or ".jpg"
+                    names.append(f"{stem}-{i + 1}{suf}")
+            for n in names:
+                out.append((n, uri))
+    return out
 
 
 def _do_understand(stage, pid: str):
@@ -175,9 +207,20 @@ def _render(stage, pid: str, spec: dict, extra: dict) -> dict:
     vid = deck._new_id()
     out = store() / pid / "versions" / vid
     stage("render", "running")
-    with deck.RENDER:
-        res = engine.render(spec, formats=("html", "pdf", "docx", "png"), out_dir=out, base_dir=deck.ASSETS)
-    rep = res["report"]
+    if spec.get("kind") == "catalog":
+        from doc_studio.catalog import render as catalog_render
+        with deck.RENDER:
+            got = catalog_render(spec, out_dir=out, formats=("pdf", "png", "html"))
+        files = got["files"]
+        if "catalog.pdf" in files:
+            (out / "doc.pdf").write_bytes(files["catalog.pdf"])
+        if "catalog.html" in files:
+            (out / "doc.html").write_bytes(files["catalog.html"])
+        rep = got["report"]
+    else:
+        with deck.RENDER:
+            res = engine.render(spec, formats=("html", "pdf", "docx", "png"), out_dir=out, base_dir=deck.ASSETS)
+        rep = res["report"]
     stage("render", "done", f"{rep.get('pages')} page(s)")
     stage("files", "running")
     for u in extra.get("untraced") or []:
@@ -199,7 +242,7 @@ def _render(stage, pid: str, spec: dict, extra: dict) -> dict:
     deck._write(out / "meta.json", meta)
     p.setdefault("versions", []).append(vid)
     p["current"] = vid
-    p["title"] = (spec.get("meta") or {}).get("title") or p.get("title") or ""
+    p["title"] = spec.get("title") or (spec.get("meta") or {}).get("title") or p.get("title") or ""
     _save(pid, p)
     stage("files", "done", f"score {rep['score']}, {rep['fails']} fail(s)")
     return {"version": vid}
@@ -220,7 +263,7 @@ def _do_revise(stage, pid: str, vid: str, instruction: str):
     spec = deck._read(d / "spec.json")
     p = _project(pid)
     o = _opts(pid, p)
-    o["lang"] = (spec.get("meta") or {}).get("lang") or o["lang"]
+    o["lang"] = spec.get("lang") or (spec.get("meta") or {}).get("lang") or o["lang"]
     o["pack"] = (spec.get("style") or {}).get("pack") or o["pack"]
     res = work.revise(o, spec, instruction, stage=stage, progress=deck._progress(stage, "write"))
     label = "Panel fixes applied" if instruction.startswith("Apply the review panel") else f"Revised: {instruction.strip()[:60]}"
@@ -258,16 +301,32 @@ def _do_panel(stage, pid: str, vid: str):
     return {"panel": res}
 
 
+def _catalog_outline(spec: dict) -> list[str]:
+    from doc_studio.catalog.plan import plan as catalog_plan
+    try:
+        return [str(pg.get("type") or "") for pg in catalog_plan(spec)["pages"]]
+    except Exception:
+        return [str(p.get("name") or "") for p in (spec.get("products") or []) if isinstance(p, dict)]
+
+
 def _summary(pid: str, vid: str, d: Path) -> dict:
     meta, rep, spec = deck._read(d / "meta.json", {}), deck._read(d / "report.json", {}), deck._read(d / "spec.json", {})
     pages = sorted((d / "pages").glob("*.png"))
+    if spec.get("kind") == "catalog":
+        title = spec.get("title") or ""
+        lang = spec.get("lang")
+        outline = _catalog_outline(spec)
+    else:
+        title = (spec.get("meta") or {}).get("title", "")
+        lang = (spec.get("meta") or {}).get("lang")
+        outline = [s["title"] for s in panel.sections(spec)]
     return {"id": vid, "project": pid, "created": meta.get("created"), "label": meta.get("label"), "rev": meta.get("rev"),
             "kind": meta.get("kind"), "parent": meta.get("parent"), "format": meta.get("format"),
             "score": rep.get("score"), "fails": rep.get("fails", 0), "warns": rep.get("warns", 0), "ok": rep.get("ok", False),
             "page_count": rep.get("pages"), "pages": len(pages), "issues": rep.get("issues") or [],
-            "docx_check": rep.get("docx_check") or [], "title": (spec.get("meta") or {}).get("title", ""),
-            "lang": (spec.get("meta") or {}).get("lang"), "pack": (spec.get("style") or {}).get("pack"),
-            "outline": [s["title"] for s in panel.sections(spec)], "gaps": meta.get("gaps") or [],
+            "docx_check": rep.get("docx_check") or [], "title": title,
+            "lang": lang, "pack": (spec.get("style") or {}).get("pack"),
+            "outline": outline, "gaps": meta.get("gaps") or [],
             "untraced": meta.get("untraced") or [], "leaks": meta.get("leaks") or [], "usage": meta.get("usage") or [],
             "rounds": meta.get("rounds", 0), "panel": deck._read(d / "panel.json"),
             "files": sorted(k for k in ("doc.docx", "doc.pdf", "doc.html", "spec.json") if (d / k).is_file())}
@@ -277,6 +336,26 @@ def _summary(pid: str, vid: str, d: Path) -> dict:
 
 def preview(fmt: str) -> Path | None:
     """Page 1 of the format's example (fictional data), rendered once and cached by the example's hash."""
+    if fmt == "catalog":
+        from doc_studio.catalog import EXAMPLES as CAT_EX, render as catalog_render
+        f = next((p for p in sorted(CAT_EX.glob("*.json")) if p.is_file()), None)
+        if not f:
+            return None
+        spec = json.loads(f.read_text(encoding="utf-8"))
+        h = hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:8]
+        out = deck.STORE / "previews" / f"doc-{fmt}-{h}.png"
+        if out.is_file():
+            return out
+        with deck.RENDER:
+            if not out.is_file():
+                tmp = out.parent / f"cat-{h}"
+                got = catalog_render(spec, out_dir=tmp, formats=("png",))
+                png = got["files"].get("pages/01.png")
+                if not png:
+                    return None
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(deck._small(png, w=420))
+        return out
     f = next((EXAMPLES / f"{fmt}-{l}.json" for l in ("zh", "en") if (EXAMPLES / f"{fmt}-{l}.json").is_file()), None)
     if not f:
         return None
@@ -631,7 +710,9 @@ def version_file(vid: str, name: str):
     if name not in allowed or not (d / name).is_file():
         raise HTTPException(404, {"error": "no such file"})
     rep = deck._read(d / "report.json", {})
-    title = re.sub(r"[^\w\-]+", "-", (deck._read(d / "spec.json", {}).get("meta") or {}).get("title", "document")).strip("-")[:60] or "document"
+    spec = deck._read(d / "spec.json", {})
+    raw_title = spec.get("title") or (spec.get("meta") or {}).get("title", "document")
+    title = re.sub(r"[^\w\-]+", "-", str(raw_title)).strip("-")[:60] or "document"
     stem, ext = name.rsplit(".", 1)
     fname = f"{title}{'-draft' if rep.get('fails') and stem == 'doc' else ''}.{ext}"
     from urllib.parse import quote

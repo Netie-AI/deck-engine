@@ -154,6 +154,12 @@ def finish(name: str, rows: list[dict], taken: set[str], label: str | None = Non
     keys: list[str] = []
     for r in rows:
         keys.extend(k for k in r if k not in keys)
+    # Original cell text, captured before numbers are typed (24.50 stays "24.50").
+    # Catalogs print this; other formats keep reading typed rows.
+    texts = []
+    for r in rows:
+        texts.append({k: ("" if r.get(k) in (None, "") else
+                          (r[k] if isinstance(r[k], str) else str(r[k]))) for k in keys})
     units, columns = {}, []
     for k in keys:
         filled = [r.get(k) for r in rows if r.get(k) not in (None, "")]
@@ -183,7 +189,8 @@ def finish(name: str, rows: list[dict], taken: set[str], label: str | None = Non
     for r in rows:
         for k in keys:
             r.setdefault(k, None)
-    return {"name": slug(name, taken), "label": label or str(name), "rows": rows, "columns": columns, "units": units}
+    return {"name": slug(name, taken), "label": label or str(name), "rows": rows, "columns": columns,
+            "units": units, "texts": texts}
 
 
 def _round(x):
