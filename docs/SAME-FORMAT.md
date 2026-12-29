@@ -29,7 +29,9 @@ poster and a training workbook from the same reports.
    Measured on 2,000,000 rows (64 MB): 30 s to load, 9 s for the column summary, 1 s per question.
 3. **Sample to slots** (`deck_like.Sample`, `sheet_like.Sheet`, `doc_studio/like.py`). On a slide: text boxes with their looks and
    the characters that fit, tables, native charts, photos, photo walls (3 or more side by side), diagrams (small boxes with
-   connectors, SmartArt). On a sheet: title, form cells, header, rows, merged groups, row colours, repeated blocks.
+   connectors, SmartArt). `same_map.kin` then reads how the boxes of a dense page hang together (card = name and lines, column, row of
+   the same question) and the model answers card by card, so a light model does not mix them. A name may only use the room above its
+   lines. On a sheet: title, form cells, header, rows, merged groups, row colours, repeated blocks.
 4. **Plan** which sample page carries which facts, which pages are left out or used twice, and what only the person knows. Lines that
    stand on most pages (source, period) are given new words here, once for all pages.
 5. **Write** page by page. Each text, row, chart and drawing names its facts.
@@ -43,8 +45,9 @@ poster and a training workbook from the same reports.
 ## What the report says
 
 `photos_needed` marked frames in the file. `asks` what only the person knows. `dropped` lines without evidence. `left` words of the
-sample still there (must be empty). `no_room` drawings that did not fit. `open` what the second try did not fix. `ok` is true when
-nothing was lost, nothing of the sample is left and no paper was cut.
+sample still there (must be empty). `no_room` drawings that did not fit. `open` what the second try did not fix. `over` words
+printed over other words, measured in the finished file. `ok` is true when nothing was lost, nothing of the sample is left, no
+paper was cut, no text is too long or stands over other text, and every card's lines are about its name.
 
 Every run keeps `record.md`: files, request, every prompt and answer, seconds, the checks. It never holds a key.
 

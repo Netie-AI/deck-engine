@@ -46,6 +46,9 @@ CONFIRM = {"zh": "待确认", "en": "to be confirmed"}
 GUIDE = re.compile(r"(X{2,}|x{2,}[-/ ]|\b(dd|mm|yy)[-/]|20xx|MMM|职责描述参考|Reference:|请(在此)?(填写|输入)|click to add|suggestive duration)", re.I)
 
 
+BLANK = re.compile(r"[xX×]{2,}|[.…_]{2,}|待填|待补充|TBD|N/?A")
+
+
 class DeckLikeError(ValueError):
     pass
 
@@ -308,7 +311,9 @@ class Sample:
         for x in slots:                                 # the text beside the empty table of a form says how to fill it
             if empty and x.kind == "text" and x is not title and len("".join(x.was)) > 60:
                 x.guide = True
-        return {"n": n, "slots": slots, "title": title.id if title else None, "photos": pics, "number": number}
+        from . import same_map
+        top = lambda x: int(x.shape.text_frame._txBody.find(A + "bodyPr").get("tIns", 45720)) / EMU if x.shape is not None and x.shape.has_text_frame else 4      # noqa: E731
+        return {"n": n, "slots": slots, "title": title.id if title else None, "photos": pics, "number": number, "map": same_map.kin(slots, top)}
 
     @staticmethod
     def _chart(sid, s, r) -> "Slot":
@@ -427,7 +432,8 @@ class Sample:
             gap = _free(r, [o for o in rects if o is not r], self.H)
             out.room = max(r[3], min(out.room, r[3] + gap * .95))
         n0 = len(_plain(out.was[0]))
-        if len(tall) == 1 and (need <= z * LINE * 1.2 * k or n0 < 14 and r[3] < z * LINE * 1.9):      # a one-line label stays one line, and about as long
+        blank = all(BLANK.fullmatch(_plain(t).strip()) for t in out.was[-1:])       # "xx" stands for whatever fits the box
+        if len(tall) == 1 and not blank and (need <= z * LINE * 1.2 * k or n0 < 14 and r[3] < z * LINE * 1.9):      # a one-line label stays one line, and about as long
             out.cap = max(n0, min(int(out.rect[4] // z), int(n0 * 1.2)))
             out.room = z * LINE * 1.1 * k + tall[0][3]
             out.rect = (*out.rect[:4], max(out.rect[4], width(_plain(out.was[0]), z) * 1.04))
@@ -532,6 +538,7 @@ A drawing with much room and few words looks empty: whole sentences in cards and
 "add": blocks (each with "src" and a "head", or {"pic": "P2", "head": ""}) for the empty part of a body page under the last slot, FREE; [] on a cover, and [] when the sample has no such part. A "new" page has only a title slot: give it 2 to 4 blocks that fill it.
 "notes": what the speaker says, 2 to 4 sentences.
 Every text, row and block names its facts in src. Every figure stands in those facts.
+A goal, a plan or a date to come is never written as done: "pass the exam by May" is not "exam passed".
 Never add a currency, unit or country code the facts do not name.
 JSON only: {"slots": {"t3": [], "g5": [], "p7": {}}, "add": [], "notes": ""}"""
 
@@ -1337,7 +1344,8 @@ def _shape(got: dict) -> dict:
 
 def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, job: dict | None = None) -> tuple[dict, list[str]]:
     """(the answer as it may be built, what the model should put right)."""
-    got = _shape(got)
+    from . import same_map
+    got = _shape(same_map.spread(page, got) if not new else got)
     vals, fix, a = {}, [], got.get("slots") if isinstance(got.get("slots"), dict) else {}
     for x in page["slots"]:
         if new and x.id != page["title"]:
@@ -1498,6 +1506,7 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
             if t:
                 vals[x.id] = [{"look": look, "text": t}]
                 fix = [f for f in fix if not f.startswith(f"{x.id}:")]
+    fix += same_map.odd(page, a, pr.facts, pr.lines) if not new else []
     note = str(got.get("notes") or "")[:900]
     all_src = [i for i in pr.facts]
     return {"slots": vals, "add": add[:4], "notes": note if not note or pr.ok(note, all_src, "notes") else ""}, fix
@@ -1608,27 +1617,15 @@ def _proved_score(x: Slot, v) -> int:
 
 
 def _prefer_proved(page: dict, old: dict, new: dict) -> dict:
-    """Keep the better proved table or chart per slot. Never replace a proved block with an empty one."""
+    """The slots of the second answer, but a proved table or chart is never replaced by a poorer one."""
     out = dict(new or {})
-    slots = {x.id: x for x in page.get("slots") or []}
-    for sid, ov in (old or {}).items():
-        x = slots.get(sid)
-        if x is None:
-            if sid not in out:
-                out[sid] = ov
-            continue
-        if _proved_score(x, ov) > _proved_score(x, out.get(sid)):
-            out[sid] = ov
+    for x in page.get("slots") or []:
+        if x.kind in ("table", "chart") and _proved_score(x, (old or {}).get(x.id)) > _proved_score(x, out.get(x.id)):
+            out[x.id] = old[x.id]
     return out
 
 
-def _alive_fix(page: dict, val: dict, line: str) -> bool:
-    sid = line.split(":", 1)[0].strip()
-    x = next((s for s in page.get("slots") or [] if s.id == sid), None)
-    if x is None:
-        return True
-    v = (val or {}).get(sid)
-    return _slot_empty(x, v) or _header_only(x, v)
+HARD = re.compile(r": (too long|its lines are not about|says the same as|this card is empty|these boxes are empty)")
 
 
 def fits(x: Slot, items: list[dict], shrink: float = .8) -> float:
@@ -2471,6 +2468,8 @@ def pictures(files: list[tuple[str, bytes, str]]) -> dict[str, dict]:
 def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", extra: int = 0, log=lambda t: None, facts: list[dict] | None = None, pages: int | None = None) -> dict:
     """{"pptx", "report"}. facts: collected before (the same papers for a second deck), so they are not read twice."""
     from doc_studio.like import number
+
+    from . import same_map
     s = Sample(blob)
     lines, cut = number(files, "")
     if sum(map(len, lines.values())) < 20:
@@ -2506,8 +2505,10 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
         slots = [x for x in s.outline(page) if not new or x["id"] == page["title"]]
         low = max([x.rect[1] + (x.rect[3] if x.kind != "table" else max(x.rect[3], 8 * 30)) for x in page["slots"] if not x.guide or x.kind == "table"] or [0]) if not new else s.H * .15
         room = free_below(s, low)[3] / s.H
+        gone, cards, say = same_map.ask(page) if not new else (set(), [], "")
+        slots = [x for x in slots if x["id"] not in gone] + cards
         base = (f"Deck: {plan.get('story')}\nPages: {whole}\nThis page: {n}. {p.get('title')}\nMessage: {p.get('point')}\n{'It is a new page.' if new else ''}\n\nSlots:\n" + "\n".join(json.dumps(x, ensure_ascii=False) for x in slots)
-                + f"\n\nFacts:\n{mine}\n\nPictures:\n" + ("\n".join(ln for ln in shown.split("\n") if ln.split(" ")[0] in (p.get("pics") or [])) or "none for this page"))
+                + (f"\n\n{say}" if say else "") + f"\n\nFacts:\n{mine}\n\nPictures:\n" + ("\n".join(ln for ln in shown.split("\n") if ln.split(" ")[0] in (p.get("pics") or [])) or "none for this page"))
         sy = system.replace("FREE", f"about {round(room * 100)}% of the page height is empty there" if room > .12 else "there is no such part on this page")
         jobs.append({"n": n, "p": p, "page": page, "new": new, "sy": sy, "base": base})
     work, count = [j for j in jobs if "done" not in j], [0]
@@ -2533,12 +2534,12 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
         val, fix = prove(s, j["page"], j["again"], pr, pics, j["new"], j["p"])
         off = list(pr.off)
         pr.off.clear()
-        val = _prefer_proved(j["page"], j["val"], val)
+        val["slots"] = _prefer_proved(j["page"], j["val"]["slots"], val["slots"])
         pick = fix if len(fix) <= len(j["fix"]) else j["fix"]
         if len(fix) <= len(j["fix"]):
             j["off"] = off
         j["val"] = val
-        j["fix"] = [f for f in pick if _alive_fix(j["page"], val, f)]
+        j["fix"] = pick
     pages = [j["done"] if "done" in j else {"like": j["p"]["like"], "new": j["new"], **j["val"]} for j in jobs]
     while len(pages) > 1 and _thin_page(pages[-1]):
         pages.pop()
@@ -2602,9 +2603,10 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
             if x.kind in ("chart", "table") and _slot_empty(x, (pg.get("slots") or {}).get(x.id)):
                 missing.append(f"page {sp['n']}: {x.kind} empty")
     empty = emptied + thin + header_only + missing + no_bars
+    over = [f"page {n}: \"{a}\" and \"{b}\" are printed over each other" for n, a, b, deep in same_map.clashes(Sample(out), height, width, _side) if deep >= 1]
     like_out = [f"like {v} is not a sample page" for v in like_bad]
     total_off = _table_total_flags(facts, lines)
     return {"pptx": out, "facts": facts, "plan": plan, "pages": pages, "frame": frame, "drawn": s.drawn,
-            "report": {"varied": len(changed), "ok": not end["lost"] and not end["left"] and not cut and not empty and not like_out, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
+            "report": {"varied": len(changed), "over": over, "ok": not over and not [f for f in open_ if HARD.search(f)] and not end["lost"] and not end["left"] and not cut and not empty and not like_out, "pages": count, "facts": len(facts), "lines": len(lines), "lost": end["lost"], "left": end["left"], "kept": sorted(set(kept) - {""}),
                        "empty": empty, "like_bad": like_out, "totals_off": total_off,
                        "photos_needed": need, "pictures_unused": [p["name"] for k, p in pics.items() if k not in used], "dropped": pr.off, "no_room": [*s.no_fit, *(f"page {n}: {t}" for n, p in enumerate(pages, 1) for t in p.get("no_room") or [])], "open": open_, "frame": [t for t in s.frame.values() if t not in frame], "asks": [str(a)[:200] for a in plan.get("asks") or []][:6], "cut": cut}}
