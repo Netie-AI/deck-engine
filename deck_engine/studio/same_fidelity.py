@@ -140,6 +140,50 @@ def repair_notes(fid: dict, most: int = 10) -> list[str]:
     return out
 
 
+def failing_area(render_png: bytes, sample_png: bytes | None = None) -> bytes:
+    """Crop the render to the box that differs from the sample. The whole page when nothing stands out."""
+    im = Image.open(io.BytesIO(render_png)).convert("RGB")
+    box = None
+    if sample_png:
+        other = Image.open(io.BytesIO(sample_png)).convert("RGB")
+        if other.size != im.size:
+            other = other.resize(im.size, Image.LANCZOS)
+        a, b = im.load(), other.load()
+        w, h = im.size
+        xs, ys = [], []
+        step = max(1, min(w, h) // 80)
+        for y in range(0, h, step):
+            for x in range(0, w, step):
+                p, q = a[x, y], b[x, y]
+                if abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) > 48:
+                    xs.append(x)
+                    ys.append(y)
+        if xs:
+            pad = max(12, min(w, h) // 20)
+            box = (max(0, min(xs) - pad), max(0, min(ys) - pad), min(w, max(xs) + pad), min(h, max(ys) + pad))
+            if (box[2] - box[0]) * (box[3] - box[1]) > w * h * 0.85:
+                box = None
+    crop = im.crop(box) if box else im
+    out = io.BytesIO()
+    crop.save(out, "PNG")
+    return out.getvalue()
+
+
+def faulty_pages(notes: list[str] | None) -> list[int]:
+    """Page numbers named in repair notes. Empty means the whole deck."""
+    found = []
+    for n in notes or []:
+        for m in re.finditer(r"page\s+(\d+)", str(n), re.I):
+            i = int(m.group(1))
+            if i not in found:
+                found.append(i)
+        if re.search(r"worst", str(n), re.I):
+            m = re.search(r"(\d+)", str(n))
+            if m and int(m.group(1)) not in found:
+                found.append(int(m.group(1)))
+    return found
+
+
 def compare_pages(sample_pngs: list[bytes], render_pngs: list[bytes], see: Callable | None = None,
                   budget: int = 12) -> dict:
     """One number for a whole deck: mean of per-page scores, plus the worst page. Vision is optional and bounded."""
@@ -286,6 +330,8 @@ def repair_loop(sample_pngs: list[bytes], write_and_render: Callable, see: Calla
         if sc is not None and sc >= target and proved >= old_p:
             break
         notes = repair_notes(fid)
+        if fid.get("worst"):
+            notes.append(f"page {fid['worst']} is the worst page: look at its picture and fix only its failing slots")
         if not notes:
             break
     if best is None:

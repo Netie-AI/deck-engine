@@ -22,6 +22,7 @@ import threading
 import time
 from contextlib import nullcontext
 from pathlib import Path
+from urllib.parse import urlparse
 
 from deck_engine import budget
 from deck_engine.studio import privacy, trace
@@ -386,6 +387,19 @@ def roundtrip(folder: Path) -> list[dict]:
     return out
 
 
+def own_request(url: str, base: str) -> bool:
+    """True when the walk may load this URL: the app itself, or a data/blob/about URL.
+    Chrome on Windows sometimes asks for localhost while the server is bound to 127.0.0.1."""
+    if url.startswith(("data:", "blob:", "about:")):
+        return True
+    if url.startswith(base):
+        return True
+    b, u = urlparse(base), urlparse(url)
+    local = {"127.0.0.1", "localhost", "::1"}
+    return (u.scheme == b.scheme and (u.hostname or "") in local and (b.hostname or "") in local
+            and (u.port or 80) == (b.port or 80))
+
+
 def browse(folder: Path, shots: Path | None = None, timeout_ms: int = 10000, waiting: set[str] | None = None) -> list[dict]:
     """Serve a copy of the app, open every screen in headless Chrome with the network outside the app blocked,
     add a record through the UI form, and look at a phone-width first screen. Screenshots go to `shots`."""
@@ -475,7 +489,7 @@ def _walk(browser, base: str, site: Path, shots: Path | None, timeout_ms: int, w
 
     def route(r):
         u = r.request.url
-        if u.startswith(base) or u.startswith(("data:", "blob:", "about:")):
+        if own_request(u, base):
             return r.continue_()
         blocked.append(u[:120])
         return r.abort()

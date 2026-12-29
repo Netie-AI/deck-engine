@@ -313,13 +313,13 @@ def add_sample(store: Path, name: str, blob: bytes, want: str = "", log=lambda t
 # ------------------------------------------------------------------ work
 
 def _asker(record: list, log):
-    def ask(system: str, prompt: str, need: str) -> dict:
+    def ask(system: str, prompt: str, need: str, images=None) -> dict:
         ok, why = ai.ready()
         if not ok:
             raise SameError(f"需要模型来写：{why}")
         from . import kb_fill
         t = time.time()
-        got = kb_fill.ask(system, prompt, 32000, need)
+        got = kb_fill.ask(system, prompt, 32000, need, images=images) if images else kb_fill.ask(system, prompt, 32000, need)
         record.append({"for": need, "seconds": round(time.time() - t, 1), "system": system, "prompt": prompt, "answer": got})
         return got
     return ask
@@ -398,12 +398,17 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     """known: lines of memory for the writer. more: kept in run.json with the run. skip: file ids left out of this make."""
     d, sd = _dir(store, "projects", pid), _dir(store, "samples", x.sample)
     s, t0, record = _read(sd / "sample.json", {}), time.time(), []
-    ask = _asker(record, log)
-    facts = read_facts(store, pid, log, record, skip=skip)
     p = _read(d / "project.json", {})
     if skip:
         p = {**p, "files": [f for f in p.get("files") or [] if f.get("id") not in set(skip)]}
-    files, blob = _texts(d, p), next(sd.glob("sample.*[xX]")).read_bytes()
+    blob = next(sd.glob("sample.*[xX]")).read_bytes()
+    from . import plan_pack as PP
+    papers = PP.paper_files(d, p)
+    if PP.fits(blob, papers, x.request, s.get("kind") or ""):
+        return PP.into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more)
+    ask = _asker(record, log)
+    facts = read_facts(store, pid, log, record, skip=skip)
+    files = _texts(d, p)
     from . import same_form as SF
     from . import same_learn as L
     x = x.model_copy(update={"lang": SF.lang_of("\n".join(t for _, t in files), x.request)})
@@ -424,9 +429,29 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
         house = PS.prompt_text(PS.load(), "deck", x.lang, sample_wins=True)
         if house:
             want += "\n" + house
+        if x.pages is None:
+            x = x.model_copy(update={"pages": len(deck_like.Sample(blob).pages)})
         r, out, ext, n, fid = _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd)
         from . import private_style as PS
         PS.apply_report(r["report"])
+        from . import require as RQ
+        need = RQ.parse(x.request)
+        produced = ["pptx"]
+        if need.get("wants_xlsx"):
+            (rd / "out.xlsx").write_bytes(RQ.facts_xlsx(facts, r.get("plan", {}).get("story") or "事实"))
+            produced.append("xlsx")
+            r["report"]["more"] = [{"name": "Excel", "en": "Excel",
+                                    "url": f"/api/same/projects/{pid}/runs/{rd.name}/table?download=1"}]
+        names = [str(f.get("text") or "") for f in facts if f.get("type") == "person"]
+        faults = RQ.check(RQ.pptx_text(out), need, names, produced)
+        if faults:
+            r["report"]["ok"] = False
+            r["report"]["require"] = faults
+        small = PP._under_9pt(out)
+        if small:
+            r["report"]["ok"] = False
+            r["report"]["empty"] = list(r["report"].get("empty") or []) + small
+        r["report"]["formats"] = produced
     elif s["kind"] == "sheet":
         r = sheet_like.write(blob, files, want, ask, x.lang, log, facts)
         from . import private_style as PS
@@ -569,14 +594,23 @@ def _deck_with_fidelity(blob, files, pics, want, ask, x, log, facts, sd, rd) -> 
     see = any_sample._see()
     budget = int(os.environ.get("DECK_SAME_VISION_BUDGET", "12"))
     rounds = 3 if see is not None else 2
+    last = {}
 
     def write_and_render(notes):
         extra = want
+        shots, only = None, None
         if notes:
-            extra += "\nRepair the last rebuild. Differences still visible:\n- " + "\n- ".join(notes[:12])
-        r = deck_like.write(blob, files, pics, extra, ask, x.lang, x.extra, log, facts, pages=x.pages)
+            extra += "\nRepair only the failing slots of the last rebuild. Look at the page picture. Differences still visible:\n- " + "\n- ".join(notes[:12])
+            raw = list(last.get("pngs") or [])
+            shots = [F.failing_area(p, sample_pngs[i] if i < len(sample_pngs) else None) for i, p in enumerate(raw)]
+            only = F.faulty_pages(notes) or None
+        r = deck_like.write(blob, files, pics, extra, ask, x.lang, x.extra, log, facts, pages=x.pages,
+                            prior=last.get("payload"), only_pages=only, shots=shots)
         n = _previews(rd, "pptx", r["pptx"])
-        return {"pngs": _render_pngs(rd, n), "payload": r, "out": r["pptx"], "n": n}
+        pngs = _render_pngs(rd, n)
+        last.clear()
+        last.update(payload=r, pngs=pngs)
+        return {"pngs": pngs, "payload": r, "out": r["pptx"], "n": n}
 
     if not sample_pngs:
         got = write_and_render([])

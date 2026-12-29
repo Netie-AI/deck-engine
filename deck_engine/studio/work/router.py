@@ -120,10 +120,22 @@ def build(store, pool, render) -> APIRouter:
                 j["result"] = fn(store(), pid, *a, log=lambda m: j.update(say=str(m)), **k)
                 j["state"] = "done"
             except errors as e:
-                j.update(state="failed", error="；".join(getattr(e, "errors", [])[:3]) or str(e))
+                err = "；".join(getattr(e, "errors", [])[:3]) or str(e)
+                j.update(state="failed", error=err)
+                _fail_chat(pid, chat, err)
             except Exception as e:
                 traceback.print_exc()
-                j.update(state="failed", error=f"没有做成：{type(e).__name__}: {str(e)[:200]}")
+                err = f"没有做成：{type(e).__name__}: {str(e)[:200]}"
+                j.update(state="failed", error=err)
+                _fail_chat(pid, chat, err)
+
+        def _fail_chat(pid: str, chat: str, err: str) -> None:
+            if not chat:
+                return
+            try:
+                desk._say(store(), pid, chat, role="desk", kind="text", text=err)
+            except Exception:
+                traceback.print_exc()
         pool.submit(pace.heard(JOBS[jid], work))
         return {"job": jid}
 

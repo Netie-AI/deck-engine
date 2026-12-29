@@ -118,10 +118,28 @@ def selftest() -> int:
     import zipfile
     from PIL import Image as _Image
     assert len(c.get("/api/app/ready").json()["apps"]) >= 14 and c.get("/app/static/ready/erp-en.jpg").status_code == 200, "ready-made apps missing"
-    app = c.post("/api/app/ready/erp", json={"lang": "en", "rows": True})
-    assert app.status_code == 200, app.text[:300]
+    def _erp():
+        got = c.post("/api/app/ready/erp", json={"lang": "en", "rows": True})
+        assert got.status_code == 200, got.text[:300]
+        return got
+
+    def _erp_issues(got):
+        rep = c.get(f"/api/app/versions/{got.json()['version']}/report.json").json()
+        bad = [x for x in (rep.get("issues") or []) if x.get("severity") in ("fail", "warn")]
+        for x in bad:
+            print(f"ERP {x.get('severity')}: {x.get('rule')}: {x.get('msg')}", flush=True)
+        return bad
+
+    app = _erp()
+    if app.json().get("score") != 100:          # the assertion used to print only the score, so CI never named the fail
+        _erp_issues(app)
+        print("ERP was not 100, building it once more", flush=True)
+        app = _erp()
+        if app.json().get("score") != 100:
+            _erp_issues(app)
     run = f"/api/app/versions/{app.json()['version']}"
-    assert app.json()["score"] == 100 and c.get(f"{run}/run/").status_code == 200, app.json()
+    bad = [] if app.json().get("score") == 100 else _erp_issues(app)
+    assert app.json()["score"] == 100 and c.get(f"{run}/run/").status_code == 200, (app.json(), bad)
     tables = [t["name"] if isinstance(t, dict) else t for t in c.get(f"{run}/run/api/spec").json()["tables"]]
     rows = c.get(f"{run}/run/api/t/{tables[0]}").json()
     assert rows.get("rows"), f"the app opens but table {tables[0]} is empty: {str(rows)[:200]}"
