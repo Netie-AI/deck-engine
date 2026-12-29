@@ -20,11 +20,8 @@ def after_brief(store: Path, brief: dict, pdir: Path | None) -> dict:
         brief["memory"] = [{"q": m["question"], "a": m["answer"], "source": m.get("source") or ""} for m in recalled]
     qs = list(brief.get("questions") or [])
     have = {str(q.get("q") or "").strip().lower() for q in qs if isinstance(q, dict)}
-    for q in knowledge.source_questions(brief, recalled, pdir) + knowledge.term_questions(store, brief):
-        if str(q.get("q") or "").strip().lower() not in have:
-            qs.append(q)
-            have.add(str(q.get("q") or "").strip().lower())
-    brief["questions"] = qs[:5]
+    new = [q for q in knowledge.source_questions(brief, recalled, pdir) if str(q["q"]).strip().lower() not in have]
+    brief["questions"] = [*new, *qs, *knowledge.term_questions(store, brief)][:3]      # where a figure comes from is asked first; three questions, never more
     extra = knowledge.prompt_text(store, pt, topic, brief.get("make") or "deck",
                                   request=str(brief.get("request") or topic), budget=4000)
     if extra:

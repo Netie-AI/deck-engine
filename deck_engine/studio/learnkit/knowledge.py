@@ -21,7 +21,6 @@ SECRET = re.compile(
 )
 WORD = re.compile(r"[a-z0-9]{2,}|[\u4e00-\u9fff]{2,}")
 SOURCE_Q = re.compile(r"where (do|does)|come from|supporting file|source|出处|来源|从哪|哪份材料", re.I)
-TERM_WORD = re.compile(r"\b[A-Z][A-Za-z][A-Za-z0-9\-]{2,}\b|[\u4e00-\u9fff]{2,6}")
 STOP = {"the", "and", "for", "with", "from", "this", "that", "what", "where", "when", "deck", "page",
         "review", "report", "title", "north", "south", "east", "west", "capacity", "monthly",
         "数字", "表格", "材料", "来源", "文件", "项目", "本次", "关于"}
@@ -281,6 +280,9 @@ NAMED_FIG = re.compile(
 )
 
 
+MONTH = re.compile(r"(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*|Q[1-4]|FY)\s", re.I)
+
+
 def _named_gaps(brief: dict) -> list[str]:
     """Figures, tables and columns that have a name and no source."""
     names = []
@@ -296,7 +298,7 @@ def _named_gaps(brief: dict) -> list[str]:
 
 
 def harvest_names(brief: dict, pdir: Path | None = None) -> list[str]:
-    """Unsourced figures and tables from the brief, plan pages, and project papers."""
+    """Figures and tables the request or the plan names and no paper holds. What stands in a paper has its source: that paper. A month is not a figure."""
     names = list(_named_gaps(brief))
     seen = {n.lower() for n in names}
     blob = " ".join(str(brief.get(k) or "") for k in ("request", "said", "about", "title", "need"))
@@ -306,12 +308,13 @@ def harvest_names(brief: dict, pdir: Path | None = None) -> list[str]:
         blob += " " + " ".join(str(p.get(k) or "") for k in ("title", "claim", "message", "subtitle"))
         for f in (p.get("facts") or [])[:12]:
             blob += " " + (f if isinstance(f, str) else json.dumps(f, ensure_ascii=False)[:160])
+    held = ""
     if pdir:
         files = Path(pdir) / "files"
         if files.is_dir():
             for f in list(files.glob("*.txt"))[:16]:
                 try:
-                    blob += " " + f.read_text("utf-8", errors="replace")[:3000]
+                    held += " " + re.sub(r"\s+", " ", f.read_text("utf-8", errors="replace")[:400_000]).lower()
                 except OSError:
                     pass
     ranked = []
@@ -325,7 +328,7 @@ def harvest_names(brief: dict, pdir: Path | None = None) -> list[str]:
         if n and n.lower() not in seen and n.lower() not in STOP:
             ranked.append(n)
             seen.add(n.lower())
-    return (names + ranked)[:5]
+    return [n for n in names + ranked if n.lower() not in held and not MONTH.match(n)][:5]
 
 
 def is_source_answer(question: str) -> bool:
@@ -356,20 +359,19 @@ def source_questions(brief: dict, recalled: list[dict] | None = None,
     return [{"q": q, "options": opts, "names": names}]
 
 
+ABBR = re.compile(r"(?<![A-Za-z0-9-])(?:[A-Z][A-Za-z]{0,4}[A-Z][A-Za-z]?|[A-Z][A-Za-z]*-[A-Z0-9][A-Za-z0-9]*)(?![A-Za-z0-9-])")      # OTIF, Unit-Z
+PLAIN = frozenset("PPT PPTX PDF KPI KPIS OKR AI IT HR CEO CTO CFO PO SOW BOQ SLA CRM ERP API SQL CSV XLSX DOCX WORD EXCEL OK USD EUR SGD CNY RMB MYR HKD QA FAQ VIP CT DC GPU CPU NPU LLM DTRB SRB UI UX PM B2B B2C TODO ASAP FYI EN ZH".split())
+
+
 def term_questions(store: Path | None, brief: dict) -> list[dict]:
     """Unknown words in the request: one question each, skipped when the glossary already has them."""
     text = str(brief.get("request") or brief.get("said") or brief.get("title") or "")
-    seen, out = set(), []
     zh = (brief.get("lang") or "en") == "zh" or bool(re.search(r"[\u4e00-\u9fff]", text))
-    for m in TERM_WORD.findall(text):
-        w = m.strip()
-        if not w or w.lower() in STOP or w.lower() in seen or len(w) < 2:
+    out = []
+    for w in dict.fromkeys(ABBR.findall(text)):                  # only a short form can be unknown: a run of Chinese characters is a sentence, not a term
+        if w.lower() in STOP or w.upper() in PLAIN or find_term(store, w):
             continue
-        if find_term(store, w):
-            continue
-        seen.add(w.lower())
-        q = f"「{w}」在这份材料里是什么意思？" if zh else f"What does '{w}' mean in this file?"
-        out.append({"q": q, "options": ["I will say", "Leave it", "It is a name"], "term": w})
-        if len(out) >= 2:
-            break
+        out.append({"q": f"「{w}」指什么？" if zh else f"What does {w} stand for?", "term": w,
+                    "options": ["是一个名字", "不用解释"] if zh else ["It is a name", "Leave it"]})
+        break                                                    # one is enough: every question costs the person time
     return out

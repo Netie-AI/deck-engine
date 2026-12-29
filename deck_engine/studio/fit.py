@@ -188,16 +188,19 @@ def candidates(slide: dict, more: dict[str, int], rng: random.Random, needs: dic
         if not n or count(b) >= n or count(b) < 2:
             continue
         big, now = grown(b, n), V.form(b)
-        put = lambda x: {**slide, "blocks": [copy.deepcopy(x) if j == i else copy.deepcopy(q) for j, q in enumerate(slide["blocks"])]}      # noqa: E731
+        page = slide
+        put = lambda x: {**page, "blocks": [copy.deepcopy(x) if j == i else copy.deepcopy(q) for j, q in enumerate(page["blocks"])]}      # noqa: E731
         twins = [j for j, q in enumerate(slide["blocks"]) if j != i and q.get("type") in ("cards", "kpis", "diagram", "bullets") and count(q) == count(b) >= 3 and CAP.get(V.form(q), 8) >= n]
-        if twins and CAP.get(now, 8) >= n:                  # five arrows over five cards are one thing: they grow together
-            pair = put(big)
+        if twins:                                           # five arrows over five cards are one thing: they grow together, in whatever form
+            pair = copy.deepcopy(slide)
             for j in twins:
                 pair["blocks"][j] = grown(slide["blocks"][j], n)
                 if pair["blocks"][j].get("type") == "cards" and "cols" in slide["blocks"][j]:
                     pair["blocks"][j]["cols"] = n
-            out.append((f"{now} and what stands under it, {count(b)} to {n}", pair))
-        if CAP.get(now, 8) >= n:
+            page = pair
+            if CAP.get(now, 8) >= n:
+                out.append((f"{now} and what stands under it, {count(b)} to {n}", put(big)))
+        elif CAP.get(now, 8) >= n:
             out.append((f"{now} {count(b)} to {n}", put(big)))
             if isinstance(b.get("col"), int) and len({q.get("col") for q in slide["blocks"]}) > 1:              # the fuller panel takes more of the page
                 wide = put(big)

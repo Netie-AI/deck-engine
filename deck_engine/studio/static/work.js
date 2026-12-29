@@ -294,7 +294,7 @@ function plan(v, cid, m) {
     b.no_model ? h("div", { class: "note warn", style: "margin:0 0 12px" }, h("span", {}, L("现在连不上模型，先按规则读了这句话。胶片和文档要连上才能写。", "The model does not answer, so this was read by rules. Slides and documents need it. "), h("a", { href: "#/connect" }, L("看连接", "Check the connection")))) : null,
     h("div", { class: "kv" }, h("span", {}, L("做成", "Make")), pills(Object.entries(MAKES()).slice(1), () => b.make, (k) => { b.make = k; b.way = "new"; paintWays(); paintMake(); }), h("span", {}, L("样子", "Look")), ways,
       denseRow, sizeRow, paperRow), own, shots, words,
-    b.kind_name ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L(`会用到技能「${b.kind_name}」`, `Uses the skill "${b.kind_name}"`)) : null, ask, join,
+    b.kind_name ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L(`会用到技能「${b.kind_name}」`, `Uses the skill "${/^[\x20-\x7e]+$/.test(b.kind_name) ? b.kind_name : skillName({ slug: b.kind, name: b.kind_name })}"`)) : null, ask, join,
     h("div", { class: "go" }, startBtn, h("button", { class: "btn ghost sm", onclick: () => { reqBox.hidden = !reqBox.hidden; } }, L("改细节", "Details")), h("span", { class: "muted small" }, b.questions.length ? (b.book ? L("已经替你选好，不对再改", "Already filled in; change what is wrong") : L("问题不答也可以", "Questions are optional")) : "")), reqBox);
 }
 

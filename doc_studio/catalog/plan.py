@@ -3,7 +3,7 @@ page is one CSS page, so the contents list is filled here and checked against th
 """
 from __future__ import annotations
 
-from .schema import LOOKS
+from .schema import LOOKS, SIZES  # noqa: F401  (SIZES is part of this module's face)
 
 # mm. A look picks a default; page.size / page.orient win.
 SIZE_MM = {

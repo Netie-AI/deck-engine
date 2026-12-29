@@ -65,7 +65,7 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     """files: [{id, name, head}]; projects: [{id, name, about}]; runs: finished files of this project, newest first."""
     t = text.strip()
     said = skillbook.match(store, t, None)
-    names = " ".join(f["name"] + " " + (f.get("head") or "")[:200] for f in files)
+    names = " ".join(f["name"] for f in files)              # the name of a paper says what it is; a word inside it ("training") does not say what to make
     skill = next(iter(said or ([] if SAME.search(t) else skillbook.match(store, names, None))), None)
     goal = re.search(r"(?:[做弄变转改]成|生成|\b(?:in)?to an?\b)(.+)", t, re.I)
     first = sorted((m.start(), i, k) for i, (k, p) in enumerate(WORDS) for m in [goal and re.search(p, goal[1], re.I)] if m)      # "做成胶片，封面放那张海报" is a deck

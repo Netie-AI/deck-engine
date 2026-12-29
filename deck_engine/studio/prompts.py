@@ -275,7 +275,10 @@ def writer_system(opts: dict, plan: dict | None) -> list[Part]:
         if lay.get(g) and lays - {"auto"}:
             lay[g] = [x for x in lay[g] if x in lays or x in ("auto", "dashboard", "exhibits", "columns", "grid", "split", "stack", "cover", "section", "closing", "agenda", "statement")]
     catalog["layouts"] = lay
-    rules = "\n".join(f"- {r['rule']} ({r['severity']}): {r['fix']}" for r in p["rules"] if "docs" not in str(r["severity"]) and not str(r["rule"]).startswith(("docx", "font_fallback", "caption", "heading_skip")))
+    pitch = "pitch" in str((plan or {}).get("story") or opts.get("story") or "").lower()                      # the pitch templates and their rules are for a pitch
+    if not pitch and isinstance(catalog.get("story_structures"), list):
+        catalog["story_structures"] = [{k: v for k, v in x.items() if k != "templates"} for x in catalog["story_structures"]]
+    rules = "\n".join(f"- {r['rule']} ({r['severity']}): {r['fix']}" for r in p["rules"] if "docs" not in str(r["severity"]) and (pitch or not str(r["rule"]).startswith("pitch_")) and not str(r["rule"]).startswith(("docx", "font_fallback", "caption", "heading_skip")))
     parts = [
         Part("skills:director", director, 6, "system", short=sec.get("head", "") + "\n\n" + "\n\n".join(sec[s] for s in ("1.", "2.", "3.", "9.") if s in sec)),
         Part("skills:fields", "## Field reference\n" + fields_text(p["fields"], blocks), 3, "system"),

@@ -178,13 +178,15 @@ def test_the_marking_page_gives_picture_slide_and_word_and_wants_names(web):
 
 # ---- the annotator of the guides
 PAGE = """<body style="margin:0;font:16px sans-serif"><div class="app"><button id="a" style="position:absolute;left:300px;top:200px">Make it</button>
-<textarea id="b" aria-label="" style="position:absolute;left:300px;top:300px;width:200px"></textarea><button id="c" style="position:absolute;left:600px;top:200px">Download</button></div></body>"""
+<textarea id="b" aria-label="" style="position:absolute;left:300px;top:300px;width:200px"></textarea><button id="c" style="position:absolute;left:600px;top:200px">Download</button>
+<button id="d" style="position:absolute;left:800px;top:400px">Next</button><div style="position:absolute;left:780px;top:380px;width:200px;height:90px;background:#fff"></div></div></body>"""
 
 
 @pytest.mark.parametrize("marks, says", [
     ([dict(on="#a", text="press")], None), ([dict(on="#b", text="type here", area="Message box")], None),
     ([dict(on="#gone", text="press")], "#gone"), ([dict(on="#a", text="")], "does not say what to do"), ([dict(on="#a", text="press", name="Make them")], "is not on the page"),
-    ([dict(on="#b", text="type")], "no short name"), ([dict(on="#a", text="one"), dict(on="#c", text="two", area="Make it")], "is also mark")])
+    ([dict(on="#b", text="type")], "no short name"), ([dict(on="#a", text="one"), dict(on="#c", text="two", area="Make it")], "is also mark"),
+    ([dict(on="#d", text="press", how="circle")], "is covered")])
 def test_the_annotator_stops_on_a_mark_that_is_not_exact(marks, says, needs_browser):
     sys.path.insert(0, str(ROOT / "docs/guide"))
     import annotate
@@ -193,7 +195,7 @@ def test_the_annotator_stops_on_a_mark_that_is_not_exact(marks, says, needs_brow
         b = p.chromium.launch(channel="chrome")
         pg = b.new_page(viewport={"width": 1200, "height": 700})
         pg.set_content(PAGE)
-        r = pg.evaluate(annotate.MARK_JS, {"marks": [annotate.m(i, x["on"], x["text"], name=x.get("name", ""), area=x.get("area", "")) for i, x in enumerate(marks, 1)], "clip": {"x": 0, "y": 0, "width": 1200, "height": 700}, "soft": 1, "zh": False})
+        r = pg.evaluate(annotate.MARK_JS, {"marks": [annotate.m(i, x["on"], x["text"], x.get("how", "box"), name=x.get("name", ""), area=x.get("area", "")) for i, x in enumerate(marks, 1)], "clip": {"x": 0, "y": 0, "width": 1200, "height": 700}, "soft": 1, "zh": False})
         words = pg.evaluate("[...document.querySelectorAll('#gmarks text')].map(t => t.textContent)")
         b.close()
     if says:

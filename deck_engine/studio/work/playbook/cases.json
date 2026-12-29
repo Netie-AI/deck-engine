@@ -73,6 +73,147 @@
    }
   },
   {
+   "id": "s-designs",
+   "part": "slides",
+   "do": {
+    "demo": "a-analysis"
+   },
+   "pic": "play/styles.jpg",
+   "zh": {
+    "title": "整份胶片换一个风格",
+    "use": "内容定了，想要整份统一、又和别人不一样的样子",
+    "say": "这个月人力分析，给领导看",
+    "steps": [
+     "照上一个例子做好一份胶片",
+     "结果卡下面有几个风格，封面和内页都是你自己的内容",
+     "点一个，整份一起换；字和数字不变，这个项目以后都用它",
+     "都不喜欢就按 [[再来几个风格]]"
+    ],
+    "then": [
+     "换个样子"
+    ]
+   },
+   "en": {
+    "title": "Another design for the whole deck",
+    "use": "The content is right and you want one steady look that is not everybody's",
+    "say": "这个月人力分析，给领导看 (or: this month's staffing analysis for my manager)",
+    "steps": [
+     "Make a deck as in the example before this one",
+     "Under the result are several designs, drawn on your own cover and pages",
+     "Click one: the whole deck changes, words and figures stay, the project keeps it",
+     "None of them? Press [[More designs]]"
+    ],
+    "then": [
+     "another look"
+    ]
+   }
+  },
+  {
+   "id": "s-dense",
+   "part": "slides",
+   "do": {
+    "spec": "examples/hw-iron-triangle.json"
+   },
+   "zh": {
+    "title": "密排胶片：每页都装满",
+    "use": "作业页、专项汇报：资料多，每一节、每张表都要上",
+    "say": "把这些资料做成密排胶片，给项目组开会用",
+    "steps": [
+     "放进资料，打一句话，按 [[发送]]",
+     "在卡片上「排法」一行点 [[密排]]，按 [[开始做]]",
+     "它按原文的每一节排页，数字逐个对回原文；比普通多等几分钟",
+     "先看效果：按 [[看成品]]"
+    ],
+    "then": [
+     "第 3 页太满，拆成两页"
+    ]
+   },
+   "en": {
+    "title": "Dense slides: every page is full",
+    "use": "Working pages and topic reviews, where every section and table must be on a page",
+    "say": "a dense deck from these papers for the project team",
+    "steps": [
+     "Add the papers, type one line, press [[Send]]",
+     "On the card, in the row Layout, choose [[Dense]] and press [[Make it]]",
+     "It gives each section of your papers a page and checks every figure against them; a few minutes more than usual",
+     "To see one first: press [[See it finished]]"
+    ],
+    "then": [
+     "page 3 is too full, split it into two"
+    ]
+   }
+  },
+  {
+   "id": "s-recipe",
+   "part": "slides",
+   "do": {
+    "demo": "a-analysis"
+   },
+   "pic": "play/grow.jpg",
+   "zh": {
+    "title": "存成做法：下次放新资料就能做，还能给同事",
+    "use": "每个月都要交的同一种胶片；数据多一项少一项也不怕",
+    "say": "",
+    "steps": [
+     "在做好的胶片上按 [[存成做法]]，起个名字，按 [[存]]",
+     "下个月放进新资料，在卡片「样子」一行选这个做法",
+     "图形跟着数据走：原来画五级，这次有六项，就画六级；放不下会告诉你",
+     "给同事：在「成果和模板」页导出一个小文件；里面没有标题、文件名和数字"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Save it as a recipe: next month, new papers, same deck",
+    "use": "A deck you owe every month, also when the data has one item more or less",
+    "say": "",
+    "steps": [
+     "On a finished deck press [[Save as a recipe]], give it a name, press [[Save]]",
+     "Next month add the new papers and choose the recipe in the row Look",
+     "Forms follow the data: drawn for five, six items this time, so six are drawn; what does not fit is said",
+     "For a colleague: export a small file from Results and templates; it holds no title, file name or figure"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "s-words",
+   "part": "slides",
+   "do": {
+    "demo": "b-training"
+   },
+   "pic": "play/swap-LANG.jpg",
+   "zh": {
+    "title": "用一句话改页面",
+    "use": "改图、加一格、调柱子间距、换范围，不用自己拖",
+    "say": "",
+    "steps": [
+     "做好胶片后按 [[看和改]]，选一页",
+     "在右边写要改什么，按 [[改这一页]]",
+     "它一步一步改，每一步都量过；改坏了会自己退回去"
+    ],
+    "then": [
+     "第 2 页的图从 50 开始画，柱子间距小一点",
+     "这一页再加一格，讲风险",
+     "这一页字太小，讲得少一点、大一点"
+    ]
+   },
+   "en": {
+    "title": "Change a page with a sentence",
+    "use": "Another chart, one more box, a gap between bars, a range: nothing to drag",
+    "say": "",
+    "steps": [
+     "On a finished deck press [[View and edit]] and pick a page",
+     "Write on the right what to change and press [[Change this page]]",
+     "It works step by step, measures each step and takes back what breaks the page"
+    ],
+    "then": [
+     "start the chart on page 2 at 50 and put the bars closer",
+     "one more box on this page, about the risk",
+     "the type here is too small: say less, larger"
+    ]
+   }
+  },
+  {
    "id": "c-review",
    "part": "slides",
    "do": {
@@ -315,6 +456,37 @@
    }
   },
   {
+   "id": "s-pitch",
+   "part": "slides",
+   "do": {
+    "spec": "examples/pitch-yc-ten.json"
+   },
+   "zh": {
+    "title": "英文路演胶片：一页一句话",
+    "use": "路演、介绍新产品：讲给台下听，不是给人读的",
+    "say": "",
+    "steps": [
+     "按 [[看成品]]，看十页的顺序：问题、做法、市场、怎么赚钱",
+     "自己的内容照着这个顺序说"
+    ],
+    "then": [
+     "another look"
+    ]
+   },
+   "en": {
+    "title": "Pitch deck: one line per page",
+    "use": "A pitch or a new product: for listening, not for reading",
+    "say": "",
+    "steps": [
+     "Press [[See it finished]] and look at the order of the ten pages: problem, solution, market, model",
+     "Tell yours in the same order"
+    ],
+    "then": [
+     "another look"
+    ]
+   }
+  },
+  {
    "id": "f-minutes",
    "part": "docs",
    "do": {
@@ -398,6 +570,36 @@
     "steps": [
      "Press [[See it finished]], then [[Download]]",
      "Your own: use the [[Documents]] page and pick the look [[gov-official]]"
+    ],
+    "then": []
+   }
+  },
+  {
+   "id": "w-catalog",
+   "part": "docs",
+   "do": {
+    "open": "/doc/"
+   },
+   "pic": "play/catalog.jpg",
+   "zh": {
+    "title": "产品目录：放产品表，出能印的 PDF",
+    "use": "产品多、参数多，要一本目录或单页",
+    "say": "",
+    "steps": [
+     "打开 [[文档]] 页，格式选 [[产品目录]]",
+     "放进产品表（一行一个产品）和图片",
+     "选版式：按系列、跨页、一览或单页；没有填的参数会印「缺」，不会替你编"
+    ],
+    "then": []
+   },
+   "en": {
+    "title": "Product catalog: a table in, a printable PDF out",
+    "use": "Many products with many specs: a catalog or a one-pager",
+    "say": "",
+    "steps": [
+     "Open the [[Documents]] page and choose the format [[Product catalog]]",
+     "Add the product table (one row per product) and the pictures",
+     "Pick a layout: family, spread, lineup or brochure; an empty spec prints as missing, never invented"
     ],
     "then": []
    }

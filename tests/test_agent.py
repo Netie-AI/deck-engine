@@ -184,6 +184,17 @@ def test_five_circles_become_as_many_as_the_data_has(n):
     assert min(b["y"] for b in discs) == pytest.approx(min(discs, key=lambda b: abs(b["x"] + b["w"] / 2 - .5) + b["y"])["y"])       # one stays on top, in the middle
 
 
+def test_steps_and_the_cards_under_them_grow_together_whatever_the_draw():
+    f = next(f for f in FB.load(FB.HOUSE) if f["needs"].get("process") == 5 and "stairs" in f["kinds"] and sum(fit.count(b) == 5 for b in f["slide"]["blocks"]) > 1)
+    seen = set()
+    for seed in range(8):
+        g = fit.fit(f, {**f["needs"], "process": 6}, seed)
+        if "short" not in g:
+            seen.add(g["fitted"] if isinstance(g["fitted"], str) else str(g["fitted"]))
+            assert 5 not in [fit.count(b) for b in g["slide"]["blocks"]], (seed, g["fitted"])
+    assert seen
+
+
 def test_house_forms_grow_and_what_does_not_fit_is_said():
     bank = FB.load(FB.HOUSE)
     f = next(f for f in bank if f["needs"].get("process") == 5 and "stairs" in f["kinds"])

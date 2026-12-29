@@ -282,6 +282,16 @@ def test_after_brief_adds_source_question_and_glossary(tmp_path):
     assert "smart compute" in (b.get("knowledge") or "")
 
 
+def test_a_chinese_sentence_is_not_a_term_and_there_are_three_questions_at_most(tmp_path):
+    ask = lambda t, lang="zh": [q["term"] for q in knowledge.term_questions(tmp_path, {"lang": lang, "request": t})]      # noqa: E731
+    assert ask("这个月人力分析，给领导看") == [] and ask("帮我做个KPI的PPT") == [] and ask("DTRb 胶片") == []
+    assert ask("OTIF 为什么掉了，LTIFR 呢") == ["OTIF"] and ask("why did OTIF drop", "en") == ["OTIF"]
+    q = knowledge.term_questions(tmp_path, {"lang": "zh", "request": "OTIF 为什么掉了"})[0]
+    assert not [o for o in q["options"] if o.isascii()]
+    b = {"make": "deck", "lang": "zh", "request": "OTIF 为什么掉了", "questions": [{"q": f"问题{i}"} for i in range(3)]}
+    assert [x["q"] for x in LK.after_brief(tmp_path, b, None)["questions"]] == ["问题0", "问题1", "问题2"]
+
+
 def test_after_outline_keeps_original_as_context():
     slots = [{"id": "t1", "kind": "text", "was": ["[title] North plant leads"]}]
     out = LK.after_outline(slots)
@@ -839,7 +849,11 @@ def test_after_brief_asks_sources_from_plan_and_papers(tmp_path):
     (d / "files" / "ops.txt").write_text("Figure 3: West plant Q2 was 8.1 units. No source named.\n", "utf-8")
     LK.after_brief(tmp_path, b, d)
     qs = " ".join(q["q"] for q in b["questions"])
-    assert "North plant Q3" in qs or "Table 2" in qs or "Figure 3" in qs
+    assert "North plant Q3" in qs or "Table 2" in qs
+    assert "Figure 3" not in qs                                 # it stands in a paper: that paper is its source
+    (d / "files" / "plan.txt").write_text("Table 2: North plant Q3 are 12.4 units. Go live Jan 2027.", "utf-8")
+    b = {"make": "deck", "lang": "en", "title": "roll out", "request": "Table 2 and North plant Q3, go live Jan 2027", "questions": []}
+    assert not [q for q in LK.after_brief(tmp_path, b, d)["questions"] if "come from" in q["q"]]
 
 
 def test_guide_budget_keeps_criteria_when_glossary_is_long(tmp_path):
