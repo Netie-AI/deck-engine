@@ -1630,7 +1630,7 @@ HARD = re.compile(r": (too long|its lines are not about|says the same as|this ca
 
 def fits(x: Slot, items: list[dict], shrink: float = .8) -> float:
     """Height the words take at the smallest size allowed, over the room they have."""
-    paras = [(_plain(y["text"]), max(min(8, x.looks[y["look"]]["size"]), x.looks[y["look"]]["size"] * shrink), *x.looks[y["look"]]["air"]) for y in items]
+    paras = [(_plain(y["text"]), max(min(9, x.looks[y["look"]]["size"]), x.looks[y["look"]]["size"] * shrink), *x.looks[y["look"]]["air"]) for y in items]
     return height(paras, x.rect[4]) / max(1, x.room) if paras else 0
 
 
@@ -1816,7 +1816,7 @@ def _set_par(p, text: str, scale: float = 1.0) -> None:
             q.set("lang", "zh-CN")
             q.attrib.pop("altLang", None)
         if scale < .995:
-            r.font.size = Pt(max(8, round((r.font.size.pt if r.font.size else 18) * scale * 2) / 2))
+            r.font.size = Pt(max(9, round((r.font.size.pt if r.font.size else 18) * scale * 2) / 2))
     pr = p._p.find(A + "pPr")
     if pr is not None and pr.get("algn") in ("dist", "just", "justLow", "thaiDist"):
         pr.set("algn", "l")                     # stretched lines were set by hand for the old words
@@ -1879,7 +1879,7 @@ def _fill_text(shape, x: Slot, items: list[dict]) -> None:
         _set_par(p, y["text"])
         if k * x.scale < .995:
             for r in p.runs:
-                r.font.size = Pt(max(7, round(x.looks[y["look"]]["size"] * k * 2) / 2))
+                r.font.size = Pt(max(9, round(x.looks[y["look"]]["size"] * k * 2) / 2))
 
 
 def _widths(t, x: Slot, rows: list[dict]) -> None:
@@ -1957,7 +1957,7 @@ def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
         rows = [{**r, "like": body[(i - head) % len(body)]} if i >= len(proto) else r for i, r in enumerate(rows)]
     size = None
     if table_height(x, rows) > x.room:
-        size = next((z for z in (11, 10.5, 10, 9.5, 9, 8.5) if table_height(x, rows, z) <= x.room), 8.5)
+        size = next((z for z in (11, 10.5, 10, 9.5, 9) if table_height(x, rows, z) <= x.room), 9)
     for r in list(t.rows):
         t._tbl.remove(r._tr)
     _widths(t, x, rows)
@@ -2254,11 +2254,10 @@ def build(s: Sample, pages: list[dict], pics: dict[str, dict], lang: str = "zh",
             if x.parts and (x.kind != "diagram" or v != {"keep": True}):
                 dead += [here[i] for i in x.parts]
             if v == {"drop": True}:
-                dead.append(sh)
-                if x.kind == "text":            # the small frame that held only these words would stay as an empty box
-                    r = rect
-                    held = [(q, o) for q, o in _all(sl.shapes) if q is not sh and q.shape_type != 13 and o[2] * o[3] < s.W * s.H * .12 and o[0] - 4 <= r[0] + r[2] / 2 <= o[0] + o[2] + 4 and o[1] - 4 <= r[1] + r[3] / 2 <= o[1] + o[3] + 4]
-                    dead += [q for q, o in held if not (q.has_text_frame and q.text_frame.text.strip()) and not any(y is not x and o[0] <= y.rect[0] + y.rect[2] / 2 <= o[0] + o[2] and o[1] <= y.rect[1] + y.rect[3] / 2 <= o[1] + o[3] for y in page["slots"])]
+                if x.kind == "text" and getattr(sh, "has_text_frame", False) and sh.has_text_frame:
+                    for para in sh.text_frame.paragraphs:
+                        for run in para.runs:
+                            run.text = ""
                 continue
             if x.kind == "text":
                 box = x.rect
@@ -2465,8 +2464,16 @@ def pictures(files: list[tuple[str, bytes, str]]) -> dict[str, dict]:
     return out
 
 
-def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", extra: int = 0, log=lambda t: None, facts: list[dict] | None = None, pages: int | None = None) -> dict:
-    """{"pptx", "report"}. facts: collected before (the same papers for a second deck), so they are not read twice."""
+def _ask_slots(ask, system, prompt, images=None):
+    try:
+        return ask(system, prompt, "slots", images) if images else ask(system, prompt, "slots")
+    except TypeError:
+        return ask(system, prompt, "slots")
+
+
+def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", extra: int = 0, log=lambda t: None, facts: list[dict] | None = None, pages: int | None = None, prior: dict | None = None, only_pages: list[int] | None = None, shots: list | None = None) -> dict:
+    """{"pptx", "report"}. facts: collected before (the same papers for a second deck), so they are not read twice.
+    prior + only_pages: repair only those pages. shots: rendered pictures of the failing pages."""
     from doc_studio.like import number
 
     from . import same_map
@@ -2485,7 +2492,10 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     sample = [{"page": p["n"], "role": _page_role(p), "title": " ".join(s.slots[p["title"]].was) if p["title"] else "", "texts": [t[:70] for x in p["slots"] if x.kind == "text" and x.id != p["title"] for t in x.was][:14],
                "charts": sum(x.kind == "chart" for x in p["slots"]), "tables": sum(x.kind == "table" for x in p["slots"]), "photos": sum(x.kind in ("photo", "wall") for x in p["slots"])} for p in s.pages]
     want = _strip_page_inventory(request)
-    plan = ask(PLAN.replace("LANG", tongue).replace("EXTRA", str(extra)), f"Request: {want}\n\nSample pages:\n{json.dumps(sample, ensure_ascii=False)}\n\nLines on most pages:\n{json.dumps(s.frame, ensure_ascii=False)}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
+    if prior and isinstance(prior.get("plan"), dict):
+        plan = prior["plan"]
+    else:
+        plan = ask(PLAN.replace("LANG", tongue).replace("EXTRA", str(extra)), f"Request: {want}\n\nSample pages:\n{json.dumps(sample, ensure_ascii=False)}\n\nLines on most pages:\n{json.dumps(s.frame, ensure_ascii=False)}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
     todo, like_bad = _take_plan(plan, s, facts, extra, pages)
     if not todo:
         raise DeckLikeError("the plan names no page of the sample: try again")
@@ -2507,19 +2517,26 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
         room = free_below(s, low)[3] / s.H
         gone, cards, say = same_map.ask(page) if not new else (set(), [], "")
         slots = [x for x in slots if x["id"] not in gone] + cards
+        if only_pages and prior and n not in only_pages:
+            old = (prior.get("pages") or [None] * n)[n - 1] if n <= len(prior.get("pages") or []) else None
+            if isinstance(old, dict):
+                jobs.append({"n": n, "p": p, "done": old})
+                continue
+        shot = shots[n - 1] if shots and n <= len(shots) else None
         base = (f"Deck: {plan.get('story')}\nPages: {whole}\nThis page: {n}. {p.get('title')}\nMessage: {p.get('point')}\n{'It is a new page.' if new else ''}\n\nSlots:\n" + "\n".join(json.dumps(x, ensure_ascii=False) for x in slots)
-                + (f"\n\n{say}" if say else "") + f"\n\nFacts:\n{mine}\n\nPictures:\n" + ("\n".join(ln for ln in shown.split("\n") if ln.split(" ")[0] in (p.get("pics") or [])) or "none for this page"))
+                + (f"\n\n{say}" if say else "") + f"\n\nFacts:\n{mine}\n\nPictures:\n" + ("\n".join(ln for ln in shown.split("\n") if ln.split(" ")[0] in (p.get("pics") or [])) or "none for this page")
+                + ("\n\nThe attached picture is the rendered page. Fix only the slots that fail on it." if shot else ""))
         sy = system.replace("FREE", f"about {round(room * 100)}% of the page height is empty there" if room > .12 else "there is no such part on this page")
-        jobs.append({"n": n, "p": p, "page": page, "new": new, "sy": sy, "base": base})
+        jobs.append({"n": n, "p": p, "page": page, "new": new, "sy": sy, "base": base, "shot": shot})
     work, count = [j for j in jobs if "done" not in j], [0]
 
     def first(j):
-        j["got"] = ask(j["sy"], j["base"], "slots")
+        j["got"] = _ask_slots(ask, j["sy"], j["base"], [j["shot"]] if j.get("shot") else None)
         count[0] += 1
         log(f"wrote {count[0]} of {len(work)} pages: {j['p'].get('title')}")
 
     def second(j):
-        j["again"] = ask(j["sy"], j["base"] + "\n\nYour last answer:\n" + json.dumps(j["got"], ensure_ascii=False) + "\n\nReturn it again, complete, with these put right:\n" + "\n".join(f"- {f}" for f in j["fix"]), "slots")
+        j["again"] = _ask_slots(ask, j["sy"], j["base"] + "\n\nYour last answer:\n" + json.dumps(j["got"], ensure_ascii=False) + "\n\nReturn it again, complete, with these put right:\n" + "\n".join(f"- {f}" for f in j["fix"]), [j["shot"]] if j.get("shot") else None)
     together(first, work)
     for j in work:                                  # the proof runs in page order, so the report reads in page order
         mark = len(pr.off)
@@ -2602,8 +2619,26 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
         for x in sp["slots"]:
             if x.kind in ("chart", "table") and _slot_empty(x, (pg.get("slots") or {}).get(x.id)):
                 missing.append(f"page {sp['n']}: {x.kind} empty")
+    for n, p in enumerate(pages, 1):
+        sp = s.pages[p["like"] - 1] if p.get("like") and not p.get("as_is") else None
+        if not sp:
+            continue
+        for x in sp["slots"]:
+            if x.guide:
+                continue
+            v = (p.get("slots") or {}).get(x.id)
+            if _slot_empty(x, v):
+                emptied.append(f"page {n}: {x.id} empty")
     empty = emptied + thin + header_only + missing + no_bars
     over = [f"page {n}: \"{a}\" and \"{b}\" are printed over each other" for n, a, b, deep in same_map.clashes(Sample(out), height, width, _side) if deep >= 1]
+    src_prs, out_prs = Presentation(io.BytesIO(blob)), Presentation(io.BytesIO(out))
+    for n, p in enumerate(pages):
+        like = p.get("like")
+        if not like or like > len(src_prs.slides) or n >= len(out_prs.slides):
+            continue
+        want, got_n = len(list(src_prs.slides[like - 1].shapes)), len(list(out_prs.slides[n].shapes))
+        if got_n < want:
+            empty.append(f"page {n + 1}: shape count {got_n} is not the template {want}")
     like_out = [f"like {v} is not a sample page" for v in like_bad]
     total_off = _table_total_flags(facts, lines)
     return {"pptx": out, "facts": facts, "plan": plan, "pages": pages, "frame": frame, "drawn": s.drawn,

@@ -166,7 +166,7 @@ def test_long_text_shrinks_and_stays_inside_its_room():
     x = next(x for x in s.pages[1]["slots"] if x.kind == "text" and x.rect[1] > 380)
     p = Presentation(io.BytesIO(r["pptx"])).slides[1]
     sizes = [q.font.size.pt for y in p.shapes if y.has_text_frame and "复盘" in y.text_frame.text for g in y.text_frame.paragraphs for q in g.runs if q.font.size]
-    assert sizes and 7 <= min(sizes) < 14 and x.rect[1] + x.room <= 540
+    assert sizes and 9 <= min(sizes) < 14 and x.rect[1] + x.room <= 540
 
 
 def test_a_page_with_nothing_to_say_goes():

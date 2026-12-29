@@ -101,7 +101,8 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         make = make or (made or {}).get("kind")
     else:
         made = None
-    m = re.search(r"(\d{1,2})\s*(?:到|至|-|~)?\s*(\d{1,2})?\s*(?:页|pages?|slides?)", t, re.I)
+    m = re.search(r"([两二三四五六七八九十]|\d{1,2})\s*(?:到|至|-|~)?\s*(\d{1,2})?\s*(?:页|pages?|slides?)", t, re.I)
+    page_cn = {"两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
     lang = lang_of(t or "中")
     if lang == "en" and len(t.split()) < 8 and files:           # three English words over Chinese papers
         lang = lang_of(" ".join(f.get("head") or f["name"] for f in files))
@@ -111,8 +112,16 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         hay = words(t + " " + " ".join(f["name"] for f in files)) - words("项目 胶片 报告 材料 帮我 一个 做个 周报 评审 分析")
         score = sorted(((len(hay & words(p["name"] + " " + (p.get("about") or ""))), p) for p in projects), key=lambda x: -x[0])
         near = score[0][1] if score and score[0][0] >= 2 else None
+    pages = None
+    if m:
+        a = page_cn.get(m.group(1), int(m.group(1)) if m.group(1).isdigit() else 0)
+        b = int(m.group(2)) if m.group(2) else a
+        if 2 <= (b or a) <= 24:
+            pages = b or a
+    if sample and not pages and sample.get("pages"):
+        pages = int(sample["pages"])
     return {"make": make or "deck", "sure": bool(make), "looks": looks, "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
-            "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": int(m[2] or m[1]) if m and 2 <= int(m[2] or m[1]) <= 24 else None,
+            "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": pages,
             "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal", "acceptance", "boq", "delivery-plan", "po-pack", "risk-register", "sow"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
 
 
@@ -136,12 +145,13 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
             got, b["no_model"] = {}, str(e)[:200]
         if got.get("make") in MAKES and (not b["sure"] or got["make"] != "deck") and not LOOKS.search(text):
             b["make"] = got["make"] if not b["sure"] else b["make"]
-        for k in ("title", "about", "request"):
-            if k == "request" and LOOKS.search(text):
-                continue
+        for k in ("title", "about"):
             b[k] = str(got.get(k) or b[k])[:600]
-        if not b["told"] and not b.get("no_model"):                       # the kind was read off a file name: the model has seen more
+        b["request"] = text.strip()[:600]
+        if not b["told"] and not b.get("no_model") and b.get("way") != "same":                       # the kind was read off a file name: the model has seen more
             b["kind"] = got["kind"] if got.get("kind") in skills else ""
+        if b.get("way") == "same":
+            b["kind"] = ""
         if got.get("lang") in ("zh", "en") and not re.search(r"[\u3400-\u9fff]", text):
             b["lang"] = got["lang"]
         if b["way"] == "new" and got.get("way") == "same" and SAME.search(text):

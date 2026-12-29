@@ -1,0 +1,161 @@
+"""What the request asked for, checked on the finished file.
+
+The gate reads the request: named steps or pillars as their own slots, quarters
+rather than dates, a number on every line, banned names absent, the tool that
+was named. A miss is a fail; the caller repairs or refuses.
+"""
+from __future__ import annotations
+
+import io
+import re
+
+CN = {c: i for i, c in enumerate("零一二三四五六七八九十")}
+DATE = re.compile(r"20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|20\d{2}-\d{2}-\d{2}")
+QUARTER = re.compile(r"Q[1-4]|第?[一二三四1-4]季度|[一二三四]季度", re.I)
+XLSX = re.compile(r"excel|xlsx|工作簿|表格", re.I)
+PPTX = re.compile(r"pptx?|胶片|幻灯|slides?", re.I)
+NO_NAMES = re.compile(r"不(?:要|出现|写|带).{0,8}(?:姓名|人名|名字|名称)|无人名|no names?|without names?", re.I)
+NUM_LINE = re.compile(r"每[一行条页].{0,8}(?:数字|个数|一个数)|a number (?:on|per) (?:every|each) line|number on every line", re.I)
+QUARTERS = re.compile(r"季度|quarters?", re.I)
+STEPS_N = re.compile(r"(\d{1,2}|[一二三四五六七八九十])\s*(?:步|个步骤|个阶段|个支柱|steps?|pillars?)", re.I)
+NAMED = re.compile(r"(?:步骤|阶段|支柱|steps?|pillars?)\s*[:：]\s*([^\n。]+)", re.I)
+PAGES = re.compile(r"([两二三四五六七八九十]|\d{1,2})\s*(?:页|pages?|slides?)", re.I)
+PAGE_CN = {"两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+
+def _n(tok: str) -> int:
+    if tok.isdigit():
+        return int(tok)
+    if tok in PAGE_CN:
+        return PAGE_CN[tok]
+    if "十" in tok:
+        a, _, b = tok.partition("十")
+        return (CN.get(a, 1) if a else 1) * 10 + CN.get(b, 0)
+    return CN.get(tok, 0)
+
+
+def parse(request: str) -> dict:
+    t = request or ""
+    named = []
+    for m in NAMED.finditer(t):
+        named += [p.strip() for p in re.split(r"[、,，/]|和|与", m.group(1)) if 1 < len(p.strip()) < 20]
+    n_steps = None
+    m = STEPS_N.search(t)
+    if m:
+        n_steps = _n(m.group(1)) or None
+    pages = None
+    m = PAGES.search(t)
+    if m:
+        pages = _n(m.group(1)) or None
+    tool = "xlsx" if XLSX.search(t) else "pptx" if PPTX.search(t) else ""
+    return {
+        "named": named,
+        "n_steps": n_steps,
+        "quarters": bool(QUARTERS.search(t)),
+        "number_line": bool(NUM_LINE.search(t)),
+        "no_names": bool(NO_NAMES.search(t)),
+        "wants_xlsx": bool(XLSX.search(t)),
+        "wants_pptx": bool(PPTX.search(t)) or not XLSX.search(t),
+        "tool": tool,
+        "pages": pages,
+        "raw": t,
+    }
+
+
+def pptx_text(blob: bytes) -> str:
+    from pptx import Presentation
+    lines = []
+    for sl in Presentation(io.BytesIO(blob)).slides:
+        for sh in sl.shapes:
+            if getattr(sh, "has_table", False) and sh.has_table:
+                for row in sh.table.rows:
+                    lines.append(" ".join(c.text.strip() for c in row.cells if c.text.strip()))
+            elif sh.has_text_frame:
+                t = sh.text_frame.text.strip()
+                if t:
+                    lines.append(t)
+    return "\n".join(lines)
+
+
+def xlsx_text(blob: bytes) -> str:
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(blob), data_only=False)
+    lines = []
+    for ws in wb.worksheets:
+        for row in ws.iter_rows(values_only=True):
+            cells = [str(c) for c in row if c not in (None, "")]
+            if cells:
+                lines.append(" ".join(cells))
+    return "\n".join(lines)
+
+
+def check(text: str, req: dict, names: list[str] | None = None, produced: list[str] | None = None) -> list[str]:
+    """Faults of the finished words against the parsed request. Empty means it holds."""
+    fails, blob = [], text or ""
+    produced = produced or []
+    if req.get("quarters"):
+        if DATE.search(blob) and not QUARTER.search(blob):
+            fails.append("quarters not dates")
+        elif DATE.search(blob):
+            fails.append("quarters not dates")
+    if req.get("number_line"):
+        heads = re.compile(r"^(编号|阶段|事项|行动|可衡量目标|截止日期|人员|能力|场景|关键行动|支持|ID|Phase|Item|Action|Target|Due|People|Capabilities|Scenarios|Actions|Support)\b")
+        lines = [ln.strip() for ln in blob.splitlines() if ln.strip() and not heads.search(ln.strip())]
+        bare = [ln for ln in lines if not re.search(r"\d", ln)]
+        if bare:
+            fails.append("a number on every line")
+    if req.get("no_names"):
+        for n in names or []:
+            if n and len(n) >= 2 and n in blob:
+                fails.append(f"name {n} is still there")
+    for step in req.get("named") or []:
+        if step and step not in blob:
+            fails.append(f"step {step} missing")
+    n = req.get("n_steps")
+    if n:
+        hits = len(re.findall(r"第[一二三四五六七八九十\d]+步|step\s*\d", blob, re.I))
+        named = [s for s in (req.get("named") or []) if s]
+        named_ok = bool(named) and all(s in blob for s in named[:n])
+        if hits < n and not named_ok:
+            fails.append(f"{n} steps missing")
+    if req.get("wants_xlsx") and "xlsx" not in produced:
+        fails.append("Excel was asked for and was not made")
+    if req.get("tool") == "xlsx" and "xlsx" not in produced and req.get("wants_xlsx"):
+        if "Excel was asked for and was not made" not in fails:
+            fails.append("Excel was asked for and was not made")
+    return fails
+
+
+def quarter_of(iso: str) -> str:
+    m = re.match(r"(20\d{2})-(\d{2})", iso or "")
+    if not m:
+        return iso or ""
+    q = (int(m.group(2)) - 1) // 3 + 1
+    return f"{m.group(1)}年{q}季度"
+
+
+def facts_xlsx(facts: list[dict], title: str = "Facts") -> bytes:
+    """A small workbook of the collected facts, when the request asked for Excel beside a deck."""
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "事实"
+    ws["A1"] = title
+    ws["A2"], ws["B2"], ws["C2"] = "编号", "事实", "出处"
+    for i, f in enumerate(facts or [], 3):
+        ws.cell(i, 1, f.get("id") or f"H{i - 2}")
+        ws.cell(i, 2, f.get("text") or "")
+        ws.cell(i, 3, " ".join(f.get("src") or []))
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def missing_formats(request: str, produced: list[str]) -> list[str]:
+    req = parse(request)
+    miss = []
+    if req.get("wants_xlsx") and "xlsx" not in produced:
+        miss.append("xlsx")
+    if req.get("wants_pptx") and PPTX.search(request or "") and "pptx" not in produced:
+        miss.append("pptx")
+    return miss

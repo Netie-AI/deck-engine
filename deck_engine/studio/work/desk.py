@@ -43,14 +43,14 @@ JSON only: {"answer": "", "src": ["H3"]}"""
 def _ask(record: list):
     """JSON asker. One model call, no tool loop. Research/workspace run once in _workspace_notes.
     Search/judge needs a short answer; the deck writer still gets a long one."""
-    def ask(system: str, prompt: str, need: str) -> dict:
+    def ask(system: str, prompt: str, need: str, images=None) -> dict:
         ok, why = ai.ready()
         if not ok:
             raise Err(f"需要模型来写：{why}")
         from .. import kb_fill
         t = time.time()
         n = 800 if need in ("queries", "keep", "urls", "ok") else 32000
-        got = kb_fill.ask(system, prompt, n, need)
+        got = kb_fill.ask(system, prompt, n, need, images=images) if images else kb_fill.ask(system, prompt, n, need)
         record.append({"for": need, "seconds": round(time.time() - t, 1), "system": system, "prompt": prompt, "answer": got})
         return got
     return ask
@@ -415,20 +415,58 @@ def _words(b: dict) -> str:
     return t
 
 
+def _faults(R: dict) -> list[str]:
+    out = []
+    for key in ("fails", "empty", "require", "open", "lost", "left"):
+        for x in R.get(key) or []:
+            out.append(str(x)[:80])
+    for row in R.get("layout") or []:
+        if isinstance(row, dict):
+            out.extend(f"page {row.get('n')}: {f}" for f in row.get("fails") or [])
+        else:
+            out.append(str(row)[:80])
+    fid = R.get("fidelity") if isinstance(R.get("fidelity"), dict) else {}
+    if fid.get("score") is not None and (fid.get("ok") is False or not R.get("ok")):
+        out.append(f"版式 {fid['score']}")
+    return list(dict.fromkeys(out))[:8]
+
+
+def _missing(r: dict) -> str:
+    from .. import require as RQ
+    produced = list((r.get("report") or {}).get("formats") or [r.get("ext")])
+    if r.get("ext") == "pptx" and (r.get("report") or {}).get("more"):
+        produced.append("xlsx")
+    miss = RQ.missing_formats(str(r.get("request") or ""), produced)
+    if not miss:
+        return ""
+    names = {"xlsx": "Excel", "pptx": "胶片"}
+    return "没有做出：" + "、".join(names.get(m, m) for m in miss) + "。"
+
+
 def _done(r: dict) -> str:
     R = r["report"]
     n = {"pptx": f"{R.get('pages') or r['previews']} 页", "docx": f"{r['previews']} 页", "xlsx": f"{len(R.get('sheets') or []) or 1} 张表"}.get(r["ext"], "")
+    miss = _missing(r)
     if r.get("kind") == "film":
-        return f"短片做好了：{R['shots']} 个镜头，{R['seconds']} 秒，用了 {r['seconds']} 秒。" + ("画面上只有你写的字。" if R.get("ok") else "有几处要你看一下。") + "想改就说：第 2 句改成「…」、加一句：…、竖版、深色、换成钢琴。"
+        if not R.get("ok"):
+            return "短片没有做成：" + ("；".join(_faults(R)) or "检查未通过") + "。" + miss
+        return f"短片做好了：{R['shots']} 个镜头，{R['seconds']} 秒，用了 {r['seconds']} 秒。" + "画面上只有你写的字。" + miss + "想改就说：第 2 句改成「…」、加一句：…、竖版、深色、换成钢琴。"
     if r["ext"] in ("png", "mp4"):
-        return f"海报做好了，用了 {r['seconds']} 秒。" + ("每个字都和你写的核对过。" if R.get("ok") else "有几处要你看一下。") + ("没找到合适的照片，先用自带的图。放一张照片进来就会换上。" if R.get("drawn") else "") + ("想改就说：标题改成「…」、换成蓝色、手机尺寸、做成会动的。" if r["ext"] == "png" else "")
+        if not R.get("ok"):
+            return "海报没有做成：" + ("；".join(_faults(R)) or "检查未通过") + "。" + miss
+        return f"海报做好了，用了 {r['seconds']} 秒。" + "每个字都和你写的核对过。" + ("没找到合适的照片，先用自带的图。放一张照片进来就会换上。" if R.get("drawn") else "") + miss + ("想改就说：标题改成「…」、换成蓝色、手机尺寸、做成会动的。" if r["ext"] == "png" else "")
     if R.get("proved"):
         n += f"，{R['formulas']} 个活公式，{R['proved']} 个数和 SQL 对过"
     if isinstance(R.get("like"), int):
         n += f"，版式和样例 {R['like']}% 一致"
     if (R.get("kb") or {}).get("pages"):
         n += f"，其中 {R['kb']['pages']} 页用了资料库版式"
-    return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + ("" if R.get("ok") else "有几处要你看一下。")
+    if not R.get("ok"):
+        return "没有做成：" + ("；".join(_faults(R)) or "检查未通过") + "。" + miss
+    extra = ""
+    if "xlsx" in ((R.get("formats") or []) + (["xlsx"] if R.get("more") else [])):
+        extra = "另有 Excel。"
+    return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + extra + miss
 
 
 def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
