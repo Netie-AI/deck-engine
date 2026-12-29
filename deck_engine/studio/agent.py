@@ -492,17 +492,37 @@ def view(d: Deck, only: list[int] | None = None) -> str:
             out.append(f"  block {i}: {V.form(b)}, {fit.count(b)} parts" + (f", box {at[i][2]}x{at[i][3]}" if i in at else "") + f", can become: {', '.join(can) or '-'}\n    {body[:900]}")
         wrong = [f"{x['rule']}: {x['msg'][:130]}" for x in s.get("issues") or [] if x["severity"] == "fail" or x["rule"] in ("empty_area", "coverage", "shrunk", "sparse", "too_much")][:5] + [x["say"] for x in j["faults"]][:3]
         out.append("  measured: " + ("; ".join(wrong) or "nothing wrong"))
+        out.append("  look at the rendered picture of this page, not the measurements alone")
     return "\n".join(out)
 
 
-def work(d: Deck, wish: str, ask: Callable[[str, str, str], dict], only: list[int] | None = None, rounds: int = ROUNDS, log=lambda t: None) -> dict:
+def _page_shots(d: Deck, only: list[int] | None = None) -> list[bytes]:
+    """Rendered pictures of the pages the model is asked to repair."""
+    try:
+        s = d.spec()
+        first = len(s["slides"]) - len(d.pages)
+        want = [n - 1 - d.first + first for n in (only or range(d.first + 1, d.first + 1 + len(d.pages)))]
+        want = [i for i in want if 0 <= i < len(s["slides"])]
+        pics = engine.preview(s, want, 960).get("images") or {}
+        return [pics[i] for i in want if i in pics]
+    except Exception:
+        return []
+
+
+def work(d: Deck, wish: str, ask: Callable, only: list[int] | None = None, rounds: int = ROUNDS, log=lambda t: None) -> dict:
     """The loop. -> {"steps", "say", "tried": [what was refused], "done"}"""
     system = SYSTEM.replace("LANG", pagewise.LANGS.get(d.lang, d.lang)).replace("TOOLS", told())
     facts = lambda: "\n".join(f"{f['id']} {f['text'][:240]}" for f in d.facts[:60])      # noqa: E731
     past, tried, say, done, n = [], [], "", False, 0
     for _ in range(rounds):
-        got: Any = ask(system, f"The person says: {wish}\n\nThe deck: {d.plan.get('title') or ''} ({len(d.pages)} content pages; design: {json.dumps(suite.only(d.style), ensure_ascii=False)})\n{view(d, only)}\n\nFacts:\n{facts()}"
-                       + ("\n\nWhat happened so far:\n" + "\n".join(past[-14:]) if past else ""), "calls")
+        prompt = (f"The person says: {wish}\n\nThe deck: {d.plan.get('title') or ''} ({len(d.pages)} content pages; design: {json.dumps(suite.only(d.style), ensure_ascii=False)})\n{view(d, only)}\n\nFacts:\n{facts()}"
+                  + ("\n\nWhat happened so far:\n" + "\n".join(past[-14:]) if past else "")
+                  + "\n\nThe attached pictures are the rendered pages. Fix only the parts that fail on them.")
+        shots = _page_shots(d, only)
+        try:
+            got: Any = ask(system, prompt, "calls", shots) if shots else ask(system, prompt, "calls")
+        except TypeError:
+            got = ask(system, prompt, "calls")
         got = got if isinstance(got, dict) else {}
         say = str(got.get("say") or say)[:160]
         calls = [c for c in got.get("calls") or [] if isinstance(c, dict) and c.get("tool")][:4]

@@ -322,7 +322,8 @@ WRITTEN = {".md", ".txt", ".doc", ".docx", ".pdf", ".ppt", ".pptx", ".html", ".h
 def story(p: dict, b: dict) -> bool:
     """Does the request need a deck? Written papers do, and so does a number of pages. A table, or one line, is one message."""
     own = [f for f in p.get("files") or [] if f.get("role") != "sample" and f.get("name") != "你写的话.txt"]
-    return (b.get("pages") or 0) > 1 or any(Path(f.get("name") or "").suffix.lower() in WRITTEN for f in own)
+    from . import brief as B
+    return (B.page_count(b.get("pages")) or 0) > 1 or any(Path(f.get("name") or "").suffix.lower() in WRITTEN for f in own)
 
 
 def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, log=lambda t: None) -> dict | None:
