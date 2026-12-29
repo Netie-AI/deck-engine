@@ -212,7 +212,7 @@ def build(store, pool, render) -> APIRouter:
         pdir(pid)
         if not x.text.strip() and not x.files:
             raise HTTPException(422, {"error": "写一句要做什么，或者放一份资料"})
-        return job(cid, desk.send, pid, cid, x.text.strip() or "看这些资料，做一份汇报胶片", x.files, render=render, kind=x.kind)
+        return job(cid, desk.send, pid, cid, x.text.strip(), x.files, render=render, kind=x.kind)
 
     @r.post("/api/work/projects/{pid}/chats/{cid}/go")
     def go(pid: str, cid: str, x: Go):

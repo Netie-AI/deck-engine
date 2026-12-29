@@ -124,3 +124,5 @@ No security holes, keys or customer data here.
 - [open] 2026-12-29 doc_studio/workbook/examples/expected.json | figure-drift | manpower-review now reports 11 month actual as 210% of plan; expected.json still says 211%; the same fail is on claude/one-version fb02994
 - [open] 2026-12-29 tests/test_render.py | golden-chrome | four golden slides differ on this VM (retail-board, hw-business-review, portfolio-matrix, before-after); the same diffs stand on claude/one-version fb02994
 - [open] 2026-12-29 tests/test_workbook.py | manpower-211 | manpower-review expected 210% and the book now says 211%; the same mismatch stands on claude/one-version fb02994
+- [open] 2026-12-29 tests/test_render.py | linux-golden-fonts | on this Linux VM, goldens retail-board, portfolio-matrix and before-after differ from the approved PNGs; the same diffs fail on origin/main
+- [open] 2026-12-29 tests/test_workbook.py | linux-percent-round | on this Linux VM, manpower-review reports 211% where the saved finding is 210%; the same miss fails on origin/main
