@@ -206,8 +206,14 @@ def main(argv=None) -> int:
         x = lambda t: {"title": t, "use": "", "say": "", "steps": []}                # noqa: E731
         more.append({"case": {"id": i, "zh": x(zh), "en": x(en)}, "files": [f.relative_to(a.out) for f in files], "pic": Path("pics") / f"{i}.jpg"})
         print(i, len(files), "files", flush=True)
-    guides = []
-    for src, name in ((PB.HERE / "guide.pdf", "教程 Guide 中英对照.pdf"), (ROOT / "media_engine/static/guide.pdf", "海报和视频教程 Media guide 中英对照.pdf")):
+    guides, short = [], a.out / "_guide"
+    import subprocess
+    subprocess.run([sys.executable, "docs/guide/build.py", "--out", str(short)], cwd=ROOT, check=True, capture_output=True)
+    for src, name in (("Deck-Studio-Guide-zh.pdf", "使用指南（中文）.pdf"), ("Deck-Studio-Guide-en.pdf", "Short guide (English).pdf")):
+        shutil.move(short / src, a.out / name)
+        guides.append(Path(name))
+    shutil.rmtree(short)
+    for src, name in ((PB.HERE / "guide.pdf", "完整教程 Full guide 中英对照.pdf"), (ROOT / "media_engine/static/guide.pdf", "海报和视频教程 Media guide 中英对照.pdf")):
         shutil.copy(src, a.out / name)
         guides.append(Path(name))
     (a.out / "全部提示词 All prompts.md").write_text("\n".join(PB.words(c, k) for k in ("zh", "en") for c in got["cases"]), "utf-8")
