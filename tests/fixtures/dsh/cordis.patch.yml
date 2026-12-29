@@ -1,0 +1,39 @@
+# Isolated DSH overlay for tests (fictional providers, no live profile).
+- id: dsh-provider-openai-compatible
+  name: "@deepseek-ai/dsh-provider-openai-compatible"
+  config:
+    providers:
+      deepseek:
+        displayName: DeepSeek
+        baseURL: https://api.deepseek.com
+        api: openai-completions
+        apiKeyEnv: DEEPSEEK_API_KEY
+        models:
+          - id: deepseek-chat
+            name: DeepSeek Chat
+            input:
+              - text
+      qwen:
+        displayName: Qwen
+        baseURL: https://dashscope.aliyuncs.com/compatible-mode/v1
+        apiKeyEnv: DASHSCOPE_API_KEY
+        models:
+          - id: qwen-plus
+            name: Qwen Plus
+            input:
+              - text
+              - image
+      custom-lab:
+        displayName: Lab
+        baseURL: https://example.com/v1
+        apiKeyEnv: LAB_API_KEY
+        models:
+          - id: lab-small
+            name: Lab Small
+            input:
+              - text
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepseek
+    model: deepseek-chat

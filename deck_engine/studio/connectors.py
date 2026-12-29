@@ -47,7 +47,9 @@ _LOCK = threading.RLock()
 
 
 class ConnectorError(ValueError):
-    pass
+    def __init__(self, message="", status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 # ------------------------------------------------------------------ addresses
@@ -129,7 +131,7 @@ def fetch_public(url: str, cap: int = MAX_FETCH) -> tuple[str, str, bytes]:
                     url = urljoin(url, r.headers["location"])
                     continue
                 if r.status_code != 200:
-                    raise ConnectorError(f"对方返回 {r.status_code}")
+                    raise ConnectorError(f"对方返回 {r.status_code}", status_code=r.status_code)
                 return url, r.headers.get("content-type", ""), b"".join(_read(r, cap, deadline))
         except httpx.HTTPError as e:
             raise ConnectorError(f"连不上 {host}（{type(e).__name__}）") from None

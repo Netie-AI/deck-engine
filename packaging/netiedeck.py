@@ -81,6 +81,16 @@ def selftest() -> int:
     os.environ["DECK_STUDIO_ENV"] = "off"
     from fastapi.testclient import TestClient
     from deck_engine.studio import app as studio
+    from deck_engine.studio.dsh_plugin import mcp as dsh_mcp
+    from deck_engine.studio.dsh_plugin.install import bundled
+    assert bundled()["skill"] and bundled()["cmd"], "dsh plugin data missing from the exe"
+    init = dsh_mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                           "params": {"protocolVersion": dsh_mcp.PROTOCOL}})
+    assert init["result"]["protocolVersion"] == dsh_mcp.PROTOCOL
+    listed = dsh_mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    mcp_names = {t["name"] for t in listed["result"]["tools"]}
+    assert "deck_build" in mcp_names and "deck_edit" in mcp_names
+    print(f"OK dsh-mcp: {len(mcp_names)} tools, skill bundled")
     c = TestClient(studio.create_app())
     info = c.get("/api/info").json()
     assert info["packs"], "no style packs bundled"
@@ -225,6 +235,13 @@ def _self_update():
 
 def main() -> int:
     _site_config()
+    if "--dsh-mcp" in sys.argv:
+        from deck_engine.studio.dsh_plugin.mcp import main as mcp_main
+        return mcp_main()
+    if "--dsh-install" in sys.argv:
+        from deck_engine.studio.dsh_plugin.install import main as dsh_main
+        extra = [x for x in sys.argv[1:] if x != "--dsh-install"]
+        return dsh_main(["install", *extra])
     ap = argparse.ArgumentParser(prog="NetieDeck")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--merge", metavar="FOLDER", help="owner: merge the zips colleagues gave back into a new cases-pack")
