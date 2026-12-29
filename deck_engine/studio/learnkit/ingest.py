@@ -11,8 +11,8 @@ import json
 import re
 from pathlib import Path
 
-from . import catalog, knowledge
-from .catalog import pack_dir, store_root
+from . import catalog
+from .catalog import pack_dir
 
 KIND = {".pptx": "deck", ".pdf": "pdf", ".png": "image", ".jpg": "image", ".jpeg": "image",
         ".docx": "doc", ".xlsx": "sheet"}

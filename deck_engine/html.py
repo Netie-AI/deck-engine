@@ -418,7 +418,7 @@ td{font-variant-numeric:tabular-nums}
 .stmt-dark{position:absolute;inset:0;color:var(--hero-ink);background:var(--hero-bg);--ink:var(--hero-ink);--accent:var(--hero-accent);--accent-text:var(--hero-accent);}
 .st-kicker{font-size:var(--t-small);font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:12px}
 .st-kicker:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--ink)}
-.st-text{font-family:var(--f-display);font-size:calc(var(--t-title) * var(--fit,1));line-height:1.32;margin-top:28px;max-height:300px;overflow:hidden}
+.st-text{font-family:var(--f-display);font-size:calc(var(--t-title) * var(--fit,1));line-height:1.32;margin:calc(28px - .16em) 0 -.16em;padding:.16em 0;max-height:calc(300px + .32em);overflow:hidden}
 .st-note{font-size:var(--t-small);color:var(--muted);margin-top:28px;max-width:640px;line-height:1.5}
 .st-center{display:flex;flex-direction:column}
 .st-center>.st-big{margin-top:auto}

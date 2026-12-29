@@ -212,7 +212,7 @@ def _cover(data, pg, planned, by_id, cats, lab):
 def _theme(data, pg, planned, by_id, cats, lab):
     company = data.get("company") or {}
     brand = data.get("brand") or {}
-    accent, paper = brand.get("accent") or "#1F5FBF", brand.get("paper") or "#FFFFFF"
+    accent = brand.get("accent") or "#1F5FBF"
     benefits = company.get("benefits") or []
     points = "".join(
         f'<li>{icons.svg(b.get("icon") or "check", 18, accent) if isinstance(b, dict) else icons.svg("check", 18, accent)}'
@@ -278,8 +278,6 @@ def _profile(data, pg, planned, by_id, cats, lab):
         f'<td>{esc(f.get("value") if isinstance(f, dict) else "")}</td></tr>'
         for f in facts
     )
-    brand = data.get("brand") or {}
-    accent, paper = brand.get("accent") or "#1F5FBF", brand.get("paper") or "#FFFFFF"
     cert_h = "".join(f'<span class="cert">{esc(x)}</span>' for x in (company.get("certs") or []))
     return (
         f"{_header(data, pg, lab)}"

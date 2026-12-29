@@ -935,5 +935,5 @@ def test_english_poster_title_is_not_broken_n():
 
 def test_exe_workflow_prints_selftest_when_exe_fails():
     yml = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "netiedeck.yml").read_text("utf-8")
-    assert "|| true" in yml
+    assert "--selftest ||" in yml           # the shell goes on after a failure, so the reason is printed
     assert "cat selftest.txt" in yml

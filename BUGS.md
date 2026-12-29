@@ -94,15 +94,16 @@ No security holes, keys, customer data or private hosts here.
 - [fixed: tests/test_agent.py::test_a_range_that_was_set_is_the_range_that_is_drawn] 2026-12-29 deck_engine/charts.py | preview-not-in-powerpoint | an axis range or a bar gap that was set was rounded out in the preview and never reached the PowerPoint chart
 - [fixed: tests/test_suite.py::test_one_deck_many_designs_then_a_colleague_uses_it_with_other_papers] 2026-12-29 deck_engine/studio/work/desk.py | pick-only-a-note | choosing a look wrote a note and changed nothing on the deck
 - [open] 2026-12-29 deck_engine/html.py | pale-tabs | the section tabs that are not active have a contrast of 1.5 on paper
-One line per bug found outside the task in hand. Rule: Netie `docs/decisions/DR-0005-log-bugs-then-fix-the-cause.md`.
-Format: `- YYYY-MM-DD | open or fixed | cause-slug | what happens | where`. Three open lines with one cause means one fix at the root.
 No security holes, keys or customer data here.
 
-- 2026-12-28 | fixed | search-timeout | search ran 29-378 s; model calls used 32k tokens and a 900 s provider timeout | look_up.gather, desk._ask
-- 2026-12-28 | fixed | news-google-stub | Google News RSS links stayed on news.google.com and saved nothing (11 byte pages) | look_up.search, look_up.is_source
-- 2026-12-28 | fixed | cjk-half-split | Chinese runs of 6+ chars were cut in half; queries and fits used the halves | look_up._parts, look_up.queries
-- 2026-12-28 | fixed | judge-fallback | a failed or empty model judge still kept the page | look_up.gather, look_up._judge
-- 2026-12-28 | fixed | search-recall | no-model all-or-nothing fits dropped on-topic pages; a model never saw hits that failed the word check | look_up.score, look_up.gather
-- 2026-12-28 | fixed | place-not-required | unspaced CJK missed 马来西亚; pages without the named place outranked on-topic ones; junk filled the fetch list | look_up._places, look_up.score, look_up._rank
-- 2026-12-28 | fixed | rank-drop-wiki | a few passing snippets hid Wikipedia; fetch stopped at 8 readable off-topic pages so heat-pump saved nothing | look_up._rank, look_up._pool_pages
-- 2026-12-28 | fixed | place-prefix | first 4 CJK chars or first spaced word was treated as a place; contig-4 rejected spaced subject words | look_up._places, look_up.score, look_up._more_queries
+- [fixed: tests/test_any_sample.py::test_explicit_search_uses_every_source] 2026-12-28 deck_engine/studio/look_up.py | search-timeout | search ran 29-378 s; model calls used 32k tokens and a 900 s provider timeout (look_up.gather, desk._ask)
+- [fixed: tests/test_any_sample.py::test_news_google_is_not_a_source] 2026-12-28 deck_engine/studio/look_up.py | news-google-stub | Google News RSS links stayed on news.google.com and saved nothing (11 byte pages) (look_up.search, look_up.is_source)
+- [fixed: tests/test_any_sample.py::test_topic_terms_are_not_place_aliases] 2026-12-28 deck_engine/studio/look_up.py | cjk-half-split | Chinese runs of 6+ chars were cut in half; queries and fits used the halves (look_up._parts, look_up.queries)
+- [fixed: tests/test_any_sample.py::test_model_judges_fetched_page] 2026-12-28 deck_engine/studio/look_up.py | judge-fallback | a failed or empty model judge still kept the page (look_up.gather, look_up._judge)
+- [fixed: tests/test_any_sample.py::test_snippet_keeps_a_page_whose_title_lacks_query_words] 2026-12-28 deck_engine/studio/look_up.py | search-recall | no-model all-or-nothing fits dropped on-topic pages; a model never saw hits that failed the word check (look_up.score, look_up.gather)
+- [fixed: tests/test_any_sample.py::test_named_place_pages_are_kept_over_foreign_papers] 2026-12-28 deck_engine/studio/look_up.py | place-not-required | unspaced CJK missed 马来西亚; pages without the named place outranked on-topic ones; junk filled the fetch list (look_up._places, look_up.score, look_up._rank)
+- [fixed: tests/test_any_sample.py::test_fetch_keeps_going_past_readable_off_topic_pages] 2026-12-28 deck_engine/studio/look_up.py | rank-drop-wiki | a few passing snippets hid Wikipedia; fetch stopped at 8 readable off-topic pages so heat-pump saved nothing (look_up._rank, look_up._pool_pages)
+- [fixed: tests/test_any_sample.py::test_heat_pump_germany_keeps_the_germany_page] 2026-12-28 deck_engine/studio/look_up.py | place-prefix | first 4 CJK chars or first spaced word was treated as a place; contig-4 rejected spaced subject words (look_up._places, look_up.score, look_up._more_queries)
+- [open] 2026-12-29 deck_engine/studio/pagewise.py | model-page-shape | #143 lets a model place the boxes of a page and judges the picture; it works against its own copy of pagewise and was not brought over (branch cursor/model-designed-pages-8392, kept)
+- [fixed: tests/test_suite.py::test_dense_from_the_chat_wears_the_deck_designs_too] 2026-12-29 deck_engine/studio/dense_mode.py | preview-is-not-the-page | a dense page was stored without its own geometry, so any later change made it overflow
+- [fixed: tests/test_pitch.py::test_each_pitch_example_renders_with_no_fails] 2026-12-29 deck_engine/html.py | false-alarm | a statement line in a tall serif was reported as overflowing at any size

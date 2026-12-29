@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import random
 import re
 import statistics
@@ -395,7 +394,7 @@ def read(files: list[tuple[str, str]]) -> dict:
 
 
 def sec_text(inv: dict, s: dict) -> str:
-    return "\n".join([s["head"]] + [inv["tables"][t]["text"] for t in s["tables"]] + [inv["lines"][l] for l in s["lines"]])
+    return "\n".join([s["head"]] + [inv["tables"][t]["text"] for t in s["tables"]] + [inv["lines"][li] for li in s["lines"]])
 
 
 def all_text(inv: dict) -> str:
@@ -720,7 +719,7 @@ def exhibits(inv: dict, ms: list[dict], lang: str) -> dict:
         for t in s["tables"]:
             for e in table_exhibits(inv["tables"][t], ms, lang):
                 got.append({**e, "table": t})
-        got += metric_exhibits(mine, lang, s["head"], [s["head"]] + [inv["lines"][l] for l in s["lines"]])
+        got += metric_exhibits(mine, lang, s["head"], [s["head"]] + [inv["lines"][li] for li in s["lines"]])
         for e in got:
             e["id"], e["sec"] = f"E{len(ex) + 1}", s["id"]
             ex[e["id"]] = e
@@ -805,7 +804,7 @@ def colon_or_num(ln: str) -> bool:
 def held(inv: dict, p: dict, ms: list) -> dict:
     """Which generic facts a page's notes can fill. No domain words."""
     secs = {s["id"]: s for s in inv["secs"]}
-    lines = [inv["lines"][l] for l in p["lines"] if l in inv["lines"]]
+    lines = [inv["lines"][li] for li in p["lines"] if li in inv["lines"]]
     tables = [inv["tables"][t] for s in p["secs"] if s in secs for t in secs[s]["tables"]]
     mine = [m for m in ms if m.get("line") in p["lines"]]
     n_series = sum(1 for t in tables if is_temporal(t) and len(t["rows"]) >= 4)
@@ -944,7 +943,7 @@ def densify(sl: dict, p: dict, inv: dict, lang: str, w: dict) -> dict:
     head = (secs.get(p["secs"][0]) or {}).get("head") or ""
     if (sl.get("title") or "") in ("Overview", "概述", w["metric"]):
         sl["title"] = head or sl.get("title") or w["metric"]
-    lines = [inv["lines"][l] for l in p["lines"] if l in inv["lines"]]
+    lines = [inv["lines"][li] for li in p["lines"] if li in inv["lines"]]
     stub = ("The notes of this page.", "本页要点。")
     if not sl.get("message") or sl.get("message") in stub:
         sl["message"] = clip(lines[0], cap("message", lang, recipe=p.get("recipe")), keep_fig=True) if lines else sl.get("message")
@@ -1079,10 +1078,10 @@ def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
         if not isinstance(p, dict):
             continue
         ss = [s for s in p.get("secs") or [] if s in secs and s not in intro]
-        ls = [l for l in p.get("lines") or [] if l in inv["lines"]]
+        ls = [li for li in p.get("lines") or [] if li in inv["lines"]]
         keep = []
         for s in ss:
-            own = [l for l in ls if l in secs[s]["lines"] and l not in used_l]
+            own = [li for li in ls if li in secs[s]["lines"] and li not in used_l]
             if s in used_s and not own:
                 continue
             keep.append(s)
@@ -1090,8 +1089,8 @@ def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
             continue
         take = []
         for s in keep:
-            own = [l for l in ls if l in secs[s]["lines"] and l not in used_l]
-            take += own or [l for l in secs[s]["lines"] if l not in used_l]
+            own = [li for li in ls if li in secs[s]["lines"] and li not in used_l]
+            take += own or [li for li in secs[s]["lines"] if li not in used_l]
             used_s.add(s)
         used_l.update(take)
         pages.append({"chapter": str(p.get("chapter") or "").strip(), "title": str(p.get("title") or ""), "secs": keep, "lines": take,
@@ -1099,7 +1098,7 @@ def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
     # every section has a page, in source order
     for s in body:
         if s in used_s:
-            left = [l for l in secs[s]["lines"] if l not in used_l]
+            left = [li for li in secs[s]["lines"] if li not in used_l]
             if left:
                 next(p for p in reversed(pages) if s in p["secs"])["lines"] += left
             continue
@@ -1110,23 +1109,23 @@ def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
         used_s.add(s)
     # too many: merge the lightest neighbours
     def wt(p):
-        return sum(len(inv["lines"][l]) for l in p["lines"]) + sum(len(inv["tables"][t]["text"]) for s in p["secs"] for t in secs[s]["tables"])
+        return sum(len(inv["lines"][li]) for li in p["lines"]) + sum(len(inv["tables"][t]["text"]) for s in p["secs"] for t in secs[s]["tables"])
     while len(pages) > n and len(pages) > 1:
         i = min(range(len(pages) - 1), key=lambda i: wt(pages[i]) + wt(pages[i + 1]))
         a, b = pages[i], pages.pop(i + 1)
         a["secs"] = list(dict.fromkeys(a["secs"] + b["secs"])); a["lines"] += b["lines"]; a["exhibits"] += b["exhibits"]
     def owned(lines):
-        return [l for l in lines if _own_date(inv["lines"].get(l, ""))[0]]
+        return [li for li in lines if _own_date(inv["lines"].get(li, ""))[0]]
     # too few: split a rich page
     while len(pages) < n:
-        cand = [p for p in pages if len(p["lines"]) >= 8 and not p.get("split") and sum(len(inv["lines"][l]) for l in p["lines"]) > 300 and len(owned(p["lines"])) < 3]
+        cand = [p for p in pages if len(p["lines"]) >= 8 and not p.get("split") and sum(len(inv["lines"][li]) for li in p["lines"]) > 300 and len(owned(p["lines"])) < 3]
         if not cand:
             break
         p = max(cand, key=wt)
         if len(p["secs"]) > 1:
             s2 = p["secs"][-1]
-            q = {**copy.deepcopy(p), "secs": [s2], "lines": [l for l in p["lines"] if l in secs[s2]["lines"]], "exhibits": [e for e in p["exhibits"] if ex[e]["sec"] == s2], "split": True, "title": secs[s2]["head"]}
-            p["secs"] = p["secs"][:-1]; p["lines"] = [l for l in p["lines"] if l not in q["lines"]]; p["exhibits"] = [e for e in p["exhibits"] if e not in q["exhibits"]]; p["split"] = True
+            q = {**copy.deepcopy(p), "secs": [s2], "lines": [li for li in p["lines"] if li in secs[s2]["lines"]], "exhibits": [e for e in p["exhibits"] if ex[e]["sec"] == s2], "split": True, "title": secs[s2]["head"]}
+            p["secs"] = p["secs"][:-1]; p["lines"] = [li for li in p["lines"] if li not in q["lines"]]; p["exhibits"] = [e for e in p["exhibits"] if e not in q["exhibits"]]; p["split"] = True
         else:
             h = (len(p["lines"]) + 1) // 2
             q = {**copy.deepcopy(p), "lines": p["lines"][h:], "exhibits": [], "split": True, "title": ""}
@@ -1136,14 +1135,14 @@ def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
         acts = owned(secs[s]["lines"])
         if len(acts) < 3:
             continue
-        dest = next((p for p in pages if any(l in p["lines"] for l in acts) or s in p["secs"]), None)
+        dest = next((p for p in pages if any(li in p["lines"] for li in acts) or s in p["secs"]), None)
         if not dest:
             continue
         dest["secs"] = list(dict.fromkeys(dest["secs"] + [s]))
-        dest["lines"] = list(dict.fromkeys([l for l in dest["lines"] if l not in acts] + acts))
+        dest["lines"] = list(dict.fromkeys([li for li in dest["lines"] if li not in acts] + acts))
         for p in pages:
             if p is not dest:
-                p["lines"] = [l for l in p["lines"] if l not in acts]
+                p["lines"] = [li for li in p["lines"] if li not in acts]
     pages[:] = [p for p in pages if p["lines"] or p.get("exhibits")
                 or (p["secs"] and not any(s in q["secs"] for q in pages if q is not p for s in p["secs"]))]
     # exhibits: unique, every table shown
@@ -1200,14 +1199,14 @@ def plan_fix(got: dict, inv: dict, ex: dict, n: int, lang: str) -> list[dict]:
     # a page with no evidence of its own borrows an unused chart of the deck
     for p in pages:
         if not p["exhibits"] and p["form"] in ("plan", "overview"):
-            txt = " ".join(inv["lines"][l] for l in p["lines"])
+            txt = " ".join(inv["lines"][li] for li in p["lines"])
             spare = [e for e in ex if e not in taken and ex[e]["kind"] == "chart" and not ex[e].get("small")
                      and len(str(ex[e]["block"].get("title") or "")) >= 2 and str(ex[e]["block"]["title"]) in txt]
             if spare:
                 p["exhibits"].append(spare[0]); taken.add(spare[0])
     # a page with almost nothing to show joins its neighbour
     def thin(p):
-        chars = sum(len(inv["lines"].get(l, "")) for l in p["lines"])
+        chars = sum(len(inv["lines"].get(li, "")) for li in p["lines"])
         ntab = sum(len((secs.get(s) or {}).get("tables") or []) for s in p["secs"])
         return ntab == 0 and chars < 80
     i = 0
@@ -1440,7 +1439,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
     a = a if isinstance(a, dict) else {}
     L = lambda k: [x for x in (a.get(k) or []) if isinstance(x, dict)] if isinstance(a.get(k), list) else []
     mids = p["_mids"]
-    src_lines = [inv["lines"][l] for l in p["lines"]]
+    src_lines = [inv["lines"][li] for li in p["lines"]]
     title = drop_ids(g(a.get("title"), C("title") + 80, g(p["title"], C("title") + 80, secs[p["secs"][0]]["head"] or w["metric"])), inv.get("lines") or {}, all_text(inv) if inv.get("lines") else "").strip()
     sub = g(a.get("subtitle"), C("subtitle"), secs[p["secs"][0]]["head"])
     msg = g(a.get("message"), C("message"))
@@ -1545,10 +1544,10 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         usedm = set()
         pool = src_lines or [r for s in p["secs"] for t in secs[s]["tables"] for r in [" | ".join(r) for r in inv["tables"][t]["rows"]]]
         take = p["lines"] if p.get("form") in ("plan", "ask") else p["lines"][:3]
-        for l in take or []:
-            ln = inv["lines"][l]
+        for li in take or []:
+            ln = inv["lines"][li]
             h, body = _split_line(ln, lang)
-            m = next((M[k] for k in mids if M[k]["line"] == l and k not in usedm), None)
+            m = next((M[k] for k in mids if M[k]["line"] == li and k not in usedm), None)
             own = [clip(q, C("card_point") + 8) for q in clauses_of(body) if not m or _on(m["value"], q)][:3]
             c = {"title": clip(m["label"] if m and body == ln else h, C("card_title") + 3), "points": own or [clip(body, C("card_point") + 8)]}
             if m:
@@ -1585,7 +1584,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         its = [q for q in (g(q, 12 if lang == "zh" else 26) for q in (x.get("items") or [])[:4] if isinstance(q, str)) if q]
         if lb and its:
             steps.append({"label": lb, "icon": icon_for(x.get("icon"), lb, " ".join(its), used), "items": its})
-    labeled = [(l, *_split_line(inv["lines"][l], lang)) for l in p["lines"] if re.match(r"^.{2,24}?[:：]\s*.+$", inv["lines"][l])]
+    labeled = [(li, *_split_line(inv["lines"][li], lang)) for li in p["lines"] if re.match(r"^.{2,24}?[:：]\s*.+$", inv["lines"][li])]
     if p["form"] == "process" and 3 <= len(labeled) <= 6:
         used = set()
         steps = [{"label": clip(h, 8 if lang == "zh" else 16), "icon": icon_for(next((s["icon"] for s in steps if s["label"] in h or h in s["label"]), None), h, b, used),
@@ -1593,10 +1592,10 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
     # rows: when three or more lines carry an owner, one code-built row per action line
     rows = []
     text_l = p["_text"].lower()
-    owned = [l for l in p["lines"] if _own_date(inv["lines"][l])[0]]
+    owned = [li for li in p["lines"] if _own_date(inv["lines"][li])[0]]
     if len(owned) >= 3:
-        for l in owned:
-            ln = inv["lines"][l]
+        for li in owned:
+            ln = inv["lines"][li]
             item, detail, o, d = _plan_parts(ln, lang)
             wr = next((x for x in L("rows") if str(x.get("item") or "") and str(x.get("item")).lower() in ln.lower()), None)
             if wr:
@@ -1614,7 +1613,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
                 r["o"] = ""
             if r["t"] and r["t"].lower() not in text_l:
                 r["t"] = ""
-            src = next((inv["lines"][l] for l in p["lines"] if r["i"] and r["i"].lower() in inv["lines"][l].lower()), "")
+            src = next((inv["lines"][li] for li in p["lines"] if r["i"] and r["i"].lower() in inv["lines"][li].lower()), "")
             if src:
                 o, d = _own_date(src)
                 if not r["o"] and o:
@@ -1756,7 +1755,7 @@ def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str
     secs = {s["id"]: s for s in inv["secs"]}
     tabs = [t for s in p["secs"] for t in secs[s]["tables"]]
     borrowed = [ex[e] for e in p["exhibits"] if ex[e]["sec"] not in p["secs"]]
-    text = "\n".join([f"[{secs[s]['head']}]" for s in p["secs"]] + [inv["tables"][t]["text"] for t in tabs] + [f"{l} {inv['lines'][l]}" for l in p["lines"]])
+    text = "\n".join([f"[{secs[s]['head']}]" for s in p["secs"]] + [inv["tables"][t]["text"] for t in tabs] + [f"{li} {inv['lines'][li]}" for li in p["lines"]])
     for e in borrowed:
         text += "\n[related] " + (inv["tables"][e["table"]]["text"] if e.get("table") else sec_text(inv, secs[e["sec"]]))
     mids = [m for m, v in M.items() if v["line"] in p["lines"]]
@@ -1799,7 +1798,7 @@ def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str
     exh = "\n".join(f"{e}: {ex[e]['about']} :: {json.dumps({k: v for k, v in ex[e]['block'].items() if k in ('categories', 'values', 'series', 'unit', 'rows')}, ensure_ascii=False)[:700]}" for e in p["exhibits"]) or "none"
     recipe = p.get("recipe") or ""
     prompt = (f"Deck: {whole}\nThis page ({p['form']}, chapter {p['chapter']}): {p['title']}\n\nNotes of this page:\n{text}\n\n"
-              f"Computed figures of this page:\n" + ("\n".join(own) or "none") + (f"\n\nOther figures of the deck you may cite:\n" + "\n".join(other) if other else "") +
+              f"Computed figures of this page:\n" + ("\n".join(own) or "none") + ("\n\nOther figures of the deck you may cite:\n" + "\n".join(other) if other else "") +
               f"\n\nExhibits on this page (engine-built; do not type their cells):\n{exh}")
     a = {}
     for k in range(2):
@@ -1833,7 +1832,7 @@ JSON only: {"kicker": "", "title": "", "subtitle": "", "items": [{"title": "", "
 
 def closing(p: dict, inv: dict, lang: str, ask, whole: str) -> dict:
     secs = {s["id"]: s for s in inv["secs"]}
-    text = "\n".join([secs[s]["head"] for s in p["secs"]] + [inv["tables"][t]["text"] for s in p["secs"] for t in secs[s]["tables"]] + [inv["lines"][l] for l in p["lines"]])
+    text = "\n".join([secs[s]["head"] for s in p["secs"]] + [inv["tables"][t]["text"] for s in p["secs"] for t in secs[s]["tables"]] + [inv["lines"][li] for li in p["lines"]])
     g = Guard(text + "\n" + "\n".join(inv["lines"].values()), [], ids=set(inv["lines"]), notes=all_text(inv))
     p["_g"] = g
     try:
@@ -1854,8 +1853,8 @@ def closing(p: dict, inv: dict, lang: str, ask, whole: str) -> dict:
             items.append({k: v for k, v in it.items() if v})
     if len(items) < 2:
         items = []
-        for l in p["lines"][:5]:
-            h, b = _split_line(inv["lines"][l], lang)
+        for li in p["lines"][:5]:
+            h, b = _split_line(inv["lines"][li], lang)
             items.append({"title": clip(h, int(20 * f)), "text": clip(b, int(30 * f))})
     return {"layout": "closing", "kicker": g(a.get("kicker"), int(6 * f), T[lang]["decide"]), "title": g(a.get("title"), int(26 * f), g(p["title"], int(26 * f)) or secs[p["secs"][0]]["head"] or T[lang]["decide"]),
             "subtitle": g(a.get("subtitle"), int(50 * f)), "items": items[:5]}
@@ -1973,7 +1972,7 @@ def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pag
     if not inv["secs"]:
         raise deck_like.DeckLikeError("add your own papers first: reports, a spreadsheet, notes")
     log("读取原文与数据表" if lang == "zh" else "reading the notes and tables")
-    numbered = "\n".join(f"{l} {t}" for l, t in inv["lines"].items())
+    numbered = "\n".join(f"{li} {t}" for li, t in inv["lines"].items())
     try:
         ms = metrics_from(ask(METRICS, numbered[:24000], "metrics").get("metrics"), inv)
     except Exception as e:
@@ -1990,7 +1989,7 @@ def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pag
     for s in inv["secs"]:
         desc.append(f"{s['id']} {s['head'] or '(opening)'}")
         desc += [f"  {t} table: " + inv["tables"][t]["text"].replace("\n", " / ")[:500] for t in s["tables"]]
-        desc += [f"  {l} {inv['lines'][l]}" for l in s["lines"]]
+        desc += [f"  {li} {inv['lines'][li]}" for li in s["lines"]]
         desc += [f"  {told(M[m], lang)}" for m in s["metrics"]]
         desc += [f"  {e} {ex[e]['kind']}: {ex[e]['about']}" for e in s["exhibits"]]
     tongue = "Simplified Chinese" if lang == "zh" else "English"

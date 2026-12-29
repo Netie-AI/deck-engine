@@ -19,20 +19,7 @@
     "swiss-grid",
     "zukai-diagram"
   ],
-  "zh-only-skill": [
-    "data-analysis",
-    "design-brief",
-    "dtrb",
-    "minutes",
-    "newcomer-promo",
-    "part-3d",
-    "probation",
-    "project-review",
-    "site-survey",
-    "solution-proposal",
-    "training-deck",
-    "weekly-report"
-  ],
+  "zh-only-skill": [],
   "preview-skips-craft": [
     "deck_engine/engine.py"
   ],
