@@ -26,6 +26,17 @@ YM = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})月?$")                      
 YMD = re.compile(r"^(\d{4})(?:[-/.]|年\s*)(\d{1,2})(?:[-/.]|月\s*)(\d{1,2})日?$")  # 2026-01-04, 2026年1月4日
 
 
+def _group(spec: dict, band: float, nb: int, n: int, usual: float) -> float:
+    """How wide the bars of one label stand together. `gap`: the free space in % of one bar, as PowerPoint counts it, or "auto":
+    few bars stand apart and do not become slabs, many stand close so each is still wide enough to read."""
+    g = spec.get("gap")
+    if g == "auto":
+        return band * (usual if nb > 1 else .40 if n <= 3 else .54 if n <= 5 else .62 if n <= 10 else .74)
+    if isinstance(g, (int, float)) and not isinstance(g, bool):
+        return band * nb / (nb + max(5, min(400, g)) / 100)
+    return band * usual
+
+
 def short_dates(cats, lang: str = "en") -> list:
     """Axis labels for date categories as a reader says them: 2026-06 .. 2026-11 reads Jun .. Nov
     (6月 .. 11月 in Chinese), with a two-digit year when the months span years; days in one year read
@@ -767,7 +778,7 @@ def _bars_core(spec, w, h, st, extra):
             out.append(_text(left - 8, yy + px * 0.35, fmt_num(tv, dec), px, st.c["muted"], "end", family=fam, extra=TICK))
     # bars
     nb = 1 if stacked else max(len(bar_series), 1)
-    gw = band * (0.62 if nb == 1 else 0.78)
+    gw = _group(spec, band, nb, n, 0.62 if nb == 1 else 0.78)
     bw = gw / nb
     native_series = []
     for k, i in enumerate(bar_series):
@@ -975,7 +986,7 @@ def _hbar_core(spec, w, h, st, extra):
     if tgt:
         hh = h - _pill_wh([_target_text(tgt, dec, unit)], _ann_px(st), False)[1] - 8
     rowh = hh / n
-    bh = min(rowh * 0.58, 44 if n <= 2 else 64)   # bars thicken with the plot height; two bars stay bars, not slabs
+    bh = _group(spec, rowh, 1, n, 0.58) if spec.get("gap") not in (None, "auto") else min(rowh * 0.58, 44 if n <= 2 else 64)   # bars thicken with the plot height; two bars stay bars, not slabs
     out = []
     ob, txt = [], []      # txt: label boxes, a subset of ob
     pcols = []

@@ -11,6 +11,7 @@ from . import fonts as FONTS
 from . import iconpick
 from . import layouts as L
 from . import presets as PR
+from . import stage as STAGE
 from .style import sans_cjk, resolve, css_vars, color_css_vars, slide_style
 from .util import esc, kicker_html, rich, mix, contrast, hex_rgb, luminance, on_color, page_size, SLIDE_W, SLIDE_H
 
@@ -93,7 +94,7 @@ b{font-weight:700}
 .p-note{font-size:var(--t-foot);color:var(--muted);white-space:nowrap}
 .p-head-strip .p-note{color:var(--accent-ink);opacity:.85}
 .p-num{font-family:var(--f-num);font-weight:700;font-size:var(--t-h3);color:var(--accent-ink);padding-right:12px;border-right:1px solid rgba(255,255,255,.5)}
-.p-head-filled .p-num,.p-head-outline .p-num,.p-head-glass .p-num,.p-head-fade .p-num,.p-head-halo .p-num,.p-head-lift .p-num,.p-head-none .p-num,.p-head-bare .p-num{color:var(--accent);border-right-color:var(--line)}
+.p-head-filled .p-num,.p-head-outline .p-num,.p-head-glass .p-num,.p-head-fade .p-num,.p-head-halo .p-num,.p-head-lift .p-num,.p-head-none .p-num,.p-head-top .p-num,.p-head-bare .p-num{color:var(--accent);border-right-color:var(--line)}
 .panel-filled .bl-card,.panel-glass .bl-card{background:var(--paper)}
 .bl-card.bl-s-dot{border-left:4px solid var(--accent)}
 .bl-card .bl-dot{display:none}
@@ -789,8 +790,16 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
             record["head"] = [round(v) for v in fr["head"]]
             record["msg"] = [round(v) for v in fr["msg"]] if fr.get("msg") else None
             record["title_px"] = st_s.t.get("title")
-            body = []
+            body, stage, ground, behind = [], STAGE.of(s, st_s), "", ""
+            if stage:                     # depth: a ground behind the page, every block on a sheet in front of it
+                ground, behind = STAGE.ground(stage["kind"], bool(stage.get("flip", i % 2)), fr, st_s,
+                                             lambda w, h: B.img_tag({**(stage.get("image") or {"art": st_s.rng.pick("stage-art", ["skyline", "mountains", "aisles", "facade"])})}, w, h, st_s, ctx))
+                record["stage"] = stage["kind"]
             for (x, y, w, h, b) in placed:
+                if stage and b["type"] not in ("callout", "spacer"):
+                    body.append(STAGE.sheet(x, y, w, h, st_s))
+                    if b["type"] != "image" and B.panel_style(b, st_s) in ("bare", "none"):
+                        x, y, w, h = x + STAGE.BARE_IN, y + STAGE.BARE_IN * .7, w - 2 * STAGE.BARE_IN, h - 1.4 * STAGE.BARE_IN
                 # findings name the spec path (blocks[2] cards), not a CSS class, so a model can repair it
                 k = b.get("_j") if b.get("_j") is not None else next((j for j, o in enumerate(s["blocks"]) if o is b), None)
                 bk = f' data-bk="blocks[{k}] {b["type"]}"' if k is not None else f' data-bk="{b["type"]}"'
@@ -801,7 +810,12 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
                 record["blocks"].append({"type": b["type"], "j": b.get("_j"), "box": [round(x), round(y), round(w), round(h)],
                                          "has_source": bool(b.get("source"))})
             body += [join_html(cx, cy, d, st_s) for cx, cy, d in jn]
-            inner = head_html(s, st_s, fr, meta) + msg_html(s, st_s, fr, meta) + "".join(body) + foot_html(s, st_s, fr, i, len(slides), meta)
+            top = head_html(s, st_s, fr, meta) + msg_html(s, st_s, fr, meta)
+            if behind:                    # a deep head: white words, and the contrast check is told what they stand on
+                for cls in ('class="hd', 'class="msg '):
+                    top = top.replace(cls, f'data-bg="{behind}" {cls}', 1)
+                top = f'<div class="stg-head">{top}</div>'
+            inner = ground + top + "".join(body) + foot_html(s, st_s, fr, i, len(slides), meta)
         if s.get("links") and "pre_issues" not in record:
             record["pre_issues"] = [{"rule": "links", "severity": "warn",
                                      "msg": f"layout '{record['layout']}' draws no arrow between blocks; use a layout with panels, or drop links"}]
@@ -814,7 +828,7 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     face_css = FONTS.css_faces(declared) if declared else ""
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'
            f'<title>{esc(meta.get("title", "Deck"))}</title>'
-           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{face_css}{BASE_CSS}'
+           f'<style>:root{{{css_vars(st)}{soft_vars(st)}}}{face_css}{BASE_CSS}{STAGE.CSS}'
            + (f".slide{{height:{page_h}px}}@page{{size:1920px {page_h}px;margin:0}}" if page_h != SLIDE_H else "")
            + '</style></head>'
            f'<body>{"".join(parts)}</body></html>')

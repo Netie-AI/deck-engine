@@ -205,15 +205,15 @@ def got_from(sets: dict, notes: str = "") -> dict[str, int]:
 
 
 def fill_forms(got: dict, facts: str, ask, n: int = 4, seed: int = 0, lang: str = "Simplified Chinese",
-               brief: str = "", write=None, find=None, taste: dict | None = None) -> dict:
+               brief: str = "", write=None, find=None, taste: dict | None = None, prefer: tuple = ()) -> dict:
     """Four distinct house/local forms filled from the facts. Empty picks when none fit."""
-    forms = formbank.pick(bank(), got, n, seed, taste=(taste or load_taste()).get("forms"))
+    forms = formbank.pick(bank(), got, n, seed, taste=(taste or load_taste()).get("forms"), prefer=prefer)
     if not forms:
         return {"picks": [], "how": "formbank", "asks": []}
     write, ask, out = write or formbank.write, _flex(ask), []
     for f in forms:
         try:
-            slide, _ = write(f, facts, ask, brief=brief, lang=lang, find=find)
+            slide, _ = write(f, facts, ask, brief=brief, lang=lang, find=find, got=got, seed=seed)
         except Exception:
             continue
         if not (slide.get("boxes") or slide.get("blocks") or slide.get("title")):
@@ -347,7 +347,7 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
         lang = "Simplified Chinese" if (b.get("lang") or "zh").startswith("zh") else "English"
         find = _finder(d) if b.get("find") is not False else None
         try:
-            r = fill_forms(got, notes, ask, 4, seed, lang, want, find=find)
+            r = fill_forms(got, notes, ask, 4, seed, lang, want, find=find, prefer=_own_samples(d, p))
         except Exception as e:
             log(f"版式库没用上：{type(e).__name__}: {str(e)[:80]}")
             r = {"picks": []}
@@ -370,6 +370,13 @@ def try_deck(d: Path, p: dict, facts: list, want: str, ask, b: dict, seed: int, 
             r["picks"] = best_of(r["picks"], 4, log)
             return packed(r, b.get("title") or want[:40], b.get("lang") or "zh", seed)
     return None
+
+
+def _own_samples(d: Path, p: dict) -> tuple[str, ...]:
+    """How the parents of the forms learned from this project's own decks begin (formbank.learn names them by their bytes)."""
+    import hashlib
+    return tuple(hashlib.sha1(q.read_bytes()).hexdigest()[:8] for f in p.get("files") or [] if Path(f.get("name") or "").suffix.lower() == ".pptx"
+                 for q in (d / "files").glob(f"{f.get('id')}.pptx"))
 
 
 def _images(d: Path, p: dict) -> list[Path]:

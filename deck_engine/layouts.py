@@ -1284,7 +1284,10 @@ def _ground(boxes: list, k: int) -> str:
         if not meets:
             continue
         sp = b.get("shape")
-        fill = sp.get("fill") if isinstance(sp, dict) and sp.get("kind", "rect") != "ellipse" and sp.get("opacity") in (None, 1) else None
+        oval = (sp.get("kind") if isinstance(sp, dict) else sp) == "ellipse"
+        fill = (sp.get("fill") if isinstance(sp, dict) and sp.get("opacity") in (None, 1) else b.get("fill") if isinstance(sp, str) and b.get("opacity") in (None, 1) else None) or None
+        if oval and abs(a + d / 2 - x - w / 2) + abs(c + e / 2 - y - h / 2) > .02:      # a circle is known ground for the words in its middle only
+            fill = None
         if b.get("image") or not (a <= x + .002 and c <= y + .002 and a + d >= x + w - .002 and c + e >= y + h - .002):
             if b.get("image") or fill:
                 return ""

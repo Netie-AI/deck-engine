@@ -679,12 +679,24 @@ def fits(f: dict, got: dict[str, int]) -> bool:
     return bool(f["needs"]) and all(got.get(k, 0) >= max(2, round(n * .5)) for k, n in f["needs"].items())
 
 
-def pick(bank: list[dict], got: dict[str, int], n: int = 4, seed: int = 0, recent: list[str] = (), taste: dict | None = None) -> list[dict]:
-    """Forms the content can fill, drawn by the seed. Two of one parent never come together, nor two that look alike."""
+def pick(bank: list[dict], got: dict[str, int], n: int = 4, seed: int = 0, recent: list[str] = (), taste: dict | None = None, prefer: tuple = ()) -> list[dict]:
+    """Forms the content can fill, drawn by the seed. Two of one parent never come together, nor two that look alike.
+    What leans the draw: a form drawn for about as many parts as the data has, what this person kept, and the pages of the
+    project's own samples (`prefer`: how their parents begin). One place in four is dealt without any of it, so new pages keep coming."""
     rng, taste = random.Random(f"forms:{seed}"), taste or {}
     ok = [f for f in bank if fits(f, got)]
     draw = {f["id"]: rng.betavariate(1 + taste.get(f["id"], (0, 0))[0], 1 + taste.get(f["id"], (0, 0))[1]) for f in ok}
+    for f in ok:
+        close = [min(got[k], v) / max(got[k], v) for k, v in f["needs"].items() if k not in ("figures", "detail") and got.get(k)]
+        draw[f["id"]] *= .55 + .45 * (sum(close) / len(close) if close else 1)
+        if prefer and str(f["parent"]).startswith(tuple(prefer)):
+            draw[f["id"]] = 1 - (1 - draw[f["id"]]) * .45
     ok.sort(key=lambda f: (f["id"] in recent, -draw[f["id"]]))
+    if n >= 4 and len(ok) > n:                              # the free place: any form that fits and is not known to be disliked
+        free = [f for f in ok[n - 1:] if f["id"] not in recent and taste.get(f["id"], (0, 0))[1] <= taste.get(f["id"], (0, 0))[0]]
+        if free:
+            wild = rng.choice(free)
+            ok = [*ok[:n - 1], wild, *(f for f in ok[n - 1:] if f is not wild)]
     out: list[dict] = []
     for f in ok:
         if len(out) == n:
@@ -746,12 +758,18 @@ def write_placed(f: dict, facts: str, ask, lang: str, rounds: int, find=None) ->
     return s, [b for b in bad if not b.endswith("is not in the data") or re.search(r"figure (\S+)", b)[1] in str(s.get("title"))]
 
 
-def write(f: dict, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2, find=None) -> tuple[dict, list[str]]:
-    """find(what, width / height) -> {src, licence, credit}: puts a picture in every frame of a PowerPoint page. None: the frames stay."""
+def write(f: dict, facts: str, ask, sets: dict | None = None, brief: str = "", lang: str = "Simplified Chinese", rounds: int = 2, find=None, got: dict[str, int] | None = None, seed: int = 0) -> tuple[dict, list[str]]:
+    """got: how many the data has (`have`): a form drawn for five that gets six is made for six first (fit.py). find(what, width / height) -> {src, licence, credit}: puts a picture in every frame of a PowerPoint page. None: the frames stay."""
     f = clean(f)
+    if got:
+        from .fit import fit
+        f = fit(f, got, seed)
+    left = [f"{k}: the data has {n}, this form shows {m}" for k, (m, n) in (f.get("short") or {}).items()]        # said, never dropped in silence
     if f["slide"].get("layout") == "canvas":
-        return write_placed(f, facts + ("\n" + brief if brief else ""), ask, lang, rounds, find)
-    return authored.write(f["slide"], facts, ask, sets, brief, lang, rounds, what=f["zh"] if lang.endswith("Chinese") else f["en"])
+        s, bad = write_placed(f, facts + ("\n" + brief if brief else ""), ask, lang, rounds, find)
+    else:
+        s, bad = authored.write(f["slide"], facts, ask, sets, brief, lang, rounds, what=f["zh"] if lang.endswith("Chinese") else f["en"])
+    return s, bad + left
 
 
 # ---------------------------------------------------------------- command line

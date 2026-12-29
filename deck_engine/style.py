@@ -113,6 +113,7 @@ class Style:
     interlude: bool = False                      # statement pages on the pack's dark hero ground
     chart_style: str = ""                        # charts without their own look: "" | grid | focus | labels
     variety: bool = False                        # a deck made new (style.variety): the page shapes older specs did not have
+    stage: dict | None = None                    # depth behind dense pages (stage.py): {"kind": "mast", ...}
     title_align: str = "left"                    # left | center (style.title_align, else the pack's)
     private_flags: dict = field(default_factory=dict)
     private_warn: str = ""
@@ -354,6 +355,7 @@ def resolve(style_spec: dict | None, live_talk: bool = False) -> Style:
         word_limit=word_limit, live_talk=is_live, alternate=alternate,
         msg_style=msg_style, callout_style=callout_style, bg_tone=bg_tone, interlude=bool(interlude), chart_style=chart_style,
         variety=bool(s.get("variety")),
+        stage={"kind": s["stage"]} if isinstance(s.get("stage"), str) else s.get("stage"),
         title_align=s.get("title_align") or pack.get("title_align") or "left",
         private_flags=priv_flags, private_warn=priv_warn,
     )

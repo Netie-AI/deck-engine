@@ -173,6 +173,10 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
     if not b["title"]:
         b["title"] = _short(text) or MAKES[b["make"]]
     b["kind_name"] = skills[b["kind"]]["name"] if b["kind"] in skills else ""
+    from .. import recipe as RC
+    if b["make"] == "deck" and (rc := RC.find(store, text)):
+        b.update(recipe=rc["id"], way="same", sample="")
+        return b
     from .. import same_learn as SL
     picked = SL.match_text(store, text)
     if picked:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import re
 
-from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, story
+from . import archetypes, art, blocks, charts, diagrams, icons, layouts, motion, presets, stage, story
 from .style import list_packs
 from .util import is_data_image
 
@@ -120,6 +120,9 @@ def validate(spec: dict) -> list[str]:
             errs += motion.check_animations(s.get("animations"), f"{p}.animations",
                                             len(s.get("blocks") or []), len(s.get("boxes") or []))
         errs += motion.check_transition(st_spec.get("transition"), "style.transition")
+        errs += stage.check(st_spec.get("stage"), "style.stage")
+        for i, s_ in enumerate(spec.get("slides") or []):
+            errs += stage.check(s_.get("stage"), f"slides[{i}].stage") if isinstance(s_, dict) else []
     else:
         body = spec.get("body", [])
         if not isinstance(body, list):

@@ -857,7 +857,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
     def out(pid: str, rid: str, what: str):
         d = run(lambda s: _dir(s, "projects", pid)) / "runs" / rid
         meta = _read(d / "run.json") if ID.match(rid) else None
-        if not meta or not re.fullmatch(r"p\d\d\.jpg|record\.md|file|table", what):
+        if not meta or not re.fullmatch(r"p\d\d\.jpg|s\d-\d\.jpg|record\.md|file|table", what):
             raise HTTPException(404, {"error": "not found"})
         if what.endswith(".jpg"):
             if not (d / what).is_file():

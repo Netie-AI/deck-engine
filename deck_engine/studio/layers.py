@@ -8,7 +8,8 @@ piece can be brought to the front or sent to the back.
 """
 from __future__ import annotations
 
-from ..util import text_width
+from ..stage import deep_of
+from ..util import contrast, mix, text_width
 from .bloom import GREY, INK, RED, H, W, _b, _foot, _slide, fit, head, page, rect, text
 
 NIGHT, DEEP, PALE = "#0E1420", "#8E0008", "#F3F1EC"
@@ -45,10 +46,23 @@ def block(t: str, w: float, h: float, most: float, least: float = 24, line: floa
     return head(t, size, w), int(size)
 
 
+def tints(accent: str) -> tuple[str, ...]:
+    """The nine tints of a page in any colour, dark enough where white words stand on them."""
+    deep = next(c for k in range(21) if contrast(c := mix(accent, "#000000", k * .05), "#FFFFFF") >= 5.4)
+    return (deep_of(accent), deep, *(mix(deep, "#FFFFFF", k) for k in (.08, .30, .42, .78, .84, .88, .92)))
+
+
 def painted(fn):
-    """Half the draws keep the red, the others take one of three colours; `accent` in the content (red, blue, green, violet) decides."""
+    """Half the draws keep the red, the others take one of three colours; `accent` in the content (red, blue, green, violet or
+    #RRGGBB) decides."""
     def draw(c, rng):
         s, pick = fn(c, rng), c.get("accent") or rng.choice(("red", "red", "red", *COLOURS))
+        if str(pick).startswith("#"):
+            if pick.upper() == RED:
+                return s
+            to = dict(zip(TINTS, tints(pick)))
+            s["boxes"] = [{k: to.get(v, v).replace("==", "**") if isinstance(v, str) else v for k, v in b.items()} for b in s["boxes"]]
+            return s
         own = any((b.get("image") or {}).get("art") for b in s["boxes"])
         if pick not in COLOURS or own and not c.get("accent"):
             return s
@@ -185,7 +199,7 @@ def _poster(c, rng):
     while len(parts) < 4 and tall(parts) < 600:                # still room: the longest line becomes two, between words, never inside a figure
         k = max(range(len(parts)), key=lambda q: text_width(parts[q], 1, True))
         t = parts[k]
-        gaps = [m.end() for m in re.finditer(r"\s", t)] or [q for q in range(2, len(t) - 1) if not (re.match(r"[\d.,%A-Za-z]", t[q]) and re.match(r"[\d.,%A-Za-z]", t[q - 1]))]
+        gaps = [m.end() for m in re.finditer(r"\s", t)] or [m.end() for m in re.finditer(r"(?<=..)[的了和与及让把向对为到从是在]", t) if m.end() < len(t) - 1]      # Chinese: only after a small word, never inside one
         if not gaps:
             break
         cut = min(gaps, key=lambda q: abs(q - len(t) / 2))

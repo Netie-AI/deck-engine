@@ -210,7 +210,19 @@ MEASURE_JS = r"""
           if (cr < 3) issues.push({rule: 'contrast', severity: 'fail', msg: `contrast ${cr.toFixed(2)} on "${el.textContent.trim().slice(0, 30)}"`});
           else if (cr < 4.5 && !big) issues.push({rule: 'contrast', severity: 'warn', msg: `contrast ${cr.toFixed(2)} on small text "${el.textContent.trim().slice(0, 30)}"`});
         }
+        // words marked in another colour inside the line (a figure in the accent) have to be read as well
+        for (const q of el.querySelectorAll('b, em, mark, span')) {
+          const c = parse(getComputedStyle(q).color), on = c && bgOf(q);
+          if (!on || q.children.length || !q.textContent.trim() || q.closest('[data-x="text"], th, td, text') !== el || fg && c.r === fg.r && c.g === fg.g && c.b === fg.b) continue;
+          const cr = ratio(c, on);
+          if (cr < 3) issues.push({rule: 'contrast', severity: 'fail', msg: `contrast ${cr.toFixed(2)} on the marked words "${q.textContent.trim().slice(0, 30)}"`});
+        }
       }
+    }
+    for (const el of slide.querySelectorAll('[data-x="box"]')) {        // a badge or a number whose words stand in the box itself
+      if (el.closest('.cv, .ft, .tabs') || ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      const c = parse(getComputedStyle(el).color), on = bgOf(el);
+      if (c && on && ratio(c, on) < 2) issues.push({rule: 'contrast', severity: 'fail', msg: `contrast ${ratio(c, on).toFixed(2)} on the label "${el.textContent.trim().slice(0, 20)}"`});
     }
     // what is seen and not read: charts, drawings and pictures, as shares of the page
     const seen = {chart: 0, art: 0};
@@ -243,6 +255,7 @@ MEASURE_JS = r"""
     for (const el of slide.querySelectorAll('.chart, table')) mark(el.getBoundingClientRect());   // a table fills its ruled rows
     for (const el of slide.querySelectorAll('img, svg rect, svg path, svg polygon, svg polyline, svg circle, svg line, svg text, [data-x="box"]')) {
       const cs = getComputedStyle(el);
+      if (el.matches('.stg, .stg-sheet')) continue;             // a ground is not content: an empty page on it is still empty
       if (el.matches('[data-x="box"]') && (parse(cs.backgroundColor) || {a: 0}).a < 0.05 && cs.borderTopWidth === '0px') continue;
       const br = el.getBoundingClientRect();
       if (el.matches('.panel') && br.height > 200 && el.querySelector('[data-x="text"], td, th, .chart, svg, img')) continue;   // an exhibit's tall panel is a container, not ink (cards and KPI tiles are)
