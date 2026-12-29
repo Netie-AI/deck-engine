@@ -124,7 +124,7 @@ def test_mcp_build_and_edit_with_fake_model(tmp_path, monkeypatch):
     monkeypatch.setattr(desk.pagewise, "write", fake_write)
     monkeypatch.setattr(desk, "_deck", fake_deck)
     monkeypatch.setattr(desk, "_kb_first", lambda store, r, *a, **k: r)
-    monkeypatch.setattr(desk, "_facts", lambda store, pid, log, record: ([], {}))
+    monkeypatch.setattr(desk, "_facts", lambda store, pid, log, record, skip=(): ([], {}))
     body = json.loads(mcp.call_tool("deck_build", {
         "request": "Fictional warehouse load is 72 percent. Example data, not real.",
         "files": [{"name": "load.txt", "text": "site,load\nA,72\nB,40\nC,11\n" * 10}],
@@ -160,7 +160,7 @@ def test_mcp_build_fails_when_governance_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(desk.pagewise, "write", fake_write)
     monkeypatch.setattr(desk, "_deck", fake_deck)
     monkeypatch.setattr(desk, "_kb_first", lambda store, r, *a, **k: r)
-    monkeypatch.setattr(desk, "_facts", lambda store, pid, log, record: ([], {}))
+    monkeypatch.setattr(desk, "_facts", lambda store, pid, log, record, skip=(): ([], {}))
     body = json.loads(mcp.call_tool("deck_build", {
         "request": "Fictional review with enough words to pass the paper check.",
         "files": [{"name": "a.txt", "text": "fictional load 72 percent " * 20}],

@@ -111,17 +111,24 @@ def heard(store: Path, pdir: Path | None, text: str, where: str = "") -> list[di
     return out
 
 
-def told(store: Path, pdir: Path | None, most: int = 1800) -> str:
-    """The memory as lines for a prompt: what they said before what was learned, new before old, within a size."""
-    out, size = [], 0
+def shown(store: Path, pdir: Path | None, most: int = 1800, skip=()) -> list[dict]:
+    """The memory entries that told() would put in a prompt, in the same order."""
+    skip, out, size = set(skip or ()), [], 0
     for d in ([pdir, None] if pdir else [None]):
         for x in sorted(read(store, d), key=lambda x: (x["by"] != "said", -x["at"])):
+            if x["id"] in skip:
+                continue
             line = f"- {KINDS[x['kind']]}：{x['text']}"
             if size + len(line) > most:
                 break
-            out.append(line)
+            out.append({**x, "for": "project" if d else "me"})
             size += len(line)
-    return "\n".join(out)
+    return out
+
+
+def told(store: Path, pdir: Path | None, most: int = 1800, skip=()) -> str:
+    """The memory as lines for a prompt: what they said before what was learned, new before old, within a size."""
+    return "\n".join(f"- {KINDS[x['kind']]}：{x['text']}" for x in shown(store, pdir, most, skip))
 
 
 def learn(store: Path, pdir: Path | None, said: list[str], ask, where: str = "") -> list[dict]:

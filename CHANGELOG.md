@@ -4,6 +4,8 @@
 
 - North-star gaps: MCP can create a deck and add a page (`deck_create`, `deck_add_page`, harness `create` / `add_page`); N decks at once with same-style reseed (`studio/many.py`, `variants --mode reseed|styles`, studio setting Make N decks); add an external model by pasting base URL and key (`POST /api/providers/external`); Ascend is the default when no provider is named. Audit: `docs/NORTHSTAR_GAPS.md`.
 - Deck Studio `/deck/` serves Inter from this machine, so window `load` does not wait on Google Fonts.
+- Every result on the front page names the memories, papers and samples it used. Each can be opened or left out; leaving one out makes the file or the answer again without it.
+- A design change the tools refuse is said, and the page stays. It is not rewritten as if the page had been asked to change.
 - Project spaces: dump papers into a local project, keep an ontology with file, place and quote, ask with citations, `@project` from the front page, and a two-page action map plus a linked workbook. Upload indexes facts and finished-deck page structure. A later project can follow the previous deck. Memory goes through `deck_engine.memory.open(store)` only. Demo: `python -m deck_engine project demo -o out/project-demo`.
 - One version: whole-deck designs, recipes, forms that grow with the data, tools for a model (`suite`, `recipe`, `fit`, `agent`), dense decks (密排),
   the learning kit, product catalogs, pitch templates, the DeepSeek harness plug-in (MCP) and seven more skills are together, in both languages.
