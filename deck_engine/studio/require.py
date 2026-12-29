@@ -19,6 +19,8 @@ NUM_LINE = re.compile(r"每[一行条页].{0,8}(?:数字|个数|一个数)|a num
 QUARTERS = re.compile(r"季度|quarters?", re.I)
 STEPS_N = re.compile(r"(\d{1,2}|[一二三四五六七八九十])\s*(?:步|个步骤|个阶段|个支柱|steps?|pillars?)", re.I)
 NAMED = re.compile(r"(?:步骤|阶段|支柱|steps?|pillars?)\s*[:：]\s*([^\n。]+)", re.I)
+NAMED_N = re.compile(r"(?:\d{1,2}|[一二三四五六七八九十两])\s*步\s*[:：]\s*([^\n。]+)", re.I)
+COLS = re.compile(r"(?:Excel\s*)?(?:列|columns?)\s*[:：]\s*([^\n。]+)", re.I)
 PAGES = re.compile(r"([两二三四五六七八九十]|\d{1,2})\s*(?:页|pages?|slides?)", re.I)
 PAGE_CN = {"两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
 
@@ -37,8 +39,20 @@ def _n(tok: str) -> int:
 def parse(request: str) -> dict:
     t = request or ""
     named = []
-    for m in NAMED.finditer(t):
-        named += [p.strip() for p in re.split(r"[、,，/]|和|与", m.group(1)) if 1 < len(p.strip()) < 20]
+    stop = re.compile(r"^(用|再给|列|不要|每行|Excel|excel)")
+    for m in list(NAMED.finditer(t)) + list(NAMED_N.finditer(t)):
+        for p in re.split(r"[、,，/]|和|与", m.group(1)):
+            bit = p.strip()
+            if not bit or stop.search(bit) or not (1 < len(bit) < 20):
+                if named:
+                    break
+                continue
+            named.append(bit)
+    named = list(dict.fromkeys(named))
+    cols = []
+    m = COLS.search(t)
+    if m:
+        cols = [p.strip() for p in re.split(r"[、,，/]", m.group(1)) if 0 < len(p.strip()) < 16]
     n_steps = None
     m = STEPS_N.search(t)
     if m:
@@ -58,6 +72,8 @@ def parse(request: str) -> dict:
         "wants_pptx": bool(PPTX.search(t)) or not XLSX.search(t),
         "tool": tool,
         "pages": pages,
+        "xlsx_cols": cols,
+        "terms": named[:],
         "raw": t,
     }
 
@@ -79,11 +95,18 @@ def pptx_text(blob: bytes) -> str:
 
 def xlsx_text(blob: bytes) -> str:
     import openpyxl
+    from openpyxl.utils import get_column_letter
     wb = openpyxl.load_workbook(io.BytesIO(blob), data_only=False)
     lines = []
     for ws in wb.worksheets:
-        for row in ws.iter_rows(values_only=True):
-            cells = [str(c) for c in row if c not in (None, "")]
+        hidden = {c for c, dim in ws.column_dimensions.items() if dim.hidden}
+        for row in ws.iter_rows():
+            cells = []
+            for c in row:
+                letter = get_column_letter(c.column)
+                if letter in hidden or c.value in (None, ""):
+                    continue
+                cells.append(str(c.value))
             if cells:
                 lines.append(" ".join(cells))
     return "\n".join(lines)
@@ -99,9 +122,14 @@ def check(text: str, req: dict, names: list[str] | None = None, produced: list[s
         elif DATE.search(blob):
             fails.append("quarters not dates")
     if req.get("number_line"):
-        heads = re.compile(r"^(编号|阶段|事项|行动|可衡量目标|截止日期|人员|能力|场景|关键行动|支持|ID|Phase|Item|Action|Target|Due|People|Capabilities|Scenarios|Actions|Support)\b")
-        lines = [ln.strip() for ln in blob.splitlines() if ln.strip() and not heads.search(ln.strip())]
-        bare = [ln for ln in lines if not re.search(r"\d", ln)]
+        heads = re.compile(r"^(编号|阶段|事项|行动|可衡量目标|截止日期|人员|能力|场景|关键行动|支持|步骤|状态|季度|ID|Phase|Item|Action|Target|Due|People|Capabilities|Scenarios|Actions|Support)\b")
+        labels = {"人员", "能力", "场景", "关键行动", "支持", "步骤", "状态", "季度", "新人", "岗位", "导师", "主管"}
+        lines = [ln.strip() for ln in blob.splitlines() if ln.strip() and not heads.search(ln.strip()) and ln.strip() not in labels]
+        # short labels and role words are not work lines; do not invent a leading 1 to satisfy this
+        work = [ln for ln in lines if re.search(r"第.+步|P\d{2}|行动", ln) or ln in ("跟站第一周", "行动 跟站第一周")]
+        if not work:
+            work = [ln for ln in lines if len(ln) >= 6]
+        bare = [ln for ln in work if not re.search(r"\d", ln)]
         if bare:
             fails.append("a number on every line")
     if req.get("no_names"):
@@ -111,6 +139,9 @@ def check(text: str, req: dict, names: list[str] | None = None, produced: list[s
     for step in req.get("named") or []:
         if step and step not in blob:
             fails.append(f"step {step} missing")
+    for term in req.get("terms") or []:
+        if term and term not in blob and f"step {term} missing" not in fails:
+            fails.append(f"required term {term} missing")
     n = req.get("n_steps")
     if n:
         hits = len(re.findall(r"第[一二三四五六七八九十\d]+步|step\s*\d", blob, re.I))

@@ -1,0 +1,182 @@
+"""Front-page plan pack on an invented Chinese fixture. Stub model, no fallback."""
+from __future__ import annotations
+
+import io
+import json
+import re
+import sys
+from pathlib import Path
+
+import openpyxl
+from pptx import Presentation
+
+from deck_engine.studio import plan_pack as P
+from deck_engine.studio import require as RQ
+from deck_engine.studio import same
+from deck_engine.studio.work import desk
+
+sys.path.insert(0, str(Path(__file__).parent))
+from plan_live_fixture import REQUEST, RESIDUE, STEPS, XLSX_COLS, plan_docx, template_pptx  # noqa: E402
+
+
+def _ids(prompt: str) -> list[str]:
+    return list(dict.fromkeys(re.findall(r"P\d{2}", prompt)))
+
+
+def stub_ask(system, prompt, need, images=None):
+    ids = _ids(prompt) or ["P01"]
+    if need == "cards" or "Fill these template cards" in (prompt or ""):
+        cards = {}
+        for m in re.finditer(r'"card":\s*"([^"]+)"', prompt):
+            cid = m.group(1)
+            cards[cid] = {"name": f"要点{len(cards) + 1}", "lines": [f"{ids[len(cards) % len(ids)]} 事项{len(cards) + 1}"], "src": []}
+        if not cards:
+            cards = {"c1": {"name": "要点1", "lines": [f"{ids[0]} 跟岗事项"], "src": []}}
+        return {"cards": cards}
+    wording = {i: {"item": "", "action": "", "target": ""} for i in ids}
+    return {
+        "title": "站点学员两页计划",
+        "people": ["岗位 站点学员"],
+        "capabilities": ["安全作业"],
+        "scenarios": ["机房巡检"],
+        "actions": [f"第{n}步 {name}" for n, name in enumerate(STEPS, 1)],
+        "support": ["导师每周复盘"],
+        "groups": [{"phase": "第一阶段", "ids": ids[:1]}],
+        "wording": wording,
+        "slots": {},
+    }
+
+
+def _deck_text(blob: bytes) -> str:
+    lines = []
+    for sl in Presentation(io.BytesIO(blob)).slides:
+        for sh in sl.shapes:
+            if getattr(sh, "has_table", False) and sh.has_table:
+                for row in sh.table.rows:
+                    lines.extend(c.text.strip() for c in row.cells if c.text.strip())
+            elif sh.has_text_frame:
+                t = sh.text_frame.text.strip()
+                if t:
+                    lines.append(t)
+    return "\n".join(lines)
+
+
+def test_ask_wording_sends_the_request_and_keeps_the_error_text():
+    plan = P.build_plan(P.extract_docx(plan_docx()))
+    seen = []
+
+    def ask(system, prompt, need):
+        seen.append(prompt)
+        raise RuntimeError("provider said the quota is gone")
+
+    words, rep = P.ask_wording(plan, ask, request=REQUEST)
+    assert REQUEST in seen[0]
+    assert any("provider said the quota is gone" in x for x in rep["issues"])
+    assert words["title"]
+
+
+def test_default_ask_does_not_require_a_plan_key(monkeypatch):
+    from deck_engine.studio.cases import ai
+    monkeypatch.setattr(ai, "ready", lambda: (True, "stub"))
+    seen = {}
+
+    def fake(system, prompt, max_tokens=8000, need=None, images=None):
+        seen["need"] = need
+        return {"title": "站点学员两页计划", "wording": {}, "people": ["岗位"]}
+
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", fake)
+    ask = P.default_ask()
+    got = ask("sys", "prompt", "plan")
+    assert seen["need"] is None
+    assert got["title"] == "站点学员两页计划"
+
+
+def test_build_plan_keeps_phases_steps_and_passed_exams():
+    plan = P.build_plan(P.extract_docx(plan_docx()))
+    assert [p["name"] for p in plan["phases"]] == ["第一阶段", "第二阶段", "第三阶段", "第四阶段"]
+    assert plan["steps"][:4] == list(STEPS)
+    names = [r["item"] for r in plan["items"]]
+    assert "2026-01-20" not in names
+    assert "安全制度摸底" in names
+    exam = next(r for r in plan["items"] if r["item"] == "安全考试")
+    assert exam["done"] and exam["status"] == "已完成"
+    assert "参加安全考试并达到及格线" not in exam["action"]
+    course = next(r for r in plan["items"] if r["item"] == "入职安全课")
+    assert course["done"]
+    assert "参加入职安全课并签到" not in course["action"]
+
+
+def test_front_page_plan_and_go_uses_the_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setattr(same.ai, "ready", lambda: (False, "no model"))
+    monkeypatch.setattr(desk, "ready", lambda: False)
+    monkeypatch.setattr(P, "default_ask", lambda: stub_ask)
+    store = tmp_path
+    ch = desk.new_chat(store)
+    pid, cid = ch["pid"], ch["cid"]
+    paper, sample = tmp_path / "plan.docx", tmp_path / "样例.pptx"
+    paper.write_bytes(plan_docx())
+    sample.write_bytes(template_pptx())
+    same.add_file(store, pid, "plan.docx", paper)
+    same.add_file(store, pid, "样例.pptx", sample)
+    plan = desk.send(store, pid, cid, REQUEST, [])
+    assert plan["kind"] == "plan"
+    assert plan["brief"]["pages"] == 2
+    assert plan["brief"]["way"] == "same"
+    assert plan["brief"].get("kind") != "probation"
+    assert "How this kind of file is made here" not in (plan["brief"].get("request") or "")
+    assert "Workspace files" not in (plan["brief"].get("request") or "")
+    out = desk.go(store, pid, cid, plan["id"], {})
+    rd = store / "same" / "projects" / pid / "runs" / out["run"]
+    meta = json.loads((rd / "run.json").read_text("utf-8"))
+    assert meta["request"] == REQUEST or meta["request"].startswith(REQUEST)
+    assert "How this kind of file is made here" not in meta["request"]
+    assert "Workspace files" not in meta["request"]
+    report = meta["report"]
+    model = report.get("model") or {}
+    assert model.get("model") != "fallback", model
+    pptx, xlsx = (rd / "out.pptx").read_bytes(), (rd / "out.xlsx").read_bytes()
+    text = _deck_text(pptx)
+    for step in STEPS:
+        assert step in text, step
+    for bit in RESIDUE:
+        assert bit not in text, bit
+    labels = {"人员", "能力", "场景", "关键行动", "支持", "本周重点", "补充说明"}
+    cards = []
+    slide1 = Presentation(io.BytesIO(pptx)).slides[0]
+    for sh in slide1.shapes:
+        if sh.has_text_frame:
+            t = sh.text_frame.text.strip()
+            if t and t not in labels:
+                cards.append(t)
+    assert cards.count("站点学员两页计划") <= 1
+    assert len(cards) == len(set(cards)), cards
+    assert P._shape_overflow(pptx) == []
+    assert P._under_9pt(pptx) == []
+    prs = Presentation(io.BytesIO(pptx))
+    table = next(sh.table for sh in prs.slides[1].shapes if getattr(sh, "has_table", False) and sh.has_table)
+    heads = [c.text.strip() for c in table.rows[0].cells]
+    assert heads[0] == "事项"
+    assert table.cell(1, 0).text.strip() != "旧表事项甲"
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx))
+    ws = wb[wb.sheetnames[0]]
+    vis = [ws.cell(2, c).value for c in range(1, 6)]
+    assert vis == list(XLSX_COLS)
+    statuses = []
+    r = 3
+    items = []
+    while ws.cell(r, 1).value:
+        items.append(ws.cell(r, 3).value)
+        statuses.append(ws.cell(r, 5).value)
+        quarter = ws.cell(r, 4).value
+        assert quarter not in (0, "0")
+        if quarter:
+            assert "季度" in str(quarter)
+        r += 1
+    assert "安全考试" in items
+    row = items.index("安全考试")
+    assert statuses[row] == "已完成"
+    assert report.get("fidelity") is not None
+    need = RQ.parse(REQUEST)
+    assert need["named"] == list(STEPS)
+    assert need["xlsx_cols"] == list(XLSX_COLS)

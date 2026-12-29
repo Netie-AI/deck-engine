@@ -30,9 +30,26 @@ DATE_TOKEN = re.compile(
     r"|(20\d{2})-(\d{2})-(\d{2})"
 )
 PLAN_HEAD = re.compile(
-    r"目标|阶段|截止|期限|完成标准|验收|课程|培训|考试|考核|已完成|衡量|证据|负责人|"
-    r"goal|phase|deadline|due|criteria|course|exam|owner|evidence",
+    r"目标|阶段|截止|期限|完成标准|验收|课程|培训|考试|考核|已完成|衡量|证据|负责人|步骤|"
+    r"goal|phase|deadline|due|criteria|course|exam|owner|evidence|step",
     re.I,
+)
+DONE_WORD = re.compile(r"已完成|已通过|通过|合格|完成|done|passed|complete", re.I)
+DATE_ONLY = re.compile(
+    r"^(?:20\d{2}\s*[./年-]\s*\d{1,2}\s*[./月-]\s*\d{1,2}\s*日?|\d{1,2}\s*月\s*\d{1,2}\s*日|20\d{2}-\d{2}-\d{2})$"
+)
+HEADER_MEANING = (
+    ("id", ("编号", "序号", "id", "no")),
+    ("phase", ("阶段", "phase")),
+    ("step", ("步骤", "step")),
+    ("item", ("事项", "工作", "任务", "item", "课程", "考试")),
+    ("action", ("行动", "动作", "action")),
+    ("target", ("可衡量目标", "目标", "衡量", "标准", "target", "criteria")),
+    ("due", ("截止", "期限", "日期", "季度", "due", "quarter")),
+    ("status", ("状态", "结果", "status", "result")),
+    ("owner", ("负责", "owner")),
+    ("evidence", ("证据", "evidence")),
+    ("capability", ("能力", "capability")),
 )
 ROLE_LINE = re.compile(r"(新人|姓名|岗位|导师|主管|学员|name|role|mentor|manager)\s*[:：]\s*([^\s，,；;]+)", re.I)
 YEAR_IN = re.compile(r"20\d{2}")
@@ -130,21 +147,51 @@ def extract_docx(blob: bytes) -> dict:
     return {"paragraphs": paras, "tables": tables, "text": "\n".join(paras)}
 
 
+def _looks_date(text: str) -> bool:
+    t = (text or "").strip()
+    return bool(t) and (bool(DATE_ONLY.match(t.replace(" ", ""))) or bool(iso_date(t)))
+
+
+def _is_done_status(text: str) -> bool:
+    t = (text or "").strip()
+    if not t or "标准" in t or "目标" in t:
+        return False
+    return bool(DONE_WORD.search(t)) and not re.search(r"未|不|待", t)
+
+
 def _kind_of(table: dict) -> str:
-    blob = " ".join(table.get("headers") or []) + " " + (table.get("title") or "")
-    rules = (
-        ("done", r"已完成|完成日|done work|completed"),
-        ("exam", r"考试|考核|及格|exam"),
-        ("course", r"课程|学时|培训|course|training"),
-        ("criteria", r"完成标准|验收|证据|criteria"),
-        ("deadline", r"截止|期限|deadline|due"),
-        ("phase", r"阶段|起止|phase"),
-        ("goal", r"目标|能力|衡量|goal|capability"),
-    )
-    for kind, pat in rules:
-        if re.search(pat, blob, re.I):
-            return kind
-    heads = " ".join(table.get("headers") or [])
+    headers = [str(h or "") for h in (table.get("headers") or [])]
+    title = table.get("title") or ""
+    heads = " ".join(headers)
+    blob = heads + " " + title
+    # Headers decide first. A date column is a date, never an action list.
+    if re.search(r"已完成|完成日|done work|completed", blob, re.I) and not re.search(r"完成标准", heads):
+        return "done"
+    if re.search(r"考试|考核|及格|exam", heads, re.I):
+        return "exam"
+    if re.search(r"课程|学时|培训|course|training", heads, re.I):
+        return "course"
+    if re.search(r"完成标准|验收|证据|criteria", heads, re.I):
+        return "criteria"
+    if re.search(r"阶段|起止|phase", heads, re.I):
+        return "phase"
+    if re.search(r"步骤|step", heads, re.I) and not re.search(r"截止|期限", heads):
+        return "step"
+    if re.search(r"截止|期限|deadline|due", heads, re.I):
+        return "deadline"
+    if re.search(r"目标|能力|衡量|goal|capability", heads, re.I):
+        return "goal"
+    # Title only when headers are mute. Dates in a title still do not make actions.
+    if re.search(r"已完成|完成日", title) and not re.search(r"完成标准", title):
+        return "done"
+    if re.search(r"考试|考核", title):
+        return "exam"
+    if re.search(r"课程|培训", title):
+        return "course"
+    if re.search(r"阶段", title):
+        return "phase"
+    if re.search(r"步骤", title):
+        return "step"
     if PLAN_HEAD.search(heads):
         return "other"
     return "other"
@@ -203,9 +250,39 @@ def paper_files(folder: Path, project: dict) -> list[tuple[str, bytes]]:
 
 def _col(headers: list[str], *needles: str) -> int:
     for i, h in enumerate(headers):
-        if any(n in (h or "") for n in needles):
+        if any(n.lower() in (h or "").lower() for n in needles):
             return i
     return -1
+
+
+def _header_map(headers: list[str]) -> dict[str, int]:
+    """Map each column to a meaning. First unused header that matches wins."""
+    used, out = set(), {}
+    for key, needles in HEADER_MEANING:
+        for i, h in enumerate(headers):
+            if i in used:
+                continue
+            low = (h or "").lower()
+            if any(n.lower() in low for n in needles):
+                out[key] = i
+                used.add(i)
+                break
+    return out
+
+
+def _item_of(row: list[str], headers: list[str], prefer: int) -> str:
+    """The item name. A date cell is never the action."""
+    if 0 <= prefer < len(row) and row[prefer].strip() and not _looks_date(row[prefer]):
+        return row[prefer].strip()
+    for i, cell in enumerate(row):
+        t = (cell or "").strip()
+        if not t or _looks_date(t):
+            continue
+        head = headers[i] if i < len(headers) else ""
+        if re.search(r"截止|期限|日期|due|date", head, re.I):
+            continue
+        return t
+    return ""
 
 
 def _cell(row: list[str], i: int) -> str:
@@ -253,7 +330,7 @@ def build_plan(extracted: dict) -> dict:
     """Join the scattered tables into one list of plan rows with stable IDs."""
     year = _year_of(extracted.get("paragraphs") or [])
     tables = extracted.get("tables") or []
-    goals, phases, deadlines, criteria, courses, exams, done = [], [], [], {}, [], [], []
+    goals, phases, deadlines, criteria, courses, exams, done, steps = [], [], [], {}, [], [], [], []
     source_deadlines = []
 
     for t in tables:
@@ -265,56 +342,128 @@ def build_plan(extracted: dict) -> dict:
                               "measure": _cell(r, im if im >= 0 else 2)})
         elif kind == "phase":
             ins, ir, iw = _col(headers, "阶段", "phase"), _col(headers, "起止", "时间", "when"), _col(headers, "重点", "focus")
+            ist = _col(headers, "步骤", "step")
+            iac = _col(headers, "行动", "action")
             for r in rows:
                 span = _cell(r, ir if ir >= 0 else 1)
+                if _looks_date(_cell(r, 0)) and not iso_date(span, year):
+                    span = _cell(r, 0)
                 parts = re.split(r"\s*(?:至|到|~)\s*", span)
                 start = iso_date(parts[0], year) if parts else ""
                 end = iso_date(parts[-1], year) if len(parts) > 1 else start
-                phases.append({"name": _cell(r, ins if ins >= 0 else 0), "start": start, "end": end,
-                               "focus": _cell(r, iw if iw >= 0 else 2)})
+                name = _cell(r, ins if ins >= 0 else 0)
+                if _looks_date(name):
+                    name = _item_of(r, headers, ins if ins >= 0 else 0) or name
+                step = _cell(r, ist) if ist >= 0 else ""
+                phases.append({"name": name, "start": start, "end": end,
+                               "focus": _cell(r, iw if iw >= 0 else 2), "step": step,
+                               "action": _cell(r, iac) if iac >= 0 else ""})
+                if step:
+                    steps.append(step)
+        elif kind == "step":
+            ist, ii, idu = _col(headers, "步骤", "step"), _col(headers, "事项", "item", "工作"), _col(headers, "截止", "日期", "due")
+            for r in rows:
+                step = _cell(r, ist if ist >= 0 else 0)
+                if step and not _looks_date(step):
+                    steps.append(step)
+                item = _item_of(r, headers, ii if ii >= 0 else 1)
+                raw = _cell(r, idu) if idu >= 0 else ""
+                if item:
+                    deadlines.append({"item": item, "due": iso_date(raw, year), "due_raw": raw, "owner": "",
+                                      "action": step, "phase": "", "status": ""})
+                    if raw and iso_date(raw, year):
+                        source_deadlines.append(raw)
         elif kind == "deadline":
             ii, idu, io_ = _col(headers, "事项", "item", "工作"), _col(headers, "截止", "期限", "日期", "due"), _col(headers, "负责", "owner")
+            iac, ist, iph = _col(headers, "行动", "action"), _col(headers, "步骤", "step"), _col(headers, "阶段", "phase")
             for r in rows:
                 raw = _cell(r, idu if idu >= 0 else 1)
+                if not iso_date(raw, year):
+                    raw = next((c for c in r if iso_date(c, year)), raw)
                 due = iso_date(raw, year)
-                item = _cell(r, ii if ii >= 0 else 0)
-                if raw:
+                item = _item_of(r, headers, ii if ii >= 0 else 0)
+                if not item:
+                    continue
+                if raw and due:
                     source_deadlines.append(raw)
-                deadlines.append({"item": item, "due": due, "due_raw": raw, "owner": _cell(r, io_ if io_ >= 0 else 2)})
+                deadlines.append({"item": item, "due": due, "due_raw": raw if due else "",
+                                  "owner": _cell(r, io_ if io_ >= 0 else 2) if io_ >= 0 else "",
+                                  "action": _cell(r, iac) if iac >= 0 else "",
+                                  "phase": _cell(r, iph) if iph >= 0 else "",
+                                  "status": ""})
         elif kind == "criteria":
             ii, ic, ie = _col(headers, "事项", "item"), _col(headers, "标准", "criteria"), _col(headers, "证据", "evidence")
             for r in rows:
-                criteria[_cell(r, ii if ii >= 0 else 0)] = {"target": _cell(r, ic if ic >= 0 else 1),
-                                                            "evidence": _cell(r, ie if ie >= 0 else 2)}
+                name = _item_of(r, headers, ii if ii >= 0 else 0)
+                if name:
+                    criteria[name] = {"target": _cell(r, ic if ic >= 0 else 1),
+                                      "evidence": _cell(r, ie if ie >= 0 else 2)}
         elif kind == "course":
             ii, ih, idu = _col(headers, "课程", "course"), _col(headers, "学时", "hours"), _col(headers, "截止", "日期", "due")
+            istatus = _col(headers, "状态", "结果", "status", "result")
             for r in rows:
                 raw = _cell(r, idu if idu >= 0 else 2)
-                courses.append({"item": _cell(r, ii if ii >= 0 else 0), "hours": _cell(r, ih if ih >= 0 else 1),
-                                "due": iso_date(raw, year), "due_raw": raw})
-                if raw:
+                status = _cell(r, istatus) if istatus >= 0 else ""
+                courses.append({"item": _item_of(r, headers, ii if ii >= 0 else 0), "hours": _cell(r, ih if ih >= 0 else 1),
+                                "due": iso_date(raw, year), "due_raw": raw, "status": status,
+                                "done": _is_done_status(status)})
+                if raw and iso_date(raw, year) and not _is_done_status(status):
                     source_deadlines.append(raw)
         elif kind == "exam":
             ii, ip, idu = _col(headers, "考试", "exam"), _col(headers, "及格", "pass"), _col(headers, "截止", "日期", "due")
+            istatus = _col(headers, "状态", "结果", "成绩", "status", "result")
             for r in rows:
                 raw = _cell(r, idu if idu >= 0 else 2)
-                exams.append({"item": _cell(r, ii if ii >= 0 else 0), "pass": _cell(r, ip if ip >= 0 else 1),
-                              "due": iso_date(raw, year), "due_raw": raw})
-                if raw:
+                status = _cell(r, istatus) if istatus >= 0 else ""
+                score = _cell(r, ip if ip >= 0 else 1)
+                passed = _is_done_status(status) or (score.isdigit() and ip >= 0 and "及格" not in (headers[ip] if ip < len(headers) else ""))
+                exams.append({"item": _item_of(r, headers, ii if ii >= 0 else 0), "pass": score,
+                              "due": iso_date(raw, year), "due_raw": raw, "status": status, "done": passed})
+                if raw and iso_date(raw, year) and not passed:
                     source_deadlines.append(raw)
         elif kind == "done":
-            ii, idn, ir = _col(headers, "事项", "item"), _col(headers, "完成", "日期", "done"), _col(headers, "结果", "result")
+            ii, idn, ir = _col(headers, "事项", "item", "课程", "考试"), _col(headers, "完成", "日期", "done"), _col(headers, "结果", "状态", "result")
             for r in rows:
-                done.append({"item": _cell(r, ii if ii >= 0 else 0), "done": iso_date(_cell(r, idn if idn >= 0 else 1), year),
-                             "result": _cell(r, ir if ir >= 0 else 2)})
+                name = _item_of(r, headers, ii if ii >= 0 else 0)
+                if not name:
+                    continue
+                done.append({"item": name, "done": iso_date(_cell(r, idn if idn >= 0 else 1), year),
+                             "result": _cell(r, ir if ir >= 0 else 2) or "完成"})
+        elif kind == "other":
+            ii = _col(headers, "事项", "item", "工作", "任务", "步骤")
+            idu = _col(headers, "截止", "期限", "日期", "due")
+            if ii < 0:
+                continue
+            for r in rows:
+                item = _item_of(r, headers, ii)
+                raw = _cell(r, idu) if idu >= 0 else next((c for c in r if iso_date(c, year)), "")
+                if item:
+                    deadlines.append({"item": item, "due": iso_date(raw, year), "due_raw": raw if iso_date(raw, year) else "",
+                                      "owner": "", "action": "", "phase": "", "status": ""})
+                    if raw and iso_date(raw, year):
+                        source_deadlines.append(raw)
 
     by_item = {d["item"]: d for d in deadlines if d["item"]}
+    done_names = {d["item"] for d in done if d.get("item")}
     for extra in courses + exams:
-        if extra["item"] and extra["item"] not in by_item:
-            by_item[extra["item"]] = {"item": extra["item"], "due": extra["due"], "due_raw": extra["due_raw"], "owner": ""}
-            deadlines.append(by_item[extra["item"]])
-        elif extra["item"] in by_item and extra.get("due") and not by_item[extra["item"]].get("due"):
-            by_item[extra["item"]]["due"] = extra["due"]
+        name = extra.get("item") or ""
+        if not name:
+            continue
+        finished = bool(extra.get("done")) or name in done_names
+        if finished:
+            if name not in done_names:
+                done.append({"item": name, "done": extra.get("due") or "", "result": extra.get("status") or "已完成"})
+                done_names.add(name)
+            if name in by_item:
+                by_item[name]["done"] = True
+                by_item[name]["result"] = extra.get("status") or "已完成"
+            continue
+        if name not in by_item:
+            by_item[name] = {"item": name, "due": extra["due"], "due_raw": extra["due_raw"], "owner": "",
+                             "action": "", "phase": "", "status": extra.get("status") or ""}
+            deadlines.append(by_item[name])
+        elif extra.get("due") and not by_item[name].get("due"):
+            by_item[name]["due"] = extra["due"]
 
     people = _people(extracted)
     owner_default = next((p["name"] for p in people if p["role"] in ("新人", "name", "学员")), "")
@@ -322,28 +471,35 @@ def build_plan(extracted: dict) -> dict:
     seen = set()
     for d in deadlines:
         name = d["item"]
-        if not name or name in seen:
+        if not name or name in seen or _looks_date(name):
             continue
         seen.add(name)
         crit = criteria.get(name) or {}
         course = next((c for c in courses if c["item"] == name), None)
         exam = next((e for e in exams if e["item"] == name), None)
+        finished = bool(d.get("done")) or name in done_names or bool(course and course.get("done")) or bool(exam and exam.get("done"))
         target = crit.get("target") or ""
         if course and course.get("hours") and course["hours"] not in target:
             target = (target + "；" if target else "") + f"{course['hours']} 学时"
-        if exam and exam.get("pass") and exam["pass"] not in target:
+        if exam and exam.get("pass") and exam["pass"] not in target and not finished:
             target = (target + "；" if target else "") + f"不低于 {exam['pass']} 分"
         if not target:
             g = next((g for g in goals if g["capability"] and g["capability"][:2] in name), None)
             target = (g or {}).get("measure") or name
-        action = f"完成{name}"
-        if course:
-            action = f"参加{name}并签到"
-        if exam:
-            action = f"参加{name}并达到及格线"
+        action = d.get("action") or ""
+        if not action:
+            if finished:
+                action = f"完成{name}"
+            elif course:
+                action = f"参加{name}并签到"
+            elif exam:
+                action = f"参加{name}并达到及格线"
+            else:
+                action = f"完成{name}"
+        phase = d.get("phase") or _phase_of(d["due"], phases)
         items.append({
             "id": "",
-            "phase": _phase_of(d["due"], phases),
+            "phase": phase,
             "capability": _capability_of(name, goals),
             "item": name,
             "action": action,
@@ -352,19 +508,26 @@ def build_plan(extracted: dict) -> dict:
             "due": d["due"],
             "due_raw": d.get("due_raw") or "",
             "owner": d.get("owner") or owner_default,
-            "done": False,
-            "done_on": "",
-            "result": "",
+            "done": finished,
+            "done_on": next((x.get("done") or "" for x in done if x["item"] == name), d.get("due") if finished else ""),
+            "result": d.get("result") or next((x.get("result") or "" for x in done if x["item"] == name), "已完成" if finished else ""),
+            "status": "已完成" if finished else "未开始",
         })
 
     for d in done:
         if d["item"] in seen:
+            for row in items:
+                if row["item"] == d["item"]:
+                    row["done"] = True
+                    row["done_on"] = d.get("done") or row.get("done_on") or ""
+                    row["result"] = d.get("result") or row.get("result") or "完成"
+                    row["status"] = "已完成"
             continue
         seen.add(d["item"])
         items.append({
             "id": "",
-            "phase": phases[0]["name"] if phases else "入职与安全",
-            "capability": _capability_of(d["item"], goals) or "安全作业",
+            "phase": phases[0]["name"] if phases else "",
+            "capability": _capability_of(d["item"], goals),
             "item": d["item"],
             "action": f"完成{d['item']}",
             "target": d.get("result") or "完成",
@@ -375,6 +538,7 @@ def build_plan(extracted: dict) -> dict:
             "done": True,
             "done_on": d.get("done") or "",
             "result": d.get("result") or "完成",
+            "status": "已完成",
         })
 
     items.sort(key=lambda r: (r["due"] or "9999", r["item"]))
@@ -407,6 +571,7 @@ def build_plan(extracted: dict) -> dict:
         "people": people,
         "goals": goals,
         "phases": phases,
+        "steps": list(dict.fromkeys(s for s in steps if s)),
         "items": items,
         "done": done,
         "scenarios": scenarios,
@@ -535,23 +700,37 @@ def validate_wording(got: dict | None, plan: dict) -> tuple[dict | None, list[st
     return out, issues
 
 
-def ask_wording(plan: dict, ask=None, log=lambda t: None) -> tuple[dict, dict]:
+def _call_ask(ask, system, prompt, need, images=None):
+    if ask is None:
+        return None
+    try:
+        return ask(system, prompt, need, images) if images else ask(system, prompt, need)
+    except TypeError:
+        return ask(system, prompt, need)
+
+
+def ask_wording(plan: dict, ask=None, log=lambda t: None, request: str = "") -> tuple[dict, dict]:
     """Model words and groups. Two tries, then the rules. Returns (wording, report)."""
     base = fallback_wording(plan)
     report = {"model": "fallback", "tries": 0, "issues": []}
     if ask is None:
         return base, report
     payload = {
+        "request": request or "",
         "ids": [{"id": r["id"], "phase": r["phase"], "item": r["item"], "action": r["action"],
-                 "target": r["target"], "due": r["due"], "owner": r["owner"]} for r in plan["items"]],
+                 "target": r["target"], "due": r["due"], "owner": r["owner"], "status": r.get("status") or ""}
+                for r in plan["items"]],
         "people": plan["people"],
         "goals": plan["goals"],
+        "phases": plan.get("phases") or [],
+        "steps": plan.get("steps") or [],
         "scenarios": plan["scenarios"],
         "support": plan["support"],
         "schema": SCHEMA,
     }
     prompt = (
         "Word and group this plan. Do not change IDs, dates, owners or figures.\n"
+        + (f"User request:\n{request}\n\n" if request else "")
         + json.dumps(payload, ensure_ascii=False)
         + '\nJSON only: {"title":"","people":[],"capabilities":[],"scenarios":[],"actions":[],'
         '"support":[],"groups":[{"phase":"","ids":[]}],"wording":{"P01":{"item":"","action":"","target":""}}}'
@@ -560,11 +739,12 @@ def ask_wording(plan: dict, ask=None, log=lambda t: None) -> tuple[dict, dict]:
     for n in range(2):
         report["tries"] = n + 1
         try:
-            raw = ask(SYSTEM, prompt if n == 0 else prompt + "\nLast answer failed: " + "; ".join(last_issues[:6]), "plan")
+            raw = _call_ask(ask, SYSTEM, prompt if n == 0 else prompt + "\nLast answer failed: " + "; ".join(last_issues[:6]), "title")
         except Exception as e:
-            last_issues = [f"ask failed: {type(e).__name__}"]
+            last_issues = [f"ask failed: {e}"]
             continue
-        got, issues = validate_wording(_as_obj(raw) if not isinstance(raw, dict) else raw, plan)
+        obj = raw.get("plan") if isinstance(raw, dict) and isinstance(raw.get("plan"), dict) else raw
+        got, issues = validate_wording(_as_obj(obj) if not isinstance(obj, dict) else obj, plan)
         last_issues = issues
         if got:
             report.update(model="model" if not issues else "model-repaired", issues=issues)
@@ -622,11 +802,11 @@ def _all_shapes(slide):
     yield from walk(slide.shapes)
 
 
-def _fit_size(text: str, width_emu: int, height_emu: int, size_pt: float) -> float:
-    """Shrink until the estimate fits. Floor 10.5 pt (about 14 px)."""
+def _fit_size(text: str, width_emu: int, height_emu: int, size_pt: float, floor: float = 9.0) -> float:
+    """Shrink until the estimate fits. Floor is 9 pt."""
     size = float(size_pt or 14)
     w_in, h_in = width_emu / 914400, height_emu / 914400
-    while size > 10.5:
+    while size > floor:
         # CJK ~ 1em, latin ~ 0.5em
         em = size / 72
         cols = max(1, int(w_in / max(em, 0.08)))
@@ -639,7 +819,7 @@ def _fit_size(text: str, width_emu: int, height_emu: int, size_pt: float) -> flo
         if lines_needed * em * 1.25 <= h_in + 0.02:
             return size
         size -= 0.5
-    return 10.5
+    return floor
 
 
 def _paint(sh, text: str) -> None:
@@ -664,7 +844,8 @@ def _card_key(text: str) -> str:
     t = text.strip()
     mapping = (("人员", "people"), ("people", "people"), ("能力", "capabilities"), ("capabilit", "capabilities"),
                ("场景", "scenarios"), ("scenario", "scenarios"), ("关键行动", "actions"), ("行动", "actions"),
-               ("action", "actions"), ("支持", "support"), ("support", "support"))
+               ("action", "actions"), ("支持", "support"), ("support", "support"),
+               ("步骤", "actions"), ("阶段", "phases"))
     low = t.lower()
     for needle, key in mapping:
         if needle in t or needle in low:
@@ -688,7 +869,70 @@ def action_list(plan: dict) -> list[dict]:
     return out
 
 
-def fill_deck(template: bytes, plan: dict) -> bytes:
+def _card_lines(key: str, words: dict, plan: dict, actions: list, used: set[str], limit: int) -> list[str]:
+    if key == "actions":
+        pool = [str(x.get("line") or x.get("name") or "") for x in actions]
+    elif key == "phases":
+        pool = [p.get("name") or "" for p in plan.get("phases") or []]
+    else:
+        pool = [str(x) for x in (words.get(key) or [])]
+    out = []
+    for t in pool:
+        t = str(t).strip()
+        if not t or t in used:
+            continue
+        used.add(t)
+        out.append(t)
+        if len(out) >= max(1, limit):
+            break
+    return out
+
+
+def _unused_lines(plan: dict, words: dict, used: set[str], limit: int) -> list[str]:
+    pool = []
+    for r in plan.get("items") or []:
+        pool.append(f"{r['id']} {r['item']}")
+    pool.extend(str(x) for x in (words.get("actions") or []))
+    pool.extend(p.get("name") or "" for p in plan.get("phases") or [])
+    pool.extend(plan.get("steps") or [])
+    out = []
+    for t in pool:
+        t = str(t).strip()
+        if not t or t in used or t == words.get("title"):
+            continue
+        used.add(t)
+        out.append(t)
+        if len(out) >= max(1, limit):
+            break
+    return out
+
+
+def _llm_cards(ask, page, asked, plan, words, log=lambda t: None) -> dict:
+    if ask is None:
+        return {}
+    from . import same_map
+    _, _, say = same_map.ask(page)
+    facts = [{"id": r["id"], "item": r["item"], "action": r["action"], "phase": r["phase"],
+              "due": r.get("due_show") or r.get("due"), "status": r.get("status")} for r in plan.get("items") or []]
+    prompt = (
+        "Fill these template cards from the plan. Do not keep the template's old sentences. "
+        "No two cards share the same lines. Do not repeat the title on every card.\n"
+        + say + "\nCards:\n" + json.dumps(asked, ensure_ascii=False)
+        + "\nPlan:\n" + json.dumps({"title": words.get("title"), "facts": facts,
+                                    "people": words.get("people"), "steps": plan.get("steps")}, ensure_ascii=False)
+        + '\nJSON only: {"cards": {"name+lines": {"name": "", "lines": [""], "src": []}}}'
+    )
+    try:
+        raw = _call_ask(ask, SYSTEM, prompt, "cards")
+    except Exception as e:
+        log(f"card fill failed: {e}")
+        return {}
+    if isinstance(raw, dict) and isinstance(raw.get("cards"), dict):
+        return raw["cards"]
+    return {}
+
+
+def fill_deck(template: bytes, plan: dict, ask=None, log=lambda t: None) -> bytes:
     """Fill dense sample pages through same_map cards. The action list feeds the action cards."""
     from . import deck_like as DL
     from . import same_map
@@ -699,6 +943,7 @@ def fill_deck(template: bytes, plan: dict) -> bytes:
     words = plan.get("words") or fallback_wording(plan)
     actions = plan.get("actions") or action_list(plan)
     pages = []
+    used: set[str] = set()
     for page in sample.pages:
         slots = {}
         m = page.get("map")
@@ -706,15 +951,31 @@ def fill_deck(template: bytes, plan: dict) -> bytes:
             _, asked, _ = same_map.ask(page)
             by = {x.id: x for x in page["slots"]}
             cards = {}
+            unknown = []
             for spec, (a, _b) in zip(asked, m["cards"]):
                 label = " ".join(by[a].was).strip()
                 key = _card_key(label)
-                if key == "actions":
-                    lines = [str(x.get("line") or x.get("name") or "") for x in actions]
-                else:
-                    lines = [str(x) for x in (words.get(key) or [])]
-                lines = [t for t in lines if t][: max(1, spec["lines_max"])] or [words["title"]]
-                cards[spec["card"]] = {"name": label[: spec["name_max_chars"]], "lines": lines, "src": []}
+                if not key:
+                    unknown.append((spec, a, label))
+                    continue
+                lines = _card_lines(key, words, plan, actions, used, spec["lines_max"])
+                if not lines:
+                    lines = _unused_lines(plan, words, used, spec["lines_max"])
+                name = label[: spec["name_max_chars"]] if _card_key(label) else (lines[0][: spec["name_max_chars"]] if lines else label)
+                cards[spec["card"]] = {"name": name, "lines": lines or [name], "src": []}
+            if unknown:
+                filled = _llm_cards(ask, page, [s for s, _a, _l in unknown], plan, words, log)
+                for spec, _a, label in unknown:
+                    got = filled.get(spec["card"]) if isinstance(filled.get(spec["card"]), dict) else {}
+                    lines = [str(x).strip() for x in (got.get("lines") or []) if str(x).strip() and str(x).strip() not in used]
+                    for t in lines:
+                        used.add(t)
+                    if not lines:
+                        lines = _unused_lines(plan, words, used, spec["lines_max"])
+                    name = str(got.get("name") or "").strip()
+                    if not name or name == words.get("title") or HAS_XX.search(name) or name == label:
+                        name = (lines[0] if lines else label)[: spec["name_max_chars"]]
+                    cards[spec["card"]] = {"name": name[: spec["name_max_chars"]], "lines": (lines or [name])[: spec["lines_max"]], "src": []}
             slots = same_map.spread(page, {"slots": {}, "cards": cards}).get("slots") or {}
         for x in page["slots"]:
             if x.id in slots:
@@ -722,10 +983,13 @@ def fill_deck(template: bytes, plan: dict) -> bytes:
             look = x.order[0] if x.order else "a"
             if x.kind == "text":
                 was = (x.was[0] if x.was else "")
-                if x.id == page.get("title") or "计划" in was or "plan" in was.lower() or was.lower().startswith("xx"):
+                if x.id == page.get("title") or "计划" in was or "plan" in was.lower() or was.lower().startswith("xx") or HAS_XX.search(was):
                     text = words["title"] if page["n"] == 1 else words["title"] + " · 计划"
+                elif _card_key(was):
+                    text = was
                 else:
-                    text = was if was and not HAS_XX.search(was) else words["title"]
+                    extra = _unused_lines(plan, words, used, 1)
+                    text = extra[0] if extra else (words.get("title") or was)
                 slots[x.id] = [{"look": look, "text": text}]
             elif x.kind == "table":
                 slots[x.id] = [{"like": i, "keep": True} for i in range(len(x.was))]
@@ -733,58 +997,97 @@ def fill_deck(template: bytes, plan: dict) -> bytes:
     return _swap_table(DL.build(sample, pages, {}, "zh"), plan)
 
 
-def _swap_table(blob: bytes, plan: dict) -> bytes:
-    """Write plan rows into the template table. Row heights and fills stay as the sample."""
-    from pptx import Presentation
+def _cell_write(cell, text: str, size_pt: float) -> None:
+    """Replace every paragraph. Template residue does not stay."""
     from pptx.util import Pt
+    cell.text = text or ""
+    for p in cell.text_frame.paragraphs:
+        for run in p.runs:
+            run.font.size = Pt(max(9.0, size_pt))
+
+
+def _split_fit(text: str, width_emu: int, height_emu: int, size_pt: float) -> tuple[str, float]:
+    size = _fit_size(text, width_emu, height_emu, size_pt, 9.0)
+    if size > 9.0 or not text:
+        return text, size
+    # still tight at 9 pt: break long lines so the cell can wrap
+    w_in = max(0.3, width_emu / 914400)
+    cols = max(4, int(w_in / (9.0 / 72)))
+    parts, buf, n = [], [], 0
+    for ch in text:
+        buf.append(ch)
+        n += 1 if ord(ch) > 0x2E80 else 0.55
+        if n >= cols:
+            parts.append("".join(buf))
+            buf, n = [], 0
+    if buf:
+        parts.append("".join(buf))
+    return "\n".join(parts), 9.0
+
+
+def _row_vals(row: dict) -> dict:
+    due = row.get("due_show") or row.get("due") or ""
+    return {
+        "id": row.get("id") or "",
+        "phase": row.get("phase") or "",
+        "step": row.get("step") or row.get("phase") or "",
+        "item": row.get("item") or "",
+        "action": row.get("action") or "",
+        "target": row.get("target") or "",
+        "due": due,
+        "status": row.get("status") or ("已完成" if row.get("done") else "未开始"),
+        "owner": row.get("owner") or "",
+        "evidence": row.get("evidence") or "",
+        "capability": row.get("capability") or "",
+    }
+
+
+def _swap_table(blob: bytes, plan: dict) -> bytes:
+    """Write plan rows into the template table. Map by header meaning. Fit down to 9 pt. No residue."""
+    from pptx import Presentation
 
     prs = Presentation(io.BytesIO(blob))
     items = plan.get("items") or []
+    H = prs.slide_height
     for sl in prs.slides:
         for sh in _all_shapes(sl):
             if not (getattr(sh, "has_table", False) and sh.has_table):
                 continue
             tbl = sh.table
             heads = [c.text.strip() for c in tbl.rows[0].cells]
-
-            def idx(*names, default):
-                for i, h in enumerate(heads):
-                    if any(n.lower() in h.lower() for n in names):
-                        return i
-                return default if default < len(heads) else 0
-
-            cols = {
-                "id": idx("编号", "id", default=0),
-                "phase": idx("阶段", "phase", default=1),
-                "item": idx("事项", "item", default=2),
-                "action": idx("行动", "action", default=3),
-                "target": idx("目标", "target", "衡量", default=4),
-                "due": idx("截止", "日期", "due", default=5),
-            }
+            mapped = _header_map(heads)
+            # leftover template columns with no meaning still get wiped, then filled from unused fields
+            unused = [k for k in ("id", "phase", "item", "action", "target", "due", "status") if k not in mapped]
+            for i, h in enumerate(heads):
+                if i not in mapped.values() and unused:
+                    mapped[unused.pop(0)] = i
+            need = 1 + len(items)
+            while len(tbl.rows) < need:
+                tbl._tbl.append(deepcopy(tbl.rows[len(tbl.rows) - 1]._tr))
+            room = min(int(sh.height or 0), int(H - (sh.top or 0) - 180000))
+            n_rows = max(len(tbl.rows), 1)
+            row_h = max(160000, int(room / n_rows)) if room > 0 else 200000
+            if (sh.top or 0) + row_h * n_rows > H - 80000:
+                row_h = max(140000, int((H - (sh.top or 0) - 80000) / n_rows))
+            for r in tbl.rows:
+                r.height = row_h
+            col_w = [int(c.width or 800000) for c in tbl.columns]
             for r_i, row in enumerate(items, 1):
                 if r_i >= len(tbl.rows):
                     break
-                due = row.get("due_show") or row.get("due") or ""
-                vals = {"id": row["id"], "phase": row["phase"], "item": row["item"], "action": row["action"],
-                        "target": row["target"], "due": due}
-                for key, c in cols.items():
-                    cell = tbl.cell(r_i, c)
-                    text = str(vals[key] or "")
-                    if cell.text_frame.paragraphs and cell.text_frame.paragraphs[0].runs:
-                        cell.text_frame.paragraphs[0].runs[0].text = text
-                        for run in cell.text_frame.paragraphs[0].runs[1:]:
-                            run.text = ""
-                    else:
-                        cell.text = text
-                    for p in cell.text_frame.paragraphs:
-                        for run in p.runs:
-                            if run.font.size is None or run.font.size.pt < 9:
-                                run.font.size = Pt(11)
+                vals = _row_vals(row)
+                for c in range(len(tbl.columns)):
+                    key = next((k for k, idx in mapped.items() if idx == c), "")
+                    text = str(vals.get(key) or "") if key else ""
+                    fitted, size = _split_fit(text, col_w[c] if c < len(col_w) else 800000, row_h, 11)
+                    _cell_write(tbl.cell(r_i, c), fitted, size)
             for r_i in range(len(items) + 1, len(tbl.rows)):
                 for c in range(len(tbl.columns)):
-                    cell = tbl.cell(r_i, c)
-                    if cell.text_frame.paragraphs and cell.text_frame.paragraphs[0].runs:
-                        cell.text_frame.paragraphs[0].runs[0].text = ""
+                    _cell_write(tbl.cell(r_i, c), "", 11)
+            # header residue: keep header words, drop xx
+            for c, h in enumerate(heads):
+                if HAS_XX.search(h) or PLACEHOLDER.match(h or ""):
+                    _cell_write(tbl.cell(0, c), "", 12)
     out = io.BytesIO()
     prs.save(out)
     return out.getvalue()
@@ -792,7 +1095,6 @@ def _swap_table(blob: bytes, plan: dict) -> bytes:
 
 def fill_pptx(template: bytes, plan: dict) -> bytes:
     from pptx import Presentation
-    from pptx.util import Pt
 
     prs = Presentation(io.BytesIO(template))
     words = plan.get("words") or fallback_wording(plan)
@@ -824,79 +1126,36 @@ def fill_pptx(template: bytes, plan: dict) -> bytes:
         elif last_key:
             bodies[last_key] = sh
             last_key = ""
+        elif t and not _card_key(t) and sh.top is not None and sh.top >= prs.slide_height * 0.15:
+            bodies.setdefault(f"slot-{len(bodies)}", sh)
 
     def block(key):
         lines = words.get(key) or []
         return "\n".join(str(x) for x in lines[:8])
 
+    used_lines = set()
+    spare = [f"{r['id']} {r['item']}" for r in plan.get("items") or []]
     for key, sh in bodies.items():
-        _paint(sh, block(key) or words["title"])
+        text = block(key) if not str(key).startswith("slot-") else ""
+        if not text:
+            text = next((s for s in spare if s not in used_lines), "")
+        if text:
+            used_lines.add(text)
+            _paint(sh, text)
 
-    # leftover xx on page 1
+    # leftover xx or old template sentences on page 1
     for sh in _all_shapes(slides[0]):
         t = _shape_text(sh)
         if t and (PLACEHOLDER.match(t) or HAS_XX.search(t)):
-            _paint(sh, words["title"] if sh.top < prs.slide_height * 0.15 else block("actions"))
+            _paint(sh, words["title"] if sh.top < prs.slide_height * 0.15 else (block("actions") or words["title"]))
 
     # page 2: title + table
-    table_sh = None
     for sh in _all_shapes(slides[1]):
         t = _shape_text(sh)
         if getattr(sh, "has_table", False) and sh.has_table:
-            table_sh = sh
-        elif t and (HAS_XX.search(t) or "计划" in t or "plan" in t.lower() or sh.top < prs.slide_height * 0.15):
+            continue
+        if t and (HAS_XX.search(t) or "计划" in t or "plan" in t.lower() or sh.top < prs.slide_height * 0.15):
             _paint(sh, words["title"] + " · 计划")
-
-    items = plan["items"]
-    if table_sh is not None:
-        tbl = table_sh.table
-        heads = [c.text.strip() for c in tbl.rows[0].cells]
-        # grow rows if the template is short
-        need = 1 + len(items)
-        while len(tbl.rows) < need:
-            tbl._tbl.append(deepcopy(tbl.rows[len(tbl.rows) - 1]._tr))
-        # map columns
-        def idx(*names, default):
-            for i, h in enumerate(heads):
-                if any(n.lower() in h.lower() for n in names):
-                    return i
-            return default if default < len(heads) else 0
-
-        cols = {
-            "id": idx("编号", "id", default=0),
-            "phase": idx("阶段", "phase", default=1),
-            "item": idx("事项", "item", default=2),
-            "action": idx("行动", "action", default=3),
-            "target": idx("目标", "target", "衡量", default=4),
-            "due": idx("截止", "日期", "due", default=5),
-        }
-        for r_i, row in enumerate(items, 1):
-            if r_i >= len(tbl.rows):
-                break
-            due = row.get("due_show") or row["due"]
-            vals = {"id": row["id"], "phase": row["phase"], "item": row["item"], "action": row["action"],
-                    "target": row["target"], "due": due}
-            for key, c in cols.items():
-                cell = tbl.cell(r_i, c)
-                cell.text = str(vals[key] or "")
-                for p in cell.text_frame.paragraphs:
-                    for run in p.runs:
-                        if run.font.size is None:
-                            run.font.size = Pt(11)
-        for r_i in range(len(items) + 1, len(tbl.rows)):
-            for c in range(len(tbl.columns)):
-                tbl.cell(r_i, c).text = ""
-        n_rows = len(tbl.rows)
-        room = min(table_sh.height, prs.slide_height - table_sh.top - 180000)
-        row_h = max(180000, int(room / max(n_rows, 1)))
-        for r in tbl.rows:
-            r.height = row_h
-        font_pt = 10.5 if n_rows > 10 else 12
-        for r in tbl.rows:
-            for cell in r.cells:
-                for p in cell.text_frame.paragraphs:
-                    for run in p.runs:
-                        run.font.size = Pt(font_pt)
 
     for sh in _all_shapes(slides[1]):
         t = _shape_text(sh)
@@ -905,7 +1164,7 @@ def fill_pptx(template: bytes, plan: dict) -> bytes:
 
     out = io.BytesIO()
     prs.save(out)
-    return out.getvalue()
+    return _swap_table(out.getvalue(), plan)
 
 
 def _kept_shapes(pptx: bytes, tmpl: bytes | None) -> list[str]:
@@ -933,6 +1192,66 @@ def _kept_shapes(pptx: bytes, tmpl: bytes | None) -> list[str]:
     return fails
 
 
+def leftover_template(pptx: bytes, template: bytes | None, plan: dict) -> list[str]:
+    """Template body sentences that are still on the filled deck."""
+    if not template:
+        return []
+    from pptx import Presentation
+    src, out = Presentation(io.BytesIO(template)), Presentation(io.BytesIO(pptx))
+    keep = set()
+    for r in plan.get("items") or []:
+        keep.update(str(r.get(k) or "") for k in ("id", "item", "action", "phase", "target", "status"))
+    words = plan.get("words") or {}
+    keep.add(str(words.get("title") or plan.get("title") or ""))
+    for key in ("people", "capabilities", "scenarios", "actions", "support"):
+        keep.update(str(x) for x in (words.get(key) or []))
+    fails = []
+    for i, (a, b) in enumerate(zip(src.slides, out.slides), 1):
+        olds = []
+        for sh in _all_shapes(a):
+            t = _shape_text(sh)
+            if t and len(t) >= 4 and not _card_key(t) and t not in keep and not HAS_XX.search(t):
+                olds.append(t)
+            if getattr(sh, "has_table", False) and sh.has_table:
+                for ri, row in enumerate(sh.table.rows):
+                    if ri == 0:
+                        continue
+                    for cell in row.cells:
+                        ct = cell.text.strip()
+                        if ct and len(ct) >= 2 and ct not in keep and not HAS_XX.search(ct) and not PLACEHOLDER.match(ct):
+                            olds.append(ct)
+        now = []
+        for sh in _all_shapes(b):
+            t = _shape_text(sh)
+            if t:
+                now.append(t)
+            if getattr(sh, "has_table", False) and sh.has_table:
+                for row in sh.table.rows:
+                    now.extend(c.text.strip() for c in row.cells if c.text.strip())
+        blob = "\n".join(now)
+        for t in olds:
+            if t in blob and t not in keep:
+                fails.append(f"slide {i}: leftover template \"{t[:30]}\"")
+    return fails
+
+
+def invented_evidence(pptx: bytes, xlsx: bytes, plan: dict) -> list[str]:
+    """Evidence words on the files that the source plan does not hold."""
+    from . import require as RQ
+    allowed = set()
+    for r in plan.get("items") or []:
+        for k in ("evidence", "target", "result", "item", "action"):
+            if r.get(k):
+                allowed.add(str(r[k]))
+    blob = RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx)
+    fails = []
+    for m in re.finditer(r"证据[:：]\s*(\S+)", blob):
+        bit = m.group(1)
+        if bit and not any(bit in a or a in bit for a in allowed):
+            fails.append(f"invented evidence {bit}")
+    return fails
+
+
 def leftover_placeholders(blob: bytes) -> list[str]:
     from pptx import Presentation
     found = []
@@ -956,6 +1275,53 @@ NAVY_HEX = "1F4E79"
 PALE_HEX = "E8F0F8"
 
 
+def _xlsx_cols(plan: dict, lang: str = "zh") -> tuple[tuple[str, ...], list[str]]:
+    zh = lang != "en"
+    asked = [str(c).strip() for c in (plan.get("xlsx_cols") or []) if str(c).strip()]
+    if asked:
+        vis = tuple(asked)
+    else:
+        vis = PLAN_COLS if zh else PLAN_COLS_EN
+        if plan.get("show_quarter"):
+            vis = tuple(("季度" if c in ("截止日期", "Due date") else c) for c in vis)
+    hidden = ["截止日期", "证据", "负责人", "可衡量目标", "能力"] if zh else ["Due date", "Evidence", "Owner", "Measurable target", "Capability"]
+    hidden = [h for h in hidden if h not in vis]
+    return vis, hidden
+
+
+def _xlsx_value(row: dict, header: str, plan: dict):
+    h = header or ""
+    due = row.get("due") or ""
+    show = row.get("due_show") or due
+    if h in ("ID", "编号", "序号"):
+        return row.get("id") or ""
+    if h in ("阶段", "Phase"):
+        return row.get("phase") or ""
+    if h in ("步骤", "Step"):
+        return row.get("step") or row.get("phase") or ""
+    if h in ("能力", "Capability"):
+        return row.get("capability") or ""
+    if h in ("事项", "Item"):
+        return row.get("item") or ""
+    if h in ("行动", "Action"):
+        return row.get("action") or ""
+    if h in ("可衡量目标", "Measurable target", "目标"):
+        return row.get("target") or ""
+    if h in ("证据", "Evidence"):
+        return row.get("evidence") or ""
+    if h in ("季度", "Quarter"):
+        return show if plan.get("show_quarter") else (due or None)
+    if h in ("截止日期", "Due date", "日期"):
+        if plan.get("show_quarter"):
+            return show or None
+        return due or None
+    if h in ("负责人", "Owner"):
+        return row.get("owner") or ""
+    if h in ("状态", "Status"):
+        return row.get("status") or ("已完成" if row.get("done") else "未开始")
+    return row.get("item") or ""
+
+
 def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
     """One workbook: plan sheet, then one tracking sheet linked by ID formulas."""
     import openpyxl
@@ -967,7 +1333,7 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
 
     zh = lang != "en"
     plan_name, track_name = ("计划", "跟踪") if zh else ("Plan", "Track")
-    cols = PLAN_COLS if zh else PLAN_COLS_EN
+    cols, hidden = _xlsx_cols(plan, lang)
     tcols = TRACK_COLS if zh else TRACK_COLS_EN
     statuses = STATUSES if zh else STATUSES_EN
     done_word, late_word, on_word = (("已完成", "延期", "按时") if zh else ("Done", "Late", "On time"))
@@ -989,26 +1355,40 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
 
     ws["A1"] = plan.get("words", {}).get("title") or plan.get("title") or ("计划" if zh else "Plan")
     ws["A1"].font = Font(name="Microsoft YaHei", bold=True, size=16, color=NAVY_HEX)
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(cols))
-    for c, name in enumerate(cols, 1):
+    all_cols = list(cols) + hidden
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max(1, len(cols)))
+    for c, name in enumerate(all_cols, 1):
         cell = ws.cell(2, c, name)
         cell.font, cell.fill, cell.alignment, cell.border = head_font, head_fill, wrap, thin
+    due_col = next((i for i, h in enumerate(all_cols, 1) if h in ("截止日期", "Due date", "日期", "季度", "Quarter")), 0)
+    iso_col = next((i for i, h in enumerate(all_cols, 1) if h in ("截止日期", "Due date") and i > len(cols)), 0) or due_col
     for i, row in enumerate(plan["items"], 3):
-        vals = [row["id"], row["phase"], row["capability"], row["item"], row["action"],
-                row["target"], row["evidence"], row["due"], row["owner"]]
-        for c, v in enumerate(vals, 1):
-            cell = ws.cell(i, c, v)
+        for c, name in enumerate(all_cols, 1):
+            v = _xlsx_value(row, name, plan)
+            if name in ("截止日期", "Due date") and not plan.get("show_quarter"):
+                v = row.get("due") or None
+            cell = ws.cell(i, c, v if v not in ("",) else (None if name in ("截止日期", "Due date", "日期") else v))
             cell.font, cell.alignment, cell.border = body_font, wrap, thin
             if i % 2 == 0:
                 cell.fill = pale
-        if row.get("due"):
-            ws.cell(i, 8).number_format = "YYYY-MM-DD"
-            ws.cell(i, 8).value = row["due"]
+        if due_col and row.get("due") and not plan.get("show_quarter") and all_cols[due_col - 1] in ("截止日期", "Due date"):
+            ws.cell(i, due_col).number_format = "YYYY-MM-DD"
+            ws.cell(i, due_col).value = row["due"]
+        elif due_col and not row.get("due") and not row.get("due_show"):
+            ws.cell(i, due_col).value = None
+        if iso_col and iso_col != due_col:
+            ws.cell(i, iso_col).value = row.get("due") or None
+            if row.get("due"):
+                ws.cell(i, iso_col).number_format = "YYYY-MM-DD"
     last = 2 + len(plan["items"])
-    widths = (8, 14, 14, 18, 22, 28, 14, 14, 12)
-    for i, w in enumerate(widths, 1):
-        ws.column_dimensions[get_column_letter(i)].width = w
-    ws.auto_filter.ref = f"A2:I{last}"
+    for i, name in enumerate(all_cols, 1):
+        letter = get_column_letter(i)
+        ws.column_dimensions[letter].width = 14 if i > 1 else 8
+        if i > len(cols):
+            ws.column_dimensions[letter].hidden = True
+            ws.column_dimensions[letter].outlineLevel = 1
+    ws.sheet_properties.outlinePr.summaryRight = True
+    ws.auto_filter.ref = f"A2:{get_column_letter(len(cols))}{last}"
     ws.freeze_panes = "A3"
     ws.page_setup.orientation = "landscape"
     ws.page_setup.fitToPage = True
@@ -1027,23 +1407,38 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
         cell = tr.cell(2, c, name)
         cell.font, cell.fill, cell.alignment, cell.border = head_font, head_fill, wrap, thin
     n = len(plan["items"])
+    id_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("ID", "编号", "序号")), 1))
+    item_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("事项", "Item")), 4 if len(all_cols) >= 4 else 1))
+    phase_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("阶段", "Phase", "步骤", "Step")), 2 if len(all_cols) >= 2 else 1))
+    iso_letter = get_column_letter(iso_col or due_col or 8)
     for i, row in enumerate(plan["items"], 3):
         src = i  # plan sheet data starts at row 3 as well
-        tr.cell(i, 1, f"={plan_name}!A{src}")
-        tr.cell(i, 2, f"={plan_name}!D{src}")
-        tr.cell(i, 3, f"={plan_name}!H{src}")
-        status = done_word if row.get("done") else open_word
+        tr.cell(i, 1, f"={plan_name}!{id_letter}{src}")
+        tr.cell(i, 2, f"={plan_name}!{item_letter}{src}")
+        if plan.get("show_quarter"):
+            tr.cell(i, 3, row.get("due_show") or None)
+        else:
+            tr.cell(i, 3, f"={plan_name}!{iso_letter}{src}")
+        status = done_word if row.get("done") else (row.get("status") or open_word)
         tr.cell(i, 4, status)
-        tr.cell(i, 5, row.get("done_on") or None)
+        done_on = row.get("done_on") or None
+        if plan.get("show_quarter") and done_on:
+            from . import require as RQ
+            done_on = RQ.quarter_of(str(done_on))
+        tr.cell(i, 5, done_on)
         tr.cell(i, 6, row.get("result") or None)
         tr.cell(i, 7, row.get("evidence") if row.get("done") else None)
-        # on-time: blank until a completion date is filled; done work already has a date
-        tr.cell(i, 8, f'=IF(E{i}="","",IF(E{i}<=C{i},"{on_word}","{late_word}"))')
+        # on-time: blank until a completion date is filled; empty due stays blank, never 0
+        tr.cell(i, 8, f'=IF(OR(E{i}="",C{i}=""),"",IF(E{i}<=C{i},"{on_word}","{late_word}"))')
         for c in range(1, 9):
             cell = tr.cell(i, c)
             cell.font, cell.alignment, cell.border = body_font, wrap, thin
-        tr.cell(i, 3).number_format = "YYYY-MM-DD"
-        tr.cell(i, 5).number_format = "YYYY-MM-DD"
+        if row.get("due"):
+            tr.cell(i, 3).number_format = "YYYY-MM-DD"
+        else:
+            tr.cell(i, 3).value = f'=IF({plan_name}!{iso_letter}{src}="","",{plan_name}!{iso_letter}{src})'
+        if row.get("done_on"):
+            tr.cell(i, 5).number_format = "YYYY-MM-DD"
     tlast = 2 + n
     dv = DataValidation(type="list", formula1='"' + ",".join(statuses) + '"', allow_blank=False)
     dv.error = "Pick a status from the list"
@@ -1065,8 +1460,8 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
         tr.cell(i, 10, phase).font = body_font
         tr.cell(i, 10).border = thin
         # count done rows of this phase: plan phase col B, track status col D
-        tr.cell(i, 11, f'=COUNTIFS({plan_name}!$B$3:$B${last},J{i},{track_name}!$D$3:$D${tlast},"{done_word}")')
-        tr.cell(i, 12, f'=IF(COUNTIF({plan_name}!$B$3:$B${last},J{i})=0,"",K{i}/COUNTIF({plan_name}!$B$3:$B${last},J{i}))')
+        tr.cell(i, 11, f'=COUNTIFS({plan_name}!${phase_letter}$3:${phase_letter}${last},J{i},{track_name}!$D$3:$D${tlast},"{done_word}")')
+        tr.cell(i, 12, f'=IF(COUNTIF({plan_name}!${phase_letter}$3:${phase_letter}${last},J{i})=0,"",K{i}/COUNTIF({plan_name}!${phase_letter}$3:${phase_letter}${last},J{i}))')
         tr.cell(i, 11).font = tr.cell(i, 12).font = body_font
         tr.cell(i, 11).border = tr.cell(i, 12).border = thin
         tr.cell(i, 12).number_format = "0%"
@@ -1291,8 +1686,8 @@ def _eval_xlsx(blob: bytes) -> list[str]:
         fails.append("tracking sheet missing")
         return fails
     plan, track = wb[wb.sheetnames[0]], wb[wb.sheetnames[1]]
-    headers = [plan.cell(2, c).value for c in range(1, 10)]
-    if headers[0] != "ID":
+    headers = [plan.cell(2, c).value for c in range(1, 16) if plan.cell(2, c).value]
+    if not headers or headers[0] not in ("ID", "编号", "序号"):
         fails.append("plan header")
     ids = []
     r = 3
@@ -1329,6 +1724,9 @@ def _eval_xlsx(blob: bytes) -> list[str]:
         ontime = str(track.cell(i, 8).value or "")
         if not ontime.startswith("=IF("):
             fails.append("on-time formula missing")
+        due = track.cell(i, 3).value
+        if due in (0, "0"):
+            fails.append("empty deadline written as 0")
     return fails
 
 
@@ -1338,10 +1736,15 @@ def deadline_once(plan: dict, xlsx: bytes) -> list[str]:
     fails = []
     wb = openpyxl.load_workbook(io.BytesIO(xlsx))
     ws = wb[wb.sheetnames[0]]
+    heads = [str(ws.cell(2, c).value or "") for c in range(1, 20)]
+    due_cols = [i for i, h in enumerate(heads, 1) if h in ("截止日期", "Due date", "日期", "季度", "Quarter")]
     dues = []
     r = 3
     while ws.cell(r, 1).value:
-        dues.append(str(ws.cell(r, 8).value or "")[:10])
+        for c in due_cols or [8]:
+            v = ws.cell(r, c).value
+            if v not in (None, "", 0, "0"):
+                dues.append(str(v)[:10] if not plan.get("show_quarter") else str(v))
         r += 1
     open_dues = [row["due"] for row in plan["items"] if not row.get("done")]
     for d in plan.get("source_deadlines") or []:
@@ -1352,13 +1755,20 @@ def deadline_once(plan: dict, xlsx: bytes) -> list[str]:
         n = open_dues.count(iso)
         if n != 1:
             fails.append(f"deadline {iso} appears {n} times")
-        if iso not in dues:
+        shown = iso
+        if plan.get("show_quarter"):
+            from . import require as RQ
+            shown = RQ.quarter_of(iso)
+        if iso not in dues and shown not in dues and iso[:10] not in dues:
             fails.append(f"deadline {iso} missing from xlsx")
+    if any(v in (0, "0") for v in dues):
+        fails.append("empty deadline written as 0")
     return fails
 
 
-def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None) -> dict:
+def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None, request: str = "") -> dict:
     """Metrology: PNG overflow/overlap/contrast, xlsx formulas, deadlines once, no xx."""
+    from . import require as RQ
     from . import same_fidelity as F
     fails = []
     pngs = raster_pptx(pptx)
@@ -1373,6 +1783,8 @@ def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None) ->
         fails.extend(f"page {i} {f}" for f in page_fails)
     fails.extend(_shape_overflow(pptx))
     fails.extend(leftover_placeholders(pptx))
+    fails.extend(leftover_template(pptx, template, plan))
+    fails.extend(invented_evidence(pptx, xlsx, plan))
     fails.extend(_under_9pt(pptx))
     fails.extend(_kept_shapes(pptx, template))
     fails.extend(_eval_xlsx(xlsx))
@@ -1381,7 +1793,16 @@ def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None) ->
     from . import same_map
     fails.extend(f"page {n}: \"{a}\" and \"{b}\" printed over each other"
                  for n, a, b, deep in same_map.clashes(DL.Sample(pptx), DL.height, DL.width, DL._side) if deep >= 1)
-    return {"ok": not fails, "fails": fails, "pages": pages, "pngs": len(pngs)}
+    if request:
+        names = [p.get("name") or "" for p in plan.get("people") or [] if p.get("name") and p.get("name") != p.get("role")]
+        fails.extend(RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), RQ.parse(request), names, ["pptx", "xlsx"]))
+    fid = {"score": None, "ok": True}
+    if template and pngs:
+        try:
+            fid = F.compare_pages(raster_pptx(template), pngs, see=None)
+        except Exception as e:
+            fid = {"score": None, "ok": True, "why": str(e)}
+    return {"ok": not fails, "fails": fails, "pages": pages, "pngs": len(pngs), "fidelity": fid}
 
 
 # ------------------------------------------------------------------ run
@@ -1391,9 +1812,17 @@ def default_ask():
     if not ai.ready()[0]:
         return None
 
-    def ask(system, prompt, need):
+    def ask(system, prompt, need, images=None):
         from . import kb_fill
-        return kb_fill.ask(system, prompt, 8000, need)
+        # need="plan" is not a key the wording prompt asks for. Accept title/wording/cards.
+        want = None if need in (None, "plan", "title") else need
+        got = kb_fill.ask(system, prompt, 8000, want, images)
+        if need in ("plan", "title") and isinstance(got, dict):
+            if isinstance(got.get("plan"), dict):
+                return got["plan"]
+            if any(k in got for k in ("title", "wording", "people", "cards", "slots")):
+                return got
+        return got
     return ask
 
 
@@ -1406,34 +1835,56 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
     plan = build_plan(extracted)
     if not plan["items"]:
         raise PlanPackError("no plan items found in the tables")
-    words, model_rep = ask_wording(plan, ask, log)
+    words, model_rep = ask_wording(plan, ask, log, request)
     plan = apply_wording(plan, words)
     plan = apply_request(plan, request)
     plan["actions"] = action_list(plan)
-    pptx = fill_deck(template, plan)
+    pptx = fill_deck(template, plan, ask, log)
     xlsx = build_xlsx(plan, lang)
-    report = gate(pptx, xlsx, plan, template)
+    report = gate(pptx, xlsx, plan, template, request)
+    if not report["ok"] and ask is not None:
+        pngs = raster_pptx(pptx)
+        bad = [p["n"] for p in report.get("pages") or [] if not p.get("ok")] or [1, 2]
+        shots = [pngs[n - 1] for n in bad if 0 < n <= len(pngs)]
+        prompt = (
+            "Fix the failing pages of this plan deck. Keep IDs, dates and source facts. "
+            "Do not keep template sentences. Do not repeat the title on every card.\n"
+            "Faults:\n" + "\n".join(f"- {f}" for f in (report.get("fails") or [])[:20])
+            + "\nThe attached pictures are the rendered failing pages.\n"
+            + json.dumps({"title": (plan.get("words") or {}).get("title"),
+                          "items": [{"id": r["id"], "item": r["item"], "action": r["action"]} for r in plan["items"]]},
+                         ensure_ascii=False)
+            + '\nJSON only: {"title":"","wording":{},"cards":{},"slots":{}}'
+        )
+        try:
+            raw = _call_ask(ask, SYSTEM, prompt, "title", shots)
+            obj = raw.get("plan") if isinstance(raw, dict) and isinstance(raw.get("plan"), dict) else raw
+            got, _issues = validate_wording(obj if isinstance(obj, dict) else _as_obj(obj), plan)
+            if got:
+                plan = apply_wording(plan, got)
+                plan = apply_request(plan, request)
+                plan["actions"] = action_list(plan)
+                model_rep = {**model_rep, "repair": "model"}
+        except Exception as e:
+            model_rep = {**model_rep, "repair_error": str(e)}
+        pptx = fill_deck(template, plan, ask, log)
+        xlsx = build_xlsx(plan, lang)
+        report = gate(pptx, xlsx, plan, template, request)
     if not report["ok"]:
-        # one deterministic repair: drop model wording, refill
-        plan = apply_wording(build_plan(extracted), fallback_wording(build_plan(extracted)))
+        # deterministic refill after the model repair
+        kept = plan.get("words")
+        plan = apply_wording(build_plan(extracted), kept or fallback_wording(build_plan(extracted)))
         plan = apply_request(plan, request)
         plan["actions"] = action_list(plan)
-        pptx = fill_deck(template, plan)
+        pptx = fill_deck(template, plan, ask, log)
         xlsx = build_xlsx(plan, lang)
-        report = gate(pptx, xlsx, plan, template)
+        report = gate(pptx, xlsx, plan, template, request)
     from . import require as RQ
     names = [p["name"] for p in extracted_people(extracted)]
-    faults = RQ.check(RQ.pptx_text(pptx), RQ.parse(request), names, ["pptx", "xlsx"])
-    if faults:
-        plan = apply_request(plan, request)
-        plan["actions"] = action_list(plan)
-        pptx = fill_deck(template, plan)
-        xlsx = build_xlsx(plan, lang)
-        report = gate(pptx, xlsx, plan, template)
-        faults = RQ.check(RQ.pptx_text(pptx), RQ.parse(request), names, ["pptx", "xlsx"])
+    faults = RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), RQ.parse(request), names, ["pptx", "xlsx"])
     if faults:
         report["ok"] = False
-        report["fails"] = list(report.get("fails") or []) + faults
+        report["fails"] = list(dict.fromkeys(list(report.get("fails") or []) + faults))
         report["require"] = faults
     report.update(model=model_rep, items=len(plan["items"]), request=request, formats=["pptx", "xlsx"])
     return {"pptx": pptx, "xlsx": xlsx, "plan": plan, "report": report, "pngs": raster_pptx(pptx)}
@@ -1443,8 +1894,28 @@ def extracted_people(extracted: dict) -> list[dict]:
     return _people(extracted)
 
 
+def _group_faults(fails: list) -> str:
+    groups: dict[str, list[str]] = {}
+    for f in fails or []:
+        t = str(f)
+        if "leftover" in t or "template" in t or "xx" in t.lower() or "placeholder" in t:
+            key = "模板残留"
+        elif "invented" in t or "evidence" in t:
+            key = "证据"
+        elif "step" in t or "步骤" in t or "quarter" in t or "Excel" in t or "xlsx" in t:
+            key = "请求"
+        elif "xlsx" in t or "formula" in t or "deadline" in t or "sheet" in t:
+            key = "表格"
+        elif "page" in t or "slide" in t or "overflow" in t or "overlap" in t or "9pt" in t:
+            key = "页面"
+        else:
+            key = "其他"
+        groups.setdefault(key, []).append(t)
+    return "；".join(f"{k}：{'、'.join(v)}" for k, v in groups.items())
+
+
 def apply_request(plan: dict, request: str) -> dict:
-    """Repair the plan so the request holds: quarters, no names, a number on every line, N steps."""
+    """Repair the plan so the request holds: quarters, no names, named steps, asked columns."""
     from . import require as RQ
     need = RQ.parse(request)
     plan = dict(plan)
@@ -1452,7 +1923,7 @@ def apply_request(plan: dict, request: str) -> dict:
     names = [p["name"] for p in plan.get("people") or [] if p.get("name")]
     if need.get("quarters"):
         for r in items:
-            r["due_show"] = RQ.quarter_of(r.get("due") or "")
+            r["due_show"] = RQ.quarter_of(r.get("due") or "") if r.get("due") else ""
     if need.get("no_names"):
         def scrub(t):
             t = str(t or "")
@@ -1467,12 +1938,6 @@ def apply_request(plan: dict, request: str) -> dict:
         plan["people"] = [{"role": p["role"], "name": p["role"]} for p in plan.get("people") or []]
         plan["support"] = [scrub(s) or "导师复盘" for s in plan.get("support") or []]
         plan["title"] = scrub(plan.get("title") or "") or "发展计划"
-    if need.get("number_line"):
-        for r in items:
-            if not re.search(r"\d", r.get("action") or ""):
-                r["action"] = f"{r['id']} {r['action']}"
-            if not re.search(r"\d", r.get("target") or ""):
-                r["target"] = f"{r['id']} {r['target']}"
     words = dict(plan.get("words") or fallback_wording(plan))
     if need.get("no_names"):
         def scrub(t):
@@ -1483,29 +1948,30 @@ def apply_request(plan: dict, request: str) -> dict:
         words["title"] = scrub(words.get("title") or plan.get("title"))
         words["people"] = [p["role"] for p in plan.get("people") or []] or ["岗位"]
         words["support"] = [scrub(s) or "导师复盘" for s in words.get("support") or plan.get("support") or []]
-    n = need.get("n_steps")
-    if n:
+    named = [s for s in (need.get("named") or []) if s]
+    source_steps = [s for s in (plan.get("steps") or []) if s]
+    n = need.get("n_steps") or (len(named) if named else 0)
+    if n or named:
+        labels = named or source_steps
+        count = n or len(labels)
         steps = []
-        chunk = max(1, (len(items) + n - 1) // n)
-        for i in range(n):
+        chunk = max(1, (len(items) + count - 1) // count) if count else 1
+        for i in range(count):
             part = items[i * chunk:(i + 1) * chunk]
-            label = (need.get("named") or [None] * n)
-            name = label[i] if i < len(label) and label[i] else f"第{i + 1}步"
-            ids = " ".join(r["id"] for r in part) or f"{i + 1}"
+            name = labels[i] if i < len(labels) and labels[i] else f"第{i + 1}步"
+            ids = " ".join(r["id"] for r in part)
             due = (part[0].get("due_show") or part[0].get("due") or "") if part else ""
-            steps.append(f"{name} {ids} {due}".strip() if str(name).startswith("第") else f"第{i + 1}步 {name} {ids} {due}".strip())
+            line = f"第{i + 1}步 {name} {ids} {due}".strip() if not str(name).startswith("第") else f"{name} {ids} {due}".strip()
+            steps.append(line)
+            for r in part:
+                r["step"] = name
         words["actions"] = steps
-    elif need.get("quarters") or need.get("number_line"):
-        words["actions"] = [f"{r['id']} {r['item']} ({r.get('due_show') or r['due']})" for r in items if not r.get("done")][:8]
-    if need.get("number_line"):
-        for key in ("people", "capabilities", "scenarios", "actions", "support"):
-            lines = []
-            for i, line in enumerate(words.get(key) or [], 1):
-                t = str(line)
-                lines.append(t if re.search(r"\d", t) else f"{i} {t}")
-            words[key] = ["；".join(lines)] if key != "actions" and len(lines) > 1 else lines
-        if words.get("title") and not re.search(r"\d", words["title"]):
-            words["title"] = f"1 {words['title']}"
+        plan["steps"] = labels[:count] or source_steps
+    elif need.get("quarters"):
+        words["actions"] = [f"{r['id']} {r['item']} ({r.get('due_show') or r.get('due') or ''})".strip()
+                            for r in items if not r.get("done")][:8]
+    if need.get("xlsx_cols"):
+        plan["xlsx_cols"] = list(need["xlsx_cols"])
     plan["items"] = items
     plan["words"] = words
     plan["show_quarter"] = bool(need.get("quarters"))
@@ -1540,10 +2006,12 @@ def into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more) ->
         "fails": got["report"].get("fails") or [],
         "model": got["report"].get("model"),
         "items": got["report"].get("items"),
+        "fidelity": got["report"].get("fidelity") or {},
         "more": [{"name": "Excel（计划与跟踪）", "en": "Excel (plan and track)",
                   "url": f"/api/same/projects/{pid}/runs/{rd.name}/table?download=1"}],
         "formats": ["pptx", "xlsx"],
         "require": got["report"].get("require") or [],
+        "pages": got["report"].get("pages") or [],
     }
     run_meta = {"at": time.time(), "sample": s.get("name"), "kind": "deck", "ext": "pptx", "request": x.request,
                 "seconds": round(time.time() - t0), "calls": 0 if ask is None else got["report"].get("model", {}).get("tries", 0),
@@ -1558,7 +2026,7 @@ def into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more) ->
     s["used"] = time.time()
     S._write(sd / "sample.json", s)
     if not report["ok"]:
-        raise S.SameError("计划整理未通过检查：" + "；".join(report["fails"][:6]))
+        raise S.SameError("计划整理未通过检查：" + _group_faults(report["fails"]))
     return {**run_meta, "id": rd.name}
 
 
