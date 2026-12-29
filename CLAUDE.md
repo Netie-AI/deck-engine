@@ -318,6 +318,12 @@ has two shelves (person, project) and refuses secrets. Slides come from `studio/
 The navigation of every page is `static/shell.js` (one line per page, no numbers); the editors' Chinese labels are `static/zh.js`.
 The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
 
+## Project spaces (docs/PROJECT-SPACE.md is the contract)
+
+`deck_engine/project/`: one folder per project, ontology with provenance quotes, cited answers, two-page action map.
+Studio chats stay in `same/projects/`. Memory is only `deck_engine.memory.open(store)`; do not build a second store here.
+`python -m deck_engine project demo -o out/project-demo`.
+
 ## Same format (docs/SAME-FORMAT.md is the contract)
 
 `studio/same.py`, used by the front page: a project holds the papers, a sample holds the format, one request says who it is

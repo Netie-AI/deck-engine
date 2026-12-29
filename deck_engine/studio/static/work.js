@@ -97,12 +97,18 @@ const next = (kind) => ({ film: L("继续说：第 2 句改成「…」；加一
 /** The box to type in. ctx: {pid, cid} of an open talk, or {pid} of a project, or nothing: then a talk is made with the first file or word. */
 function composer(ctx, big) {
   const d = S.draft, chips = h("div", { class: "files" });
-  const ta = h("textarea", { rows: big ? 3 : 1, "aria-label": L("要做什么", "What to make"), placeholder: big ? L("说要做什么，随便写。例：转正答辩胶片；照着这份做我的；这个月人力分析", "Say what you need, in any words. e.g. probation deck; make mine like this file; this month's staffing analysis") : next(ctx.kind),
+  const ta = h("textarea", { rows: big ? 3 : 1, "aria-label": L("要做什么", "What to make"), placeholder: big ? L("说要做什么，随便写。例：@销售 这周风险；转正答辩胶片；照着这份做我的", "Say what you need. e.g. @sales this week's risks; probation deck; make mine like this file") : next(ctx.kind),
     oninput: () => { d.text = ta.value; grow(); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }, onpaste: (e) => { const f = [...(e.clipboardData.files || [])]; if (f.length) { e.preventDefault(); add(f); } } });
   ta.value = d.text;
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 260) + "px"; };
   setTimeout(grow);
-  const where = async () => { if (!ctx.cid) Object.assign(ctx, await W("/chats" + (ctx.pid ? `?pid=${ctx.pid}` : ""), "POST")); return ctx; };
+  const where = async () => {
+    const rest = ((d.text || "").match(/@(.+)/) || [])[1] || "";
+    const hit = rest && ((S.home && S.home.projects) || []).slice().sort((a, b) => b.name.length - a.name.length).find((p) => { const n = p.name.toLowerCase(), r = rest.toLowerCase(); return r === n || r.startsWith(n) && " \t,，:：?？!！".includes(r[n.length] || ""); });
+    if (hit && hit.id !== ctx.pid) { ctx.pid = hit.id; delete ctx.cid; }
+    if (!ctx.cid) Object.assign(ctx, await W("/chats" + (ctx.pid ? `?pid=${ctx.pid}` : ""), "POST"));
+    return ctx;
+  };
   const paint = () => chips.replaceChildren(...d.files.map((f) => h("span", { class: "fchip" + (f.bad ? " bad" : ""), title: f.bad || f.name }, ic("file"), h("span", {}, f.name), h("i", {}, f.bad ? L("没读成", "failed") : f.state || ""), h("button", { "aria-label": L("去掉", "Remove"), onclick: act(async () => { d.files = d.files.filter((x) => x !== f); paint(); if (f.ids) for (const i of f.ids) await api(`/api/same/projects/${ctx.pid}/files/${i}`, "DELETE"); }) }, "×"))));
   let chain = Promise.resolve();
   function add(list) {
@@ -121,7 +127,7 @@ function composer(ctx, big) {
     try {
       await chain;
       const c = await where(), name = { deck: "胶片", doc: "Word 文档", sheet: "Excel 表格", app: "数据应用", poster: "海报", film: "短片" }[d.make], text = d.text.trim();
-      await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
+      await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && text && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
       S.draft = { text: "", make: "", files: [], kind: "" };
       await load();
       if (location.hash === `#/c/${c.pid}/${c.cid}`) await talk(c.pid, c.cid); else go(`#/c/${c.pid}/${c.cid}`);
