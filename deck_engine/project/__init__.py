@@ -2,6 +2,7 @@
 
 The engine holds no keys and calls no model (law 3). A caller may pass an asker; bad JSON falls back to rules.
 Memory is only `deck_engine.memory.open(store)`. This package keeps no memory store of its own.
+Upload indexes facts and finished-deck page titles into the project index.
 """
 from .space import (
     add_file,
