@@ -21,6 +21,24 @@ STEPS_N = re.compile(r"(\d{1,2}|[一二三四五六七八九十])\s*(?:步|个�
 NAMED = re.compile(r"(?:步骤|阶段|支柱|steps?|pillars?)\s*[:：]\s*([^\n。]+)", re.I)
 NAMED_N = re.compile(r"(?:\d{1,2}|[一二三四五六七八九十两])\s*步\s*[:：]\s*([^\n。]+)", re.I)
 COLS = re.compile(r"(?:Excel\s*)?(?:列|columns?)\s*[:：]\s*([^\n。]+)", re.I)
+SLASH_STEPS = re.compile(
+    r"(?:按\s*)?([^\s、,，。：:]{1,12}(?:\s*/\s*[^\s、,，。：:]{1,12}){1,8})\s*(?:\d{1,2}|[一二三四五六七八九十两])?\s*步",
+    re.I,
+)
+TABLE_COLS = re.compile(r"第\s*\d+\s*张表\s*[:：]?\s*([^\n。]+)", re.I)
+PARSE_SCHEMA = {
+    "type": "object",
+    "required": ["named", "xlsx_cols"],
+    "properties": {
+        "named": {"type": "array"},
+        "xlsx_cols": {"type": "array"},
+        "n_steps": {"type": "integer"},
+        "quarters": {"type": "boolean"},
+        "no_names": {"type": "boolean"},
+        "wants_xlsx": {"type": "boolean"},
+        "tool": {"type": "string"},
+    },
+}
 PAGES = re.compile(r"([两二三四五六七八九十]|\d{1,2})\s*(?:页|pages?|slides?)", re.I)
 PAGE_CN = {"两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
 
@@ -36,23 +54,32 @@ def _n(tok: str) -> int:
     return CN.get(tok, 0)
 
 
-def parse(request: str) -> dict:
+def _split_terms(text: str) -> list[str]:
+    return [p.strip() for p in re.split(r"[、,，/]|和|与", text or "") if 0 < len(p.strip()) < 20]
+
+
+def _parse_rules(request: str) -> dict:
     t = request or ""
     named = []
     stop = re.compile(r"^(用|再给|列|不要|每行|Excel|excel)")
     for m in list(NAMED.finditer(t)) + list(NAMED_N.finditer(t)):
-        for p in re.split(r"[、,，/]|和|与", m.group(1)):
-            bit = p.strip()
+        for bit in _split_terms(m.group(1)):
             if not bit or stop.search(bit) or not (1 < len(bit) < 20):
                 if named:
                     break
                 continue
             named.append(bit)
+    m = SLASH_STEPS.search(t)
+    if m:
+        for bit in _split_terms(m.group(1)):
+            if bit and 1 < len(bit) < 20:
+                named.append(bit)
     named = list(dict.fromkeys(named))
     cols = []
-    m = COLS.search(t)
+    m = COLS.search(t) or TABLE_COLS.search(t)
     if m:
         cols = [p.strip() for p in re.split(r"[、,，/]", m.group(1)) if 0 < len(p.strip()) < 16]
+        cols = [c for c in cols if not re.match(r"^(用|再给|不要|每行)", c)]
     n_steps = None
     m = STEPS_N.search(t)
     if m:
@@ -73,9 +100,53 @@ def parse(request: str) -> dict:
         "tool": tool,
         "pages": pages,
         "xlsx_cols": cols,
-        "terms": named[:],
+        "terms": named[:] + [c for c in cols if c not in named],
         "raw": t,
     }
+
+
+def parse(request: str, ask=None) -> dict:
+    """Named steps and xlsx columns. Rules first; a model answer is kept only when every named term is in it."""
+    rules = _parse_rules(request)
+    if ask is None:
+        return rules
+    prompt = (
+        "Read the user request. Return the named steps and the Excel columns.\n"
+        + (request or "")
+        + '\nJSON only: {"named":[],"xlsx_cols":[],"n_steps":0,"quarters":false,'
+        '"no_names":false,"wants_xlsx":false,"tool":""}'
+        + "\nSchema: " + str(PARSE_SCHEMA)
+    )
+    try:
+        raw = ask("Parse the request into JSON. Do not invent steps or columns.", prompt, "request")
+    except TypeError:
+        try:
+            raw = ask("Parse the request into JSON. Do not invent steps or columns.", prompt, "request", None)
+        except Exception:
+            return rules
+    except Exception:
+        return rules
+    got = raw.get("request") if isinstance(raw, dict) and isinstance(raw.get("request"), dict) else raw
+    if not isinstance(got, dict):
+        return rules
+    named = [str(x).strip() for x in (got.get("named") or []) if str(x).strip()]
+    cols = [str(x).strip() for x in (got.get("xlsx_cols") or []) if str(x).strip()]
+    blob = " ".join(named + cols)
+    missing = [t for t in (rules.get("named") or []) + (rules.get("xlsx_cols") or []) if t and t not in blob]
+    if missing:
+        named = list(dict.fromkeys(named + [t for t in rules["named"] if t not in named]))
+        cols = list(dict.fromkeys(cols + [t for t in rules["xlsx_cols"] if t not in cols]))
+        blob = " ".join(named + cols)
+        missing = [t for t in (rules.get("named") or []) + (rules.get("xlsx_cols") or []) if t and t not in blob]
+        if missing:
+            return rules
+    out = dict(rules)
+    if named:
+        out["named"] = named
+    if cols:
+        out["xlsx_cols"] = cols
+    out["terms"] = list(dict.fromkeys((out.get("named") or []) + (out.get("xlsx_cols") or [])))
+    return out
 
 
 def pptx_text(blob: bytes) -> str:
@@ -142,6 +213,14 @@ def check(text: str, req: dict, names: list[str] | None = None, produced: list[s
     for term in req.get("terms") or []:
         if term and term not in blob and f"step {term} missing" not in fails:
             fails.append(f"required term {term} missing")
+    for col in req.get("xlsx_cols") or []:
+        if col and col not in blob:
+            fails.append(f"column {col} missing")
+    if req.get("tool") == "xlsx" and produced and "xlsx" not in produced:
+        if "Excel was asked for and was not made" not in fails:
+            fails.append("Excel was asked for and was not made")
+    if req.get("tool") == "pptx" and produced and "pptx" not in produced:
+        fails.append("the named tool pptx was not made")
     n = req.get("n_steps")
     if n:
         hits = len(re.findall(r"第[一二三四五六七八九十\d]+步|step\s*\d", blob, re.I))

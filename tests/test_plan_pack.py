@@ -39,6 +39,8 @@ def test_extract_reads_seven_chinese_tables():
     ("4月3日", "2026-04-03"),
     ("5月8日", "2026-05-08"),
     ("2026年3月27日", "2026-03-27"),
+    ("02-26", "2026-02-26"),
+    ("2/26", "2026-02-26"),
 ])
 def test_date_normalisation(raw, iso):
     assert P.iso_date(raw, 2026) == iso
