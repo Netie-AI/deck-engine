@@ -18,7 +18,7 @@ import json
 import re
 import tempfile
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 PLACEHOLDER = re.compile(r"^(x{2,}|X{2,}|xx+|待填|TBD|TODO|placeholder|\.+)$", re.I)
@@ -96,15 +96,15 @@ class PlanPackError(ValueError):
 # ------------------------------------------------------------------ dates, papers, detect
 
 def iso_date(text: str, year: int | None = None) -> str:
-    """One date as YYYY-MM-DD. Empty when the text holds none."""
+    """One date as YYYY-MM-DD. Empty when the text holds none. A range yields its end."""
     t = (text or "").strip()
     if not t:
         return ""
-    m = DATE_TOKEN.search(t.replace(" ", ""))
-    if not m:
-        m = DATE_TOKEN.search(t)
-    if not m:
-        return ""
+    found = _dates_in(t, year)
+    return found[-1] if found else ""
+
+
+def _one_date(m: re.Match, year: int | None) -> str:
     if m.group(1):
         y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
     elif m.group(4):
@@ -121,6 +121,112 @@ def iso_date(text: str, year: int | None = None) -> str:
         return date(y, mo, d).isoformat()
     except ValueError:
         return ""
+
+
+def _dates_in(text: str, year: int | None) -> list[str]:
+    t = text or ""
+    out = []
+    for src in (t.replace(" ", ""), t):
+        for m in DATE_TOKEN.finditer(src):
+            iso = _one_date(m, year)
+            if iso and iso not in out:
+                out.append(iso)
+        if out:
+            break
+    return out
+
+
+WEEKDAY = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+RANGE_SPLIT = re.compile(r"\s*(?:至|到|~)\s*")
+WEEKLY = re.compile(r"每周([一二三四五六日天])")
+MILESTONE = re.compile(r"转正前|转正|入职前|试用期满|结束前")
+UNKNOWN_STATUS = re.compile(r"^(未知|未标注|不明|unknown|n/?a|)$", re.I)
+
+
+def _period_of(extracted: dict) -> tuple[str, str]:
+    blob = source_text(extracted)
+    year = _year_of((extracted.get("paragraphs") or []) + [blob])
+    m = re.search(r"(?:周期|期间|起止)[:：]?\s*([^\n]{4,40})", blob)
+    bit = m.group(1) if m else blob
+    found = _dates_in(bit, year)
+    if len(found) >= 2:
+        return found[0], found[-1]
+    if found:
+        return found[0], found[0]
+    return "", ""
+
+
+def _conversion_of(extracted: dict) -> str:
+    blob = source_text(extracted)
+    year = _year_of((extracted.get("paragraphs") or []) + [blob])
+    m = re.search(r"转正(?:日期|日)?\s*[:：]?\s*([^\s，,；;\n]{4,20})", blob)
+    if m:
+        got = iso_date(m.group(1), year)
+        if got:
+            return got
+    return ""
+
+
+def parse_due(text: str, year: int | None = None, extracted: dict | None = None) -> dict:
+    """Due date, raw text and quarter. Unparsed text never fails the row."""
+    from . import require as RQ
+    raw = (text or "").strip()
+    out = {"due": "", "due_raw": raw, "due_show": "", "due_first": "", "due_last": ""}
+    if not raw:
+        return out
+    extracted = extracted or {}
+    start, end = _period_of(extracted) if extracted else ("", "")
+    year = year or (int(start[:4]) if start else None)
+    weekly = WEEKLY.search(raw)
+    if weekly and start and end:
+        wd = WEEKDAY[weekly.group(1)]
+        d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
+        hits = []
+        d = d0
+        while d <= d1:
+            if d.weekday() == wd:
+                hits.append(d.isoformat())
+            d += timedelta(days=1)
+        if hits:
+            out.update(due=hits[-1], due_first=hits[0], due_last=hits[-1],
+                       due_show=RQ.quarter_of(hits[-1]))
+            return out
+    if MILESTONE.search(raw):
+        conv = _conversion_of(extracted) if extracted else ""
+        if conv and "转正" in raw:
+            out.update(due=conv, due_show=RQ.quarter_of(conv))
+            return out
+        q = RQ.quarter_of(end) if end else ""
+        out["due_show"] = q
+        return out
+    parts = RANGE_SPLIT.split(raw)
+    if len(parts) >= 2:
+        a = _dates_in(parts[0], year)
+        b = _dates_in(parts[-1], year or (int(a[0][:4]) if a else None))
+        if a and not b and year:
+            b = _dates_in(parts[-1], year)
+        if a and b:
+            end_iso = b[-1]
+            if a[0][5:] > end_iso[5:] and end_iso[:4] == a[0][:4]:
+                try:
+                    end_iso = date(int(end_iso[:4]) + 1, int(end_iso[5:7]), int(end_iso[8:10])).isoformat()
+                except ValueError:
+                    pass
+            out.update(due=end_iso, due_first=a[0], due_last=end_iso, due_show=RQ.quarter_of(end_iso))
+            return out
+    found = _dates_in(raw, year)
+    if found:
+        due = found[-1] if len(found) > 1 else found[0]
+        out.update(due=due, due_show=RQ.quarter_of(due))
+        return out
+    q = ""
+    m = re.search(r"(\d{1,2})\s*月", raw)
+    if m and year:
+        q = RQ.quarter_of(f"{year}-{int(m.group(1)):02d}-01")
+    elif end:
+        q = RQ.quarter_of(end)
+    out["due_show"] = q
+    return out
 
 
 def _year_of(texts: list[str]) -> int:
@@ -163,14 +269,15 @@ def deadline_rows(extracted: dict) -> list[dict]:
     for i, t in enumerate(extracted.get("tables") or [], 1):
         headers = t.get("headers") or []
         for r_i, row in enumerate(t.get("rows") or [], 1):
-            raw = next((c for c in row if iso_date(c, year) and not re.search(r"至|到|~", c or "")), "")
+            raw = next((c for c in row if parse_due(c, year, extracted).get("due") or iso_date(c, year)), "")
             if not raw:
                 continue
             heads = " ".join(str(h) for h in headers)
             if re.search(r"起止", heads) and not re.search(r"截止|期限|日期|due|deadline", heads, re.I):
                 continue
+            parsed = parse_due(raw, year, extracted)
             item = next((c for c in row if c and not iso_date(c, year) and not _looks_date(c)), "")
-            out.append({"table": i, "row": r_i, "raw": raw, "iso": iso_date(raw, year),
+            out.append({"table": i, "row": r_i, "raw": raw, "iso": parsed.get("due") or iso_date(raw, year),
                         "item": item, "text": " | ".join(row), "headers": headers})
     return out
 
@@ -201,74 +308,73 @@ def _track_ask(ask, calls: list):
     return wrapped
 
 
-def validate_actions(got: dict | None, extracted: dict) -> tuple[dict | None, list[str]]:
-    """Every deadline row maps to an action. Evidence needs a source quote. Dates parse."""
-    issues = []
-    if not isinstance(got, dict):
-        return None, ["not an object"]
-    rows = got.get("actions") if isinstance(got.get("actions"), list) else None
-    if not rows:
-        return None, ["missing actions"]
+def _repair_action(raw: dict, i: int, src: str, year: int, extracted: dict) -> tuple[dict | None, list[str]]:
+    """Keep one action. Repair status and dates. Flag only fields that still need a retry."""
     from . import require as RQ
+    issues = []
+    due_raw = str(raw.get("due") or "")
+    parsed = parse_due(due_raw, year, extracted)
+    due = parsed.get("due") or (due_raw if re.match(r"20\d{2}-\d{2}-\d{2}$", due_raw) else "")
+    quote = str(raw.get("evidence_quote") or raw.get("quote") or "")
+    evidence = str(raw.get("evidence") or "")
+    if evidence and (not quote or quote not in src):
+        issues.append(f"action {i} evidence without a source quote")
+        evidence, quote = "", ""
+    status = str(raw.get("status") or "")
+    status_quote = str(raw.get("status_quote") or "")
+    unknown = bool(UNKNOWN_STATUS.match(status.strip())) or status.strip() in ("未知", "未标注")
+    if unknown or (status and not status_quote):
+        if _is_done_status(status) and not (status_quote and status_quote in src):
+            issues.append(f"action {i} done without a source quote")
+        status = "未开始"
+        status_quote = ""
+    elif status_quote and status_quote not in src:
+        issues.append(f"action {i} status quote is not in the source")
+        status = "未开始"
+        status_quote = ""
+    done = bool(status_quote) and status_quote in src and _is_done_status(status_quote) and _is_done_status(status or status_quote)
+    if (CONDITIONAL.search(status) or CONDITIONAL.search(status_quote)
+            or CONDITIONAL.search(str(raw.get("action") or "")) or CONDITIONAL.search(quote)):
+        done = False
+        status = status if status and not _is_done_status(status) else "未开始"
+    if not done and _is_done_status(status):
+        status = "未开始"
+    item = str(raw.get("item") or raw.get("action") or "").strip()
+    if not item:
+        issues.append(f"action {i} has no item")
+        return None, issues
+    row = {
+        "id": str(raw.get("id") or f"P{i:02d}"),
+        "step": str(raw.get("step") or ""),
+        "phase": str(raw.get("step") or raw.get("phase") or ""),
+        "item": item,
+        "action": str(raw.get("action") or item),
+        "target": str(raw.get("target") or item),
+        "due": due,
+        "due_raw": due_raw,
+        "due_show": str(raw.get("quarter") or "") or parsed.get("due_show") or (RQ.quarter_of(due) if due else ""),
+        "due_first": parsed.get("due_first") or "",
+        "due_last": parsed.get("due_last") or "",
+        "status": "已完成" if done else (status or "未开始"),
+        "evidence": evidence,
+        "evidence_quote": quote,
+        "owner": str(raw.get("owner") or ""),
+        "capability": str(raw.get("capability") or ""),
+        "done": done,
+        "done_on": due if done else "",
+        "result": status if done else "",
+    }
+    return row, issues
+
+
+def _plan_of(items: list[dict], extracted: dict) -> dict:
     src = source_text(extracted)
     year = _year_of((extracted.get("paragraphs") or []) + [src])
-    items = []
-    for i, raw in enumerate(rows, 1):
-        if not isinstance(raw, dict):
-            issues.append(f"action {i} is not an object")
-            continue
-        due_raw = str(raw.get("due") or "")
-        due = iso_date(due_raw, year) or (due_raw if re.match(r"20\d{2}-\d{2}-\d{2}$", due_raw) else "")
-        if due_raw and not due:
-            issues.append(f"action {i} date not parsed")
-        quote = str(raw.get("evidence_quote") or raw.get("quote") or "")
-        evidence = str(raw.get("evidence") or "")
-        if evidence and (not quote or quote not in src):
-            issues.append(f"action {i} evidence without a source quote")
-        status = str(raw.get("status") or "")
-        status_quote = str(raw.get("status_quote") or "")
-        if status and (not status_quote or status_quote not in src):
-            issues.append(f"action {i} status without a source quote")
-        done = bool(status_quote) and _is_done_status(status_quote) and _is_done_status(status or status_quote)
-        if (CONDITIONAL.search(status) or CONDITIONAL.search(status_quote)
-                or CONDITIONAL.search(str(raw.get("action") or "")) or CONDITIONAL.search(quote)):
-            done = False
-            status = status if status and not _is_done_status(status) else "未开始"
-        item = str(raw.get("item") or raw.get("action") or "").strip()
-        if not item:
-            issues.append(f"action {i} has no item")
-            continue
-        items.append({
-            "id": str(raw.get("id") or f"P{i:02d}"),
-            "step": str(raw.get("step") or ""),
-            "phase": str(raw.get("step") or raw.get("phase") or ""),
-            "item": item,
-            "action": str(raw.get("action") or item),
-            "target": str(raw.get("target") or item),
-            "due": due,
-            "due_raw": due_raw,
-            "due_show": str(raw.get("quarter") or "") or (RQ.quarter_of(due) if due else ""),
-            "status": "已完成" if done else (status or "未开始"),
-            "evidence": evidence,
-            "evidence_quote": quote,
-            "owner": str(raw.get("owner") or ""),
-            "capability": str(raw.get("capability") or ""),
-            "done": done,
-            "done_on": due if done else "",
-            "result": status if done else "",
-        })
-    covered = " ".join(f"{r['item']} {r['action']} {r['due']} {r['due_raw']} {r.get('evidence_quote')}" for r in items)
-    for d in deadline_rows(extracted):
-        needle = d["item"] or d["raw"]
-        if needle and needle not in covered and d["iso"] not in covered and d["raw"] not in covered:
-            issues.append(f"deadline row not mapped: {d['text'][:40]}")
-    if issues:
-        return None, issues
     for i, row in enumerate(items, 1):
         row["id"] = f"P{i:02d}"
     people = _people(extracted)
     steps = list(dict.fromkeys(r["step"] for r in items if r.get("step")))
-    plan = {
+    return {
         "year": year,
         "people": people,
         "goals": [],
@@ -283,7 +389,53 @@ def validate_actions(got: dict | None, extracted: dict) -> tuple[dict | None, li
         "title": next((p for p in extracted.get("paragraphs") or [] if "计划" in p or "plan" in p.lower()), "计划"),
         "source": src,
     }
-    return plan, []
+
+
+def _cover_gaps(items: list[dict], extracted: dict) -> tuple[list[dict], list[str]]:
+    """Rules fill only source deadline rows the model left uncovered."""
+    covered = " ".join(f"{r['item']} {r['action']} {r['due']} {r['due_raw']} {r.get('evidence_quote')}" for r in items)
+    gaps = []
+    for d in deadline_rows(extracted):
+        needle = d["item"] or d["raw"]
+        if needle and needle not in covered and d["iso"] not in covered and d["raw"] not in covered:
+            gaps.append(d)
+    if not gaps:
+        return items, []
+    rules = build_plan(extracted)
+    added = []
+    have = {r["item"] for r in items}
+    for d in gaps:
+        hit = next((r for r in rules.get("items") or [] if r.get("item") == d["item"] or r.get("due") == d["iso"]), None)
+        if hit and hit.get("item") not in have:
+            added.append(dict(hit))
+            have.add(hit["item"])
+    return items + added, [f"deadline row not mapped: {d['text'][:40]}" for d in gaps]
+
+
+def validate_actions(got: dict | None, extracted: dict) -> tuple[dict | None, list[str]]:
+    """Keep every usable action. Repair or flag bad fields. Never drop the whole list for content issues."""
+    issues = []
+    if not isinstance(got, dict):
+        return None, ["not an object"]
+    rows = got.get("actions") if isinstance(got.get("actions"), list) else None
+    if not rows:
+        return None, ["missing actions"]
+    src = source_text(extracted)
+    year = _year_of((extracted.get("paragraphs") or []) + [src])
+    items = []
+    for i, raw in enumerate(rows, 1):
+        if not isinstance(raw, dict):
+            issues.append(f"action {i} is not an object")
+            continue
+        row, bad = _repair_action(raw, i, src, year, extracted)
+        issues.extend(bad)
+        if row:
+            items.append(row)
+    if not items:
+        return None, issues or ["missing actions"]
+    items, gaps = _cover_gaps(items, extracted)
+    issues.extend(gaps)
+    return _plan_of(items, extracted), issues
 
 
 def _table_chunk(extracted: dict, table: dict, n: int) -> str:
@@ -338,22 +490,55 @@ def ask_actions(extracted: dict, request: str, ask, log=lambda t: None) -> tuple
     if not merged:
         return None, issues or ["missing actions"]
     plan, bad = validate_actions({"actions": merged}, extracted)
-    return plan, (issues + bad) if not plan else []
+    failing = [x for x in bad if not x.startswith("deadline row not mapped")]
+    if plan and failing:
+        retry = (
+            "Fix only these failing actions. Keep every other action as it was. "
+            "Return JSON with an actions array of the repaired rows only.\n"
+            "Issues:\n" + "\n".join(f"- {x}" for x in failing[:20]) + "\n"
+            "Failing actions:\n" + json.dumps(
+                [r for r in merged if isinstance(r, dict)], ensure_ascii=False)[:6000]
+            + "\n" + ask_schema.prompt_of("actions")
+        )
+        try:
+            raw = _call_ask(ask, EXTRACT_SYSTEM, retry, "actions")
+            got = raw
+            if isinstance(raw, str):
+                try:
+                    got = ask_schema.read(raw)
+                except Exception:
+                    got = _as_obj(raw)
+            obj = ask_schema.unwrap(got, "actions")
+            rows = obj.get("actions") if isinstance(obj, dict) else (obj if isinstance(obj, list) else None)
+            if isinstance(rows, list) and rows:
+                by = {str(r.get("item") or ""): r for r in merged if isinstance(r, dict)}
+                for r in rows:
+                    if isinstance(r, dict) and r.get("item"):
+                        by[str(r["item"])] = r
+                merged = list(by.values())
+                plan, bad = validate_actions({"actions": merged}, extracted)
+        except Exception as e:
+            issues.append(f"content retry failed: {e}")
+    if not plan:
+        return None, issues + bad
+    return plan, issues + [x for x in bad if x]
 
 
 def make_plan(extracted: dict, request: str = "", ask=None, log=lambda t: None) -> tuple[dict, dict]:
-    """Model reads the whole source. Rules run only when that answer cannot be validated."""
+    """Model reads the whole source. Rules fill only source rows with zero model coverage."""
     if ask is not None:
         plan, issues = ask_actions(extracted, request, ask, log)
         if plan:
             log("计划行动已从全文核对")
-            return plan, {"extract": "model", "issues": []}
+            return plan, {"extract": "model", "ok": True, "issues": issues}
         log("RULES FALLBACK: model extract failed: " + "; ".join(issues[:8]))
-    else:
-        log("RULES FALLBACK: no model for extract")
+        plan = build_plan(extracted)
+        plan["source"] = source_text(extracted)
+        return plan, {"extract": "rules-fallback", "ok": False, "issues": issues or ["rules fallback"]}
+    log("RULES FALLBACK: no model for extract")
     plan = build_plan(extracted)
     plan["source"] = source_text(extracted)
-    return plan, {"extract": "rules-fallback", "issues": ["rules fallback"]}
+    return plan, {"extract": "rules-fallback", "ok": False, "issues": ["rules fallback"]}
 
 
 def extract_docx(blob: bytes) -> dict:
@@ -1110,18 +1295,37 @@ def action_list(plan: dict) -> list[dict]:
     return out
 
 
+def _cap_9pt(width_pt: float, height_pt: float) -> dict:
+    """How many 9 pt characters and lines a box holds."""
+    chars = max(2, int(max(8.0, width_pt) / 9.0))
+    lines = max(1, int(max(9.0, height_pt) / (9.0 * 1.2)))
+    return {"lines_max": lines, "chars_per_line": chars, "name_max_chars": chars}
+
+
+def _clip_word(text: str, cap: int) -> str:
+    t = str(text or "").strip()
+    if len(t) <= cap:
+        return t
+    cut = t[: max(1, cap - 1)]
+    if re.search(r"[A-Za-z0-9]$", cut) and re.search(r"[A-Za-z0-9]", t[len(cut):len(cut) + 1] or ""):
+        sp = max(cut.rfind(" "), cut.rfind("-"), cut.rfind("/"))
+        if sp >= 2:
+            cut = cut[:sp]
+    return cut.rstrip() + "…"
+
+
 def _fit_lines(lines: list[str], spec: dict) -> list[str]:
     """Keep as many lines as the box holds at the 9 pt floor. Extra items fold into the last line."""
     cap = max(1, int(spec.get("lines_max") or 1))
     width = max(4, int(spec.get("chars_per_line") or 16))
-    clean = [_clip_slot(t, spec, "line") for t in lines if str(t).strip()]
+    clean = [_clip_word(t, width) for t in lines if str(t).strip()]
     if len(clean) <= cap:
         return clean[:cap]
     kept = clean[: cap - 1] if cap > 1 else []
     rest = clean[len(kept):]
     summary = "；".join(rest)
     if len(summary) > width:
-        summary = summary[: max(1, width - 1)] + "…"
+        summary = _clip_word(summary, width)
     kept.append(summary)
     return kept[:cap]
 
@@ -1166,8 +1370,7 @@ def _unused_lines(plan: dict, words: dict, used: set[str], limit: int) -> list[s
 
 def _clip_slot(text: str, spec: dict, key: str) -> str:
     cap = int(spec.get("name_max_chars") or 12) if key == "name" else int(spec.get("chars_per_line") or 16)
-    t = str(text or "").strip()
-    return t[: max(1, cap)]
+    return _clip_word(text, max(1, cap)).rstrip("…") if len(str(text or "").strip()) <= cap else _clip_word(text, max(1, cap))
 
 
 def _llm_cards(ask, page, asked, plan, words, log=lambda t: None, request: str = "") -> dict:
@@ -1228,8 +1431,10 @@ def fill_deck(template: bytes, plan: dict, ask=None, log=lambda t: None, request
                 lines = _card_lines(key, words, plan, actions, used, spec["lines_max"])
                 if not lines:
                     lines = _unused_lines(plan, words, used, spec["lines_max"])
-                name = label[: spec["name_max_chars"]] if _card_key(label) else (lines[0][: spec["name_max_chars"]] if lines else label)
+                name = label if _card_key(label) else (lines[0] if lines else label)
                 name = _clip_slot(name, spec, "name")
+                if _card_key(label) or int(spec.get("name_max_chars") or 12) <= 8:
+                    name = _clip_slot(label or name, spec, "name")
                 lines = _fit_lines(lines or [name], spec)
                 cards[spec["card"]] = {"name": name, "lines": lines, "src": []}
             if unknown:
@@ -1245,6 +1450,8 @@ def fill_deck(template: bytes, plan: dict, ask=None, log=lambda t: None, request
                     if not name or name == words.get("title") or HAS_XX.search(name) or name == label:
                         name = (lines[0] if lines else label)[: spec["name_max_chars"]]
                     name = _clip_slot(name, spec, "name")
+                    if int(spec.get("name_max_chars") or 12) <= 8:
+                        name = _clip_slot(label or name, spec, "name")
                     lines = _fit_lines(lines or [name], spec)
                     cards[spec["card"]] = {"name": name, "lines": lines, "src": []}
             slots = same_map.spread(page, {"slots": {}, "cards": cards}).get("slots") or {}
@@ -1254,14 +1461,19 @@ def fill_deck(template: bytes, plan: dict, ask=None, log=lambda t: None, request
             look = x.order[0] if x.order else "a"
             if x.kind == "text":
                 was = (x.was[0] if x.was else "")
+                rect = getattr(x, "rect", (0, 0, 120, 24, 120))
+                cap = _cap_9pt(float(rect[2] if len(rect) > 2 else 120), float(rect[3] if len(rect) > 3 else 24))
+                narrow = float(rect[2] if len(rect) > 2 else 120) < 90 or _card_key(was) or len(was) <= 6
                 if x.id == page.get("title") or "计划" in was or "plan" in was.lower() or was.lower().startswith("xx") or HAS_XX.search(was):
                     text = words["title"] if page["n"] == 1 else words["title"] + " · 计划"
-                elif _card_key(was):
-                    text = was
+                elif _card_key(was) or narrow:
+                    residue = (not was) or HAS_XX.search(was) or PLACEHOLDER.match(was or "") or "模板" in (was or "")
+                    text = _clip_word(words.get("title") or was, cap["name_max_chars"]) if residue else was
                 else:
-                    extra = _unused_lines(plan, words, used, 1)
-                    text = extra[0] if extra else (words.get("title") or was)
-                slots[x.id] = [{"look": look, "text": text}]
+                    extra = _unused_lines(plan, words, used, cap["lines_max"])
+                    fitted = _fit_lines(extra or [words.get("title") or was], cap)
+                    text = fitted[0] if cap["lines_max"] <= 1 or narrow else "\n".join(fitted)
+                slots[x.id] = [{"look": look, "text": _clip_word(text, cap["chars_per_line"] * cap["lines_max"])}]
             elif x.kind == "table":
                 slots[x.id] = [{"like": i, "keep": True} for i in range(len(x.was))]
         pages.append({"like": page["n"], "new": False, "slots": slots, "add": [], "notes": ""})
@@ -1284,13 +1496,15 @@ def _split_fit(text: str, width_emu: int, height_emu: int, size_pt: float) -> tu
     # still tight at 9 pt: break long lines so the cell can wrap
     w_in = max(0.3, width_emu / 914400)
     cols = max(4, int(w_in / (9.0 / 72)))
-    parts, buf, n = [], [], 0
-    for ch in text:
-        buf.append(ch)
-        n += 1 if ord(ch) > 0x2E80 else 0.55
-        if n >= cols:
+    parts, buf, n = [], [], 0.0
+    tokens = re.findall(r"[A-Za-z0-9]+|[^A-Za-z0-9]", text)
+    for tok in tokens:
+        add = sum(1 if ord(ch) > 0x2E80 else 0.55 for ch in tok)
+        if n and n + add > cols:
             parts.append("".join(buf))
-            buf, n = [], 0
+            buf, n = [], 0.0
+        buf.append(tok)
+        n += add
     if buf:
         parts.append("".join(buf))
     return "\n".join(parts), 9.0
@@ -1372,6 +1586,46 @@ def _fill_unmapped(heads: list[str], mapped: dict[str, int], vals: dict) -> dict
     return out
 
 
+def _unmerge_table(tbl) -> None:
+    """Drop merge spans so each grid cell can hold its own row."""
+    for tr in tbl._tbl.tr_lst:
+        for tc in tr.tc_lst:
+            for attr in ("gridSpan", "rowSpan", "hMerge", "vMerge"):
+                if attr in tc.attrib:
+                    del tc.attrib[attr]
+
+
+def _group_by_step(items: list[dict], rows_fit: int) -> list[dict]:
+    groups, by = [], []
+    for r in items:
+        key = r.get("step") or r.get("phase") or r.get("id")
+        if key not in by:
+            by.append(key)
+            groups.append([])
+        groups[by.index(key)].append(r)
+    show = []
+    for key, part in zip(by, groups):
+        actions = [p.get("action") or p.get("item") or "" for p in part]
+        joined = "；".join(actions)
+        show.append({
+            "id": part[0]["id"],
+            "step": key,
+            "phase": part[0].get("phase") or key,
+            "item": key,
+            "action": joined,
+            "target": part[0].get("target") or "",
+            "due": part[-1].get("due") or part[0].get("due") or "",
+            "due_raw": part[-1].get("due_raw") or part[0].get("due_raw") or "",
+            "due_show": part[-1].get("due_show") or part[0].get("due_show") or "",
+            "status": "已完成" if all(p.get("done") for p in part) else (part[0].get("status") or "未开始"),
+            "evidence": part[0].get("evidence") or "",
+            "owner": part[0].get("owner") or "",
+            "capability": part[0].get("capability") or "",
+            "done": all(p.get("done") for p in part),
+        })
+    return show[: max(1, rows_fit)]
+
+
 def _swap_table(blob: bytes, plan: dict, ask=None) -> bytes:
     """Write plan rows into the template table. Map by header meaning. Fit down to 9 pt. No residue."""
     from pptx import Presentation
@@ -1384,6 +1638,7 @@ def _swap_table(blob: bytes, plan: dict, ask=None) -> bytes:
             if not (getattr(sh, "has_table", False) and sh.has_table):
                 continue
             tbl = sh.table
+            _unmerge_table(tbl)
             heads = [c.text.strip() for c in tbl.rows[0].cells]
             mapped = _ask_header_map(heads, ask)
             if items:
@@ -1394,32 +1649,7 @@ def _swap_table(blob: bytes, plan: dict, ask=None) -> bytes:
             rows_fit = max(1, min(max_data, data_rows))
             show = items
             if len(items) > rows_fit:
-                groups = []
-                by = []
-                for r in items:
-                    key = r.get("step") or r.get("phase") or r.get("id")
-                    if key not in by:
-                        by.append(key)
-                        groups.append([])
-                    groups[by.index(key)].append(r)
-                show = []
-                for key, part in zip(by, groups):
-                    show.append({
-                        "id": part[0]["id"],
-                        "step": key,
-                        "phase": part[0].get("phase") or key,
-                        "item": key,
-                        "action": "；".join(p.get("action") or p.get("item") or "" for p in part[:3]),
-                        "target": part[0].get("target") or "",
-                        "due": part[0].get("due") or "",
-                        "due_show": part[0].get("due_show") or "",
-                        "status": "已完成" if all(p.get("done") for p in part) else (part[0].get("status") or "未开始"),
-                        "evidence": part[0].get("evidence") or "",
-                        "owner": part[0].get("owner") or "",
-                        "capability": part[0].get("capability") or "",
-                        "done": all(p.get("done") for p in part),
-                    })
-                show = show[:rows_fit]
+                show = _group_by_step(items, rows_fit)
             n_rows = max(len(tbl.rows), 1)
             row_h = max(160000, int(room / n_rows)) if room > 0 else 200000
             if (sh.top or 0) + row_h * n_rows > H - 80000:
@@ -1600,11 +1830,12 @@ def leftover_template(pptx: bytes, template: bytes | None, plan: dict) -> list[s
                 continue
             if len(t) <= 4:
                 continue
-                continue
             if t in src_blob:
                 continue
             if t in now:
                 fails.append(f"slide {i}: leftover template \"{t[:30]}\"")
+            elif len(t) >= 8 and t[:12] in now:
+                fails.append(f"slide {i}: leftover template sentence \"{t[:30]}\"")
     return fails
 
 
@@ -1612,15 +1843,20 @@ def invented_evidence(pptx: bytes, xlsx: bytes, plan: dict) -> list[str]:
     """Evidence words on the files that the source plan does not hold."""
     from . import require as RQ
     allowed = set()
+    src = plan.get("source") or ""
     for r in plan.get("items") or []:
-        for k in ("evidence", "target", "result", "item", "action"):
+        for k in ("evidence", "evidence_quote", "target", "result", "item", "action"):
             if r.get(k):
                 allowed.add(str(r[k]))
     blob = RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx)
     fails = []
     for m in re.finditer(r"证据[:：]\s*(\S+)", blob):
         bit = m.group(1)
-        if bit and not any(bit in a or a in bit for a in allowed):
+        if not bit:
+            continue
+        in_plan = any(bit in a or a in bit for a in allowed)
+        in_src = (not src) or bit in src or any(bit in a or a in bit for a in allowed if a and a in src)
+        if not in_plan or not in_src:
             fails.append(f"invented evidence {bit}")
     return fails
 
@@ -1657,7 +1893,7 @@ def _xlsx_cols(plan: dict, lang: str = "zh") -> tuple[tuple[str, ...], list[str]
         vis = PLAN_COLS if zh else PLAN_COLS_EN
         if plan.get("show_quarter"):
             vis = tuple(("季度" if c in ("截止日期", "Due date") else c) for c in vis)
-    hidden = ["截止日期", "截止", "证据", "证明", "负责人", "可衡量目标", "能力"] if zh else ["Due date", "Evidence", "Owner", "Measurable target", "Capability"]
+    hidden = ["截止日期", "截止", "证据", "证明", "负责人", "可衡量目标", "能力", "行动"] if zh else ["Due date", "Evidence", "Owner", "Measurable target", "Capability", "Action"]
     hidden = [h for h in hidden if h not in vis]
     id_name = "编号" if zh else "ID"
     if not any(h in ("ID", "编号", "序号") for h in vis):
@@ -1686,11 +1922,9 @@ def _xlsx_value(row: dict, header: str, plan: dict):
     if h in ("证据", "Evidence", "证明") or "证明" in h:
         return row.get("evidence_quote") or row.get("evidence") or ""
     if h in ("季度", "Quarter"):
-        return show if plan.get("show_quarter") else (due or None)
+        return show or (due or None)
     if h in ("截止日期", "Due date", "日期", "截止") or "截止" in h:
-        if plan.get("show_quarter"):
-            return show or None
-        return due or None
+        return due or row.get("due_raw") or None
     if h in ("负责人", "Owner"):
         return row.get("owner") or ""
     if h in ("状态", "Status"):
@@ -1741,17 +1975,17 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
     for i, row in enumerate(plan["items"], 3):
         for c, name in enumerate(all_cols, 1):
             v = _xlsx_value(row, name, plan)
-            if (name in ("截止日期", "Due date", "截止") or "截止" in name) and not plan.get("show_quarter"):
-                v = row.get("due") or None
+            if name in ("截止日期", "Due date", "截止") or "截止" in name:
+                v = row.get("due") or row.get("due_raw") or None
             cell = ws.cell(i, c, v if v not in ("",) else (None if name in ("截止日期", "Due date", "日期", "截止") or "截止" in name else v))
             cell.font, cell.alignment, cell.border = body_font, wrap, thin
             if i % 2 == 0:
                 cell.fill = pale
-        if due_col and row.get("due") and not plan.get("show_quarter") and (all_cols[due_col - 1] in ("截止日期", "Due date", "截止") or "截止" in all_cols[due_col - 1]):
+        if due_col and row.get("due") and (all_cols[due_col - 1] in ("截止日期", "Due date", "截止") or "截止" in all_cols[due_col - 1]):
             ws.cell(i, due_col).number_format = "YYYY-MM-DD"
             ws.cell(i, due_col).value = row["due"]
-        elif due_col and not row.get("due") and not row.get("due_show"):
-            ws.cell(i, due_col).value = None
+        elif due_col and not row.get("due"):
+            ws.cell(i, due_col).value = row.get("due_raw") or None
         if iso_col and iso_col != due_col:
             ws.cell(i, iso_col).value = row.get("due") or None
             if row.get("due"):
@@ -1784,7 +2018,8 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
         cell.font, cell.fill, cell.alignment, cell.border = head_font, head_fill, wrap, thin
     n = len(plan["items"])
     id_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("ID", "编号", "序号")), 1))
-    item_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("事项", "Item")), 4 if len(all_cols) >= 4 else 1))
+    item_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("行动", "Action")), 0)
+                                   or next((i for i, h in enumerate(all_cols, 1) if h in ("事项", "Item")), 4 if len(all_cols) >= 4 else 1))
     phase_letter = get_column_letter(next((i for i, h in enumerate(all_cols, 1) if h in ("阶段", "Phase", "步骤", "Step")), 2 if len(all_cols) >= 2 else 1))
     evid_col = next((i for i, h in enumerate(all_cols, 1) if h in ("证据", "Evidence", "证明") or "证明" in h), 0)
     iso_letter = get_column_letter(iso_col or due_col or 8)
@@ -2132,7 +2367,7 @@ def deadline_once(plan: dict, xlsx: bytes) -> list[str]:
         for c in due_cols or [8]:
             v = ws.cell(r, c).value
             if v not in (None, "", 0, "0"):
-                dues.append(str(v)[:10] if not plan.get("show_quarter") else str(v))
+                dues.append(str(v)[:10] if re.match(r"20\d{2}-\d{2}-\d{2}", str(v)) else str(v))
         r += 1
     open_dues = [row["due"] for row in plan["items"] if not row.get("done")]
     for d in plan.get("source_deadlines") or []:
@@ -2183,7 +2418,13 @@ def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None, re
                  for n, a, b, deep in same_map.clashes(DL.Sample(pptx), DL.height, DL.width, DL._side) if deep >= 1)
     if request:
         names = [p.get("name") or "" for p in plan.get("people") or [] if p.get("name") and p.get("name") != p.get("role")]
-        fails.extend(RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), RQ.parse(request), names, ["pptx", "xlsx"]))
+        parsed = RQ.parse(request)
+        fails.extend(RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), parsed, names, ["pptx", "xlsx"]))
+        fails.extend(RQ.check_pages(RQ.pptx_pages(pptx), parsed))
+        if parsed.get("tool") == "xlsx" and not xlsx:
+            fails.append("tool xlsx missing")
+        if parsed.get("tool") == "pptx" and not pptx:
+            fails.append("tool pptx missing")
     fid = {"score": None, "ok": True}
     if template and pngs:
         try:
@@ -2206,7 +2447,10 @@ def default_ask():
         from . import ask_schema
         # wording historically used need plan/title; the schema for title is the wording object
         want = None if need in (None, "plan") else ("wording" if need in ("title", "wording") else need)
-        got = kb_fill.ask(system, prompt, 8000, want, images)
+        tokens = {"wording": 16000, "title": 8000, "cards": 16000, "actions": 12000, "headers": 4000}.get(want or "", 8000)
+        if images:
+            tokens = max(tokens, 16000)
+        got = kb_fill.ask(system, prompt, tokens, want, images)
         if want:
             got = ask_schema.unwrap(got, want)
         elif isinstance(got, dict) and isinstance(got.get("plan"), dict):
@@ -2302,8 +2546,19 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
     for c in calls:
         if c.get("raw"):
             raws.append({"need": c.get("need"), "raw": c.get("raw"), "ok": not c.get("error"), "error": c.get("error") or ""})
-    model_rep = {**model_rep, "extract": extract_rep.get("extract"), "calls": len(calls),
-                 "name": _model_name() if ask is not None else "", "errors": errors}
+    cards_ok = any(c.get("need") == "cards" and not c.get("error") for c in calls)
+    wording_ok = (model_rep.get("model") != "fallback") if ask is not None else False
+    model_rep = {
+        "extract": {"ok": extract_rep.get("ok", extract_rep.get("extract") == "model"),
+                    "extract": extract_rep.get("extract"), "issues": extract_rep.get("issues") or []},
+        "wording": {"ok": wording_ok, "model": model_rep.get("model"), "issues": model_rep.get("issues") or []},
+        "cards": {"ok": cards_ok or ask is None, "calls": sum(1 for c in calls if c.get("need") == "cards")},
+        "repair": {"ok": repaired, "error": model_rep.get("repair_error") or ""},
+        "calls": len(calls),
+        "name": _model_name() if ask is not None else "",
+        "errors": errors,
+        "model": model_rep.get("model"),
+    }
     report.update(model=model_rep, items=len(plan["items"]), request=request, formats=["pptx", "xlsx"],
                   calls=calls, extract=extract_rep, raw=raws)
     return {"pptx": pptx, "xlsx": xlsx, "plan": plan, "report": report, "pngs": raster_pptx(pptx)}
@@ -2344,7 +2599,10 @@ def apply_request(plan: dict, request: str) -> dict:
     names = [p["name"] for p in plan.get("people") or [] if p.get("name")]
     if need.get("quarters"):
         for r in items:
-            r["due_show"] = RQ.quarter_of(r.get("due") or "") if r.get("due") else ""
+            if r.get("due"):
+                r["due_show"] = RQ.quarter_of(r.get("due") or "")
+            elif not r.get("due_show"):
+                r["due_show"] = r.get("due_raw") or ""
     if need.get("no_names"):
         def scrub(t):
             t = str(t or "")

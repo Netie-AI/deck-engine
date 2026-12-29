@@ -155,6 +155,14 @@ def required_keys(need: str | None) -> list[str]:
     return [need] if need else []
 
 
+def truncated(text: str) -> bool:
+    """True when braces or brackets do not close. A cut answer is truncated, not missing keys."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    return t.count("{") != t.count("}") or t.count("[") != t.count("]")
+
+
 def read(text: str):
     """A dict or a list from a model answer. Fences and a wrapper are stripped later."""
     t = jsonfix.strip_thinking(text or "")

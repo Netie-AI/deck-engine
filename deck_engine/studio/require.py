@@ -134,10 +134,11 @@ def parse(request: str, ask=None) -> dict:
     return out
 
 
-def pptx_text(blob: bytes) -> str:
+def pptx_pages(blob: bytes) -> list[str]:
     from pptx import Presentation
-    lines = []
+    pages = []
     for sl in Presentation(io.BytesIO(blob)).slides:
+        lines = []
         for sh in sl.shapes:
             if getattr(sh, "has_table", False) and sh.has_table:
                 for row in sh.table.rows:
@@ -146,7 +147,12 @@ def pptx_text(blob: bytes) -> str:
                 t = sh.text_frame.text.strip()
                 if t:
                     lines.append(t)
-    return "\n".join(lines)
+        pages.append("\n".join(lines))
+    return pages
+
+
+def pptx_text(blob: bytes) -> str:
+    return "\n".join(pptx_pages(blob))
 
 
 def xlsx_text(blob: bytes) -> str:
@@ -198,6 +204,8 @@ def check(text: str, req: dict, names: list[str] | None = None, produced: list[s
     for term in req.get("terms") or []:
         if term and term not in blob and f"step {term} missing" not in fails:
             fails.append(f"required term {term} missing")
+    if req.get("tool") and req["tool"] not in blob.lower() and req["tool"] not in (produced or []):
+        fails.append(f"tool {req['tool']} missing")
     for col in req.get("xlsx_cols") or []:
         if col and col not in blob:
             fails.append(f"column {col} missing")
@@ -218,6 +226,28 @@ def check(text: str, req: dict, names: list[str] | None = None, produced: list[s
     if req.get("tool") == "xlsx" and "xlsx" not in produced and req.get("wants_xlsx"):
         if "Excel was asked for and was not made" not in fails:
             fails.append("Excel was asked for and was not made")
+    return fails
+
+
+def check_pages(pages: list[str], req: dict) -> list[str]:
+    """Each named step sits on the slides. A step missing from every page is a fail."""
+    fails = []
+    blob = "\n".join(pages or [])
+    for step in req.get("named") or []:
+        if not step:
+            continue
+        hits = [i for i, p in enumerate(pages or [], 1) if step in (p or "")]
+        if not hits:
+            fails.append(f"step {step} missing from every page")
+        elif req.get("step_pages") and isinstance(req.get("step_pages"), dict):
+            want = req["step_pages"].get(step)
+            if want and want not in hits:
+                fails.append(f"step {step} missing from page {want}")
+    for i, page in enumerate(pages or [], 1):
+        if re.search(r"模板旧句|请在此填写|此处原是样例", page or ""):
+            fails.append(f"page {i} leftover template sentence")
+    if req.get("named") and not blob:
+        fails.append("no page text")
     return fails
 
 

@@ -299,10 +299,14 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
         if line not in (prompt or ""):
             prompt = (prompt or "") + "\n" + line
     tries = 3
+    empty_retried = False
     for n in range(tries):
         text = ""
+        usage = {}
         try:
-            if last and n == 1 and last_miss:
+            if last and "truncated" in str(last):
+                user = prompt + "\nYour last answer was truncated. Return the full JSON object, shorter if needed."
+            elif last and n == 1 and last_miss:
                 user = prompt + "\nYour last answer was missing: " + ", ".join(last_miss) + ". Return JSON with those keys."
             elif last:
                 user = prompt + "\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」."
@@ -320,10 +324,26 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
             else:
                 content = user
             text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": content}], max_tokens=max_tokens, schema=schema)
+            usage = u if isinstance(u, dict) else {}
             with LOCK:
                 USE["calls"] += 1
-                USE["in"] += int(u.get("input_tokens") or 0)
-                USE["out"] += int(u.get("output_tokens") or 0)
+                USE["in"] += int(usage.get("input_tokens") or 0)
+                USE["out"] += int(usage.get("output_tokens") or 0)
+            if not (text or "").strip():
+                raise RuntimeError("the provider returned no text")
+            stop = str(usage.get("stop_reason") or "")
+            cut = ask_schema.truncated(text)
+            if not cut and stop in ("max_tokens", "length"):
+                try:
+                    ask_schema.read(text)
+                except Exception:
+                    cut = True
+            if cut:
+                with LOCK:
+                    RAW.append({"need": need or "", "raw": text, "ok": False, "error": "truncated", "stop_reason": stop})
+                last = ValueError("truncated")
+                last_miss = []
+                continue
             got = ask_schema.unwrap(ask_schema.read(text), need)
             miss = ask_schema.missing(got, need) if ask_schema.schema_of(need) else (
                 [] if isinstance(got, dict) and (need is None or need in got) else ([need] if need else ["object"])
@@ -337,8 +357,15 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
             last = ValueError("missing: " + ", ".join(miss) if miss else "not a JSON object")
         except Exception as e:      # a cut answer or a busy provider: ask again, then say so
             last = e
+            err = str(e)
+            empty = (not (text or "").strip()) or "returned no text" in err or "returned no answer" in err
             with LOCK:
-                RAW.append({"need": need or "", "raw": text, "ok": False, "error": str(e)})
+                RAW.append({"need": need or "", "raw": text, "ok": False,
+                            "error": "truncated" if "truncated" in err else ("empty" if empty else err)})
+            if empty and not empty_retried:
+                empty_retried = True
+                time.sleep(2)
+                continue
             time.sleep(2)
     raise RuntimeError(f"the model gave no usable JSON: {last}")
 

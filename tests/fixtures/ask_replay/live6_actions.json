@@ -1,0 +1,13 @@
+{
+  "note": "Invented Haiku-shaped extract. Unknown status, milestone, range, weekly. No real company text.",
+  "actions": [
+    {"step": "摸底", "item": "安全制度摸底", "action": "完成安全制度摸底", "target": "制度清单签字",
+     "due": "01-20", "status": "未知", "status_quote": "", "evidence": "制度清单", "evidence_quote": "安全制度摸底"},
+    {"step": "摸底", "item": "岗位职责核对", "action": "核对岗位职责", "target": "职责表确认",
+     "due": "转正前", "status": "未标注", "status_quote": "", "evidence": "职责表", "evidence_quote": "岗位职责核对"},
+    {"step": "跟岗", "item": "机房跟岗一周", "action": "跟随导师完成跟岗", "target": "跟岗记录",
+     "due": "12-28 至 01-03", "status": "未开始", "status_quote": "未开始", "evidence": "跟岗记录", "evidence_quote": "机房跟岗一周"},
+    {"step": "复盘", "item": "导师复盘会", "action": "召开导师复盘会", "target": "会议纪要",
+     "due": "每周五", "status": "未知", "status_quote": "", "evidence": "会议纪要", "evidence_quote": "导师复盘会"}
+  ]
+}
