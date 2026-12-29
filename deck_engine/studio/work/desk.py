@@ -10,6 +10,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import random
 import re
 import secrets
@@ -258,7 +259,7 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
                 b["kind"] = ap["id"]
                 b["kind_name"] = ap.get("zh") or picked.get("zh") or b.get("kind_name") or ""
     if b["kind"]:                       # the skill's own questions come after what the message left open
-        sk = skillbook.questions(skillbook.get(store, b["kind"]))
+        sk = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")
         grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731
         for q in sk:                    # "讲多久？" after "这次培训大概讲多久？" is the same question
             if not any(grams(re.sub(r"\W", "", q["q"]).lower()) & grams(re.sub(r"\W", "", x["q"]).lower()) for x in b["questions"]):
@@ -309,9 +310,9 @@ def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
     return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
 
 
-def _guide(store: Path, kind: str, make: str = "deck", request: str = "") -> str:
+def _guide(store: Path, kind: str, make: str = "deck", request: str = "", lang: str = "zh") -> str:
     try:
-        body = skillbook.get(store, kind)["body"][:6000] if kind else ""
+        body = skillbook.guide(skillbook.get(store, kind), lang)[:6000] if kind else ""
     except Exception:
         body = ""
     from ..deck_like import _strip_page_inventory
@@ -331,7 +332,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     m = next((m for m in c["messages"] if m["id"] == mid and m.get("kind") == "plan"), None)
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
-    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks", "recipe")}}
+    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks", "recipe", "dense")}}
     if b.get("looks") or B.LOOKS.search(str(b.get("said") or b.get("request") or "")):
         b["make"], b["sure"], b["looks"] = "deck", True, True
     from ..learnkit import hook as LK
@@ -475,12 +476,19 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
                 _write(sf, {**_read(sf), "sha": f["sha"]})
         else:
             sid = b["sample_lib"]
-        guide = _guide(store, b.get("kind"), b.get("make") or "deck", b.get("request") or "")
+        guide = _guide(store, b.get("kind"), b.get("make") or "deck", b.get("request") or "", b["lang"])
         run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=b.get("pages")), log, known, meta)
         return run["id"]
     record, t0 = [], time.time()
     if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
         return _form(store, pid, form, b, want, known, meta, record, t0, log, render)
+    if b["make"] == "deck" and b["way"] != "same" and not b.get("recipe") and (b.get("dense") or os.environ.get("DECK_STUDIO_DENSE") == "1"):
+        from .. import dense_mode                           # the long way: every section and every table of the papers gets a page, packed like the house examples
+        p, seed = _read(d / "project.json"), random.randrange(1000)
+        r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], b.get("pages"), seed, log)
+        rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(dense_mode.STYLE), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
+        suites(store, pid, rid, log, render, ask=_ask(record))
+        return rid
     facts, lines = _facts(store, pid, log, record)
     p = _read(d / "project.json")
     if b["make"] == "deck":
@@ -502,7 +510,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         from . import front as FR
         if not look:                                        # one design for the whole deck, dealt by the request and the seed
             look = SU.draw(1, seed, want, taste=FR.load_taste().get("suites"))[0]["style"]
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or ""), b.get("pages"), look, seed, log, like)
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), b.get("pages"), look, seed, log, like)
         r["cover"] = look.get("cover")
         if not p.get("look"):
             change_project(store, pid, look=SU.only(look))
@@ -833,7 +841,7 @@ def _doc(store, pid, b, want, known, meta, record, t0, log, render) -> str:
     text = "\n\n".join(f"## {n}\n{t}" for n, t in files)
     fmt = {"weekly-report": "weekly", "minutes": "minutes", "probation": "probation"}.get(b.get("kind") or "") or (g if (g := F.guess(b["request"])) != "learning" or re.search("学习|培训总结|心得|learning|course", b["request"], re.I) else "report")
     o = {"prompt": want + (f"\nRemembered:\n{known}" if known else ""), "format": fmt, "lang": b["lang"], "pack": F.get(fmt).get("pack") or "report-blue", "title": b["title"], "answers": "", "sets": [], "private": [], "files": files, "tables": "", "files_text": text[:60_000], "free": want + "\n" + text, "roles": model.info(studio._settings())["roles"]}
-    guide = _guide(store, b.get("kind"), "doc", b.get("request") or "")
+    guide = _guide(store, b.get("kind"), "doc", b.get("request") or "", b["lang"])
     if guide:
         o["prompt"] = o["prompt"] + "\n\n" + guide
     res = work.write(o, stage=lambda k, s="", t="", *a: log(str(t) or "写文档"))
@@ -890,7 +898,7 @@ def _app(store, pid, b, want, meta, log) -> str:
                 q["notes"].append(notes.add(AR._nroot(aid), f["name"], blob)["id"])
         except Exception as e:
             log(f"{f['name']}：{str(e)[:80]}")
-    guide = _guide(store, b.get("kind"), "app", b.get("request") or "")
+    guide = _guide(store, b.get("kind"), "app", b.get("request") or "", b["lang"])
     q["request"] = {"prompt": want + (f"\n{guide}" if guide else ""), "lang": b["lang"], "kind": None}
     AR._save(aid, q)
     AR._do_build(lambda k, s="", t="", *a: log(str(t) or "搭应用"), aid)
@@ -1046,6 +1054,7 @@ def suites(store: Path, pid: str, rid: str, log=lambda t: None, render=None, n: 
     build = lambda st: pagewise.build_spec([{**p, "stage": None} for p in pages], g["plan"], g["lang"], st, g["seed"], g["source"])
     now = json.dumps(g["style"].get("suite") or {}, ensure_ascii=False)
     todo = [x for x in [*own, *SU.draw(n + 2, g["seed"] + 1, want, taste=FR.load_taste().get("suites"))] if json.dumps(x["style"]["suite"], ensure_ascii=False) != now]
+    todo = [{**x, "style": SU.packed(x["style"], g["style"])} for x in todo]
     with render or contextlib.nullcontext():
         got = SU.offers(build, todo, n, log)
     out = []
@@ -1095,8 +1104,9 @@ def restyle(store: Path, pid: str, cid: str | None, rid: str, i: int, log=lambda
     t = FR.load_taste()
     SU.learned(t.setdefault("suites", {}), x)
     FR.save_taste(t)
-    change_project(store, pid, look=x["style"])
-    return _tell(store, pid, cid, _again(store, pid, rid, g["pages"], g, r, f"整份换成「{x['zh']}」", [], t0, log, render, style=x["style"], tries=0, loud=True), f"整份换成了「{x['zh']}」。字和数字没有变，这个项目以后的胶片也用它。")
+    if g["style"].get("variety") is not False:                 # what fits a packed page is not a design for every deck
+        change_project(store, pid, look=x["style"])
+    return _tell(store, pid, cid, _again(store, pid, rid, g["pages"], g, r, f"整份换成「{x['zh']}」", [], t0, log, render, style=x["style"], tries=0, loud=g["style"].get("variety") is not False), f"整份换成了「{x['zh']}」。字和数字没有变，这个项目以后的胶片也用它。")
 
 
 def _better(store: Path, pid: str, rid: str, facts: list, lines: dict, ask, record: list, log, render) -> str:

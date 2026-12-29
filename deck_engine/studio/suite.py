@@ -20,7 +20,7 @@ from ..style import load_pack
 from ..util import contrast, hex_rgb
 
 RED = "#C7000B"
-KEEP = ("pack", "stage", "brand", "palette", "title_style", "card", "msg_style", "callout_style", "chart_style", "bg_tone", "interlude", "cover", "suite")
+KEEP = ("pack", "stage", "brand", "palette", "title_style", "card", "msg_style", "callout_style", "chart_style", "bg_tone", "interlude", "cover", "suite", "variety")
 # name, colour, the moods it suits. Red leads: it is the house colour, and the others are for other occasions.
 COLOURS = {"red": ("中国红", "Red", RED, "review report bold"), "sea": ("深海蓝", "Deep sea", "#0B4F9E", "technical customer calm report"), "pine": ("松石绿", "Pine", "#0B6B4F", "calm people energy customer"),
            "slate": ("石墨灰", "Slate", "#37424F", "technical review calm"), "plum": ("绛紫", "Plum", "#5B3FA8", "people training bold"), "copper": ("赤铜", "Copper", "#A2480C", "people customer energy"),
@@ -113,13 +113,18 @@ def only(style: dict | None) -> dict:
     return {k: copy.deepcopy(v) for k, v in (style or {}).items() if k in KEEP}
 
 
+def packed(style: dict, now: dict) -> dict:
+    """A design for pages that are packed to the edge (dense_mode.py): the colour, the cover and the depth of it. The rest is geometry the pages were fitted to."""
+    return {**only(now), **{k: copy.deepcopy(style[k]) for k in ("brand", "cover", "stage", "suite") if k in style}} if now.get("variety") is False else style
+
+
 def check(style: dict) -> list[str]:
     """A suite that came from outside (a file, a colleague): nothing but known values gets in."""
     if not isinstance(style, dict):
         return ["style: not an object"]
     bad = [f"style.{k}: not known" for k in style if k not in KEEP]
     one = {"pack": PACKS, "cover": COVERS, "title_style": TITLES, "card": CARDS, "msg_style": ("bar", "rail", "line", "plain"),
-           "callout_style": ("", "note", "soft", "outline"), "chart_style": ("", "grid", "focus", "labels"), "bg_tone": ("white", "warm", "cool"), "palette": ("vivid",), "interlude": (True, False)}
+           "callout_style": ("", "note", "soft", "outline"), "chart_style": ("", "grid", "focus", "labels"), "bg_tone": ("white", "warm", "cool"), "palette": ("vivid",), "interlude": (True, False), "variety": (True, False)}
     bad += [f"style.{k}: {str(style[k])[:30]}" for k, v in one.items() if k in style and style[k] not in v]
     if "brand" in style:
         b = style["brand"]

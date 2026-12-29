@@ -277,7 +277,7 @@ function plan(v, cid, m) {
   const ownFigures = () => { const t = `${b.said || ""} ${b.request || ""}`; return b.way !== "same" && !/\d/.test(t) && /这个月|本月|上个?月|这周|本周|上周|(this|last) (week|month)/i.test(t) && /分析|报告|周报|月报|日报|汇报|report|analysis|review/i.test(t); };
   const paintStart = () => { startBtn.disabled = b.make === "poster" || b.make === "film" ? !own.value.trim() : !samples.length && !whole() && ownFigures() ? true : !samples.length && !whole() && !b.web && !(b.way === "same" && (b.said || "").length > 20) && !b.looks; };
   const paintMake = () => {
-    const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; if (ask) ask.hidden = p || f;
+    const p = b.make === "poster", f = b.make === "film", o = p || f || whole(); paperRow.hidden = o; paperRow.style.display = o ? "none" : "contents"; words.hidden = !p; own.hidden = !(p || f); shots.hidden = !f; sizeRow.style.display = f ? "contents" : "none"; denseRow.style.display = b.make === "deck" ? "contents" : "none"; if (ask) ask.hidden = p || f;
     if (f && b.script === undefined) b.script = b.said || b.request;
     if (p || f) { own.value = f ? (Array.isArray(b.script) ? b.script.join("\n") : b.script) : b.said ?? b.request; own.setAttribute("aria-label", f ? L("短片的字", "Words of the film") : L("海报上的字", "Words on the poster")); own.placeholder = f ? L("安全周从周一开始\n进门先戴好安全帽\n有问题马上说", "Safety week starts Monday\nHelmet on before the gate\nSee it, say it") : L("标题\n时间：…\n地点：…", "Title\nWhen: ...\nWhere: ..."); }
     paintStart(); };
@@ -288,11 +288,12 @@ function plan(v, cid, m) {
   const reqBox = h("div", { hidden: true, style: "margin-top:12px" }, h("span", { class: "muted small" }, L("要求（可以改）", "Request (editable)")), req,
     h("div", { class: "kv", style: "margin-top:10px" }, webRow, h("span", {}, L("找图", "Photos")), find, h("span", {}, L("学习", "Learn")), learnOn), extra);
   const sizeRow = h("div", { style: "display:contents" }, h("span", {}, L("尺寸", "Size")), size);
+  const denseRow = h("div", { style: "display:contents" }, h("span", {}, L("排法", "Layout")), h("div", { class: "choice2" }, pills([["", L("普通", "Usual")], ["1", L("密排", "Dense")]], () => (b.dense ? "1" : ""), (k) => { b.dense = !!k; }), h("span", { class: "muted small" }, L("密排把资料的每一节、每张表都排上去，要多等几分钟", "Dense gives every section and table of your papers a place, and takes a few minutes more"))));
   paintMake();
   return h("div", { class: "plan" }, h("p", { class: "lead2" }, b.about || b.request),
     b.no_model ? h("div", { class: "note warn", style: "margin:0 0 12px" }, h("span", {}, L("现在连不上模型，先按规则读了这句话。胶片和文档要连上才能写。", "The model does not answer, so this was read by rules. Slides and documents need it. "), h("a", { href: "#/connect" }, L("看连接", "Check the connection")))) : null,
     h("div", { class: "kv" }, h("span", {}, L("做成", "Make")), pills(Object.entries(MAKES()).slice(1), () => b.make, (k) => { b.make = k; b.way = "new"; paintWays(); paintMake(); }), h("span", {}, L("样子", "Look")), ways,
-      sizeRow, paperRow), own, shots, words,
+      denseRow, sizeRow, paperRow), own, shots, words,
     b.kind_name ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L(`会用到技能「${b.kind_name}」`, `Uses the skill "${b.kind_name}"`)) : null, ask, join,
     h("div", { class: "go" }, startBtn, h("button", { class: "btn ghost sm", onclick: () => { reqBox.hidden = !reqBox.hidden; } }, L("改细节", "Details")), h("span", { class: "muted small" }, b.questions.length ? (b.book ? L("已经替你选好，不对再改", "Already filled in; change what is wrong") : L("问题不答也可以", "Questions are optional")) : "")), reqBox);
 }

@@ -38,5 +38,28 @@ output: any
 - 承重、耐热、绝缘没有试过就写「未验证」；关系到人身安全和带电设备的，不用打印件代替认证件。
 - 图上每个箭头写准确的名字，例如「线缆孔 直径 8」，不写「这里」。
 
+## Pages
+1. Use and loads.
+2. Shape and sizes in millimetres.
+3. Fit sizes with tolerances.
+4. Material and why.
+5. Print or machine settings.
+6. How a first piece is tested.
+7. Unverified load, heat, ageing.
+8. Who prints and when it is fitted.
+
+## Questions
+- What is the part for? (bracket / shell / jig / display model)
+- Environment? (indoor / near heat / outdoor)
+- How is it made? (print here / send out / not decided)
+
+## Rules
+- Sizes as measured. Unmeasured stays unmeasured.
+- Fit holes start 0.2 to 0.4 mm over the shaft; test a scrap first.
+- Unverified strength or heat stays unverified.
+
+## Length
+2 to 6 slides, or 1 to 2 pages of a document.
+
 ## 长度
 2 到 6 页，或 1 到 2 页文档。

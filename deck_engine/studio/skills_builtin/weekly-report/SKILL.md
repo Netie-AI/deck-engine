@@ -36,5 +36,29 @@ output: any
 - 数字注明口径和时间点；没有上周数据就不写变化。
 - 短句，动词开头。
 
+## Pages
+1. This week's conclusion first, three points at most.
+2. Status of the main items.
+3. Key figures: this week, last week, target.
+4. Trend over several weeks.
+5. Milestones: hit, missed, delayed and why.
+6. Risks and issues: impact, owner, date.
+7. Support or a decision needed.
+8. Next week's plan.
+
+## Questions
+- Who is this weekly report for? (line manager / project team / leadership / customer)
+- What form? (one slide / Word document / spreadsheet)
+- Compare with last week? (yes, last week's report is here / no)
+
+## Rules
+- Write results and status, not a diary.
+- Delays and problems as they are, with a reason and a new date.
+- Name the figure's scope and date.
+- Short sentences, verb first.
+
+## Length
+1 to 3 pages.
+
 ## 长度
 1 到 3 页。

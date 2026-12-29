@@ -377,14 +377,14 @@ def _icons(b: dict) -> None:
 
 def own_slide(pg: dict, source: str) -> dict:
     """A page that keeps the layout it was given (a design of the knowledge base): its blocks stand where the design puts them."""
-    out = {"kicker": pg.get("chapter") or "", **pg["own"], **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": source, "notes": pg.get("notes") or "",
+    out = {"kicker": pg.get("chapter") or "", **pg["own"], **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": pg.get("source") or source, "notes": pg.get("notes") or pg["own"].get("notes") or "",
            "blocks": [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]}
     try:
         from .learnkit.pack import finish_own
         out = finish_own(out, pg)
     except Exception:
         pass
-    return {a: v for a, v in out.items() if v}
+    return {a: v for a, v in out.items() if v or v == 0 and v is not False}         # tab 0 is the first chapter, not "no chapter"
 
 
 def slide(pg: dict, k: int, source: str) -> dict:
@@ -674,7 +674,7 @@ def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, see
         if items:
             slides.append({"layout": "agenda", "title": "目录" if zh else "Contents", "items": items})
     slides += [slide(p, p["k"], source) for p in pages]
-    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art}, "style": {"pack": LOOKS[0], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[0], {}), "seed": seed, **{k: v for k, v in (style or {}).items() if k not in ("cover", "suite")}}, "slides": slides}
+    return {"kind": "deck", "meta": {"title": slides[0]["title"], "lang": lang, "source": source, "cover_photo": not art, **({"sections": plan["sections"]} if plan.get("sections") else {})}, "style": {"pack": LOOKS[0], "density": "dense", "variety": True, **HOW.get((style or {}).get("pack") or LOOKS[0], {}), "seed": seed, **{k: v for k, v in (style or {}).items() if k not in ("cover", "suite")}}, "slides": slides}
 
 
 def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str, log=lambda t: None, repair=None, rounds: int = 2, vary: bool = True, tries: int = 5, loud: bool | None = None) -> dict:
