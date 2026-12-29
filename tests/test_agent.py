@@ -126,6 +126,7 @@ def test_design_of_accent_and_ground_keeps_the_title_and_card_the_pages_were_fit
     assert d.style["title_style"] == "kicker" and d.style["card"] == "top" and d.style["msg_style"] == "rail"
 
 
+
 # ------------------------------------------------------------------ the loop
 
 def test_the_loop_tells_the_model_what_failed_and_stops_when_it_is_done():
@@ -186,6 +187,7 @@ def test_blue_shelf_holds_when_the_weekly_report_was_fitted_to_fold(web, tmp_pat
     p = json.loads((tmp_path / "same" / "projects" / pid / "project.json").read_text("utf-8"))
     assert p["look"]["stage"] == "shelf" and p["look"]["brand"]["accent"] == "#0B4F9E"
     assert p["look"].get("title_style") == g["style"].get("title_style") and p["look"].get("card") == g["style"].get("card")
+
 
 
 # ------------------------------------------------------------------ forms that grow

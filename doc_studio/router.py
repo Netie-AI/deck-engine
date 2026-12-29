@@ -178,6 +178,36 @@ def _pictures(root, metas: list[dict]) -> list[tuple[str, str]]:
     return out
 
 
+def _pictures(root, metas: list[dict]) -> list[tuple[str, str]]:
+    """Uploaded photos as data: URIs. Match by the original filename, not img/01.jpg."""
+    import base64
+    out = []
+    for m in metas:
+        orig = (m.get("name") or "").strip()
+        imgs = notes.images(root, m)
+        for i, p in enumerate(imgs):
+            try:
+                b = p.read_bytes()
+            except OSError:
+                continue
+            mime = "image/jpeg"
+            if b[:8] == b"\x89PNG":
+                mime = "image/png"
+            elif b[:4] == b"RIFF":
+                mime = "image/webp"
+            uri = "data:" + mime + ";base64," + base64.b64encode(b).decode()
+            names = []
+            if orig:
+                names.append(orig)
+                if len(imgs) > 1:
+                    stem = Path(orig).stem
+                    suf = Path(orig).suffix or ".jpg"
+                    names.append(f"{stem}-{i + 1}{suf}")
+            for n in names:
+                out.append((n, uri))
+    return out
+
+
 def _do_understand(stage, pid: str):
     stage("data", "running")
     p = _project(pid)

@@ -183,6 +183,7 @@ def _no_memory_in_home(tmp_path, monkeypatch):
         monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path / "_memory_store"))
 
 
+
 # connections.apply / dsh pick write these into this process. Restore them after every
 # test (hooks, not a fixture: must run after monkeypatch teardown). A dummy DeepSeek
 # key plus DECK_STUDIO_PROVIDER=deepseek made later tests call api.deepseek.com (401)
