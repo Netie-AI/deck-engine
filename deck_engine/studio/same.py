@@ -123,12 +123,13 @@ def view(store: Path, pid: str) -> dict:
     return {**p, "id": pid, "facts": {"n": len(facts.get("items") or []), "fresh": fresh, "queries": len(facts.get("queries") or [])}, "runs": sorted(runs, key=lambda r: -r.get("at", 0))}
 
 
-def _papers(p: dict) -> list[dict]:
-    return [f for f in p.get("files") or [] if f.get("role") != "sample"]
+def _papers(p: dict, skip=()) -> list[dict]:
+    skip = set(skip or ())
+    return [f for f in p.get("files") or [] if f.get("role") != "sample" and f.get("id") not in skip]
 
 
-def _key(p: dict) -> str:
-    return hashlib.sha1(json.dumps([p.get("about"), [f["sha"] for f in _papers(p)]], ensure_ascii=False).encode()).hexdigest()
+def _key(p: dict, skip=()) -> str:
+    return hashlib.sha1(json.dumps([p.get("about"), [f["sha"] for f in _papers(p, skip)]], ensure_ascii=False).encode()).hexdigest()
 
 
 def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
@@ -324,10 +325,15 @@ def _asker(record: list, log):
     return ask
 
 
-def read_facts(store: Path, pid: str, log=lambda m: None, record: list | None = None) -> list[dict]:
-    """All papers of the project as numbered facts, once. Tables are asked with SQL first; the answers are read like a paper."""
+def read_facts(store: Path, pid: str, log=lambda m: None, record: list | None = None, skip=()) -> list[dict]:
+    """All papers of the project as numbered facts, once. Tables are asked with SQL first; the answers are read like a paper.
+    skip: file ids left out of this reading. A skipped reading is not written back, so the project's facts stay whole."""
     d = _dir(store, "projects", pid)
     p, had = _read(d / "project.json", {}), _read(d / "facts.json", {})
+    skip = set(skip or ())
+    if skip:
+        p = {**p, "files": [f for f in p.get("files") or [] if f.get("id") not in skip]}
+        had = {}
     if had.get("key") == _key(p) and had.get("items"):
         return had["items"]
     if not _papers(p):
@@ -374,8 +380,9 @@ def read_facts(store: Path, pid: str, log=lambda m: None, record: list | None = 
     if not items:
         raise SameError("资料里没有找到和这个项目有关的内容：请在「写的是谁、什么事」里说清楚")
     items += deck_like.derive(items, about, ask)
-    _write(d / "read.json", record[first:])          # the reading belongs to the record of every file made from these papers
-    _write(d / "facts.json", {"key": _key(p), "items": items, "queries": got["queries"], "failed": got["failed"], "cut": cut, "at": time.time(), "about": p.get("about"), "shas": now, "lines": len(lines)})
+    if not skip:
+        _write(d / "read.json", record[first:])          # the reading belongs to the record of every file made from these papers
+        _write(d / "facts.json", {"key": _key(p), "items": items, "queries": got["queries"], "failed": got["failed"], "cut": cut, "at": time.time(), "about": p.get("about"), "shas": now, "lines": len(lines)})
     return items
 
 
@@ -387,13 +394,15 @@ def _texts(d: Path, p: dict) -> list[tuple[str, str]]:
     return [x for x in out if x[1].strip()]
 
 
-def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None) -> dict:
-    """known: lines of memory for the writer. more: kept in run.json with the run."""
+def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None, *, skip=()) -> dict:
+    """known: lines of memory for the writer. more: kept in run.json with the run. skip: file ids left out of this make."""
     d, sd = _dir(store, "projects", pid), _dir(store, "samples", x.sample)
     s, t0, record = _read(sd / "sample.json", {}), time.time(), []
     ask = _asker(record, log)
-    facts = read_facts(store, pid, log, record)
+    facts = read_facts(store, pid, log, record, skip=skip)
     p = _read(d / "project.json", {})
+    if skip:
+        p = {**p, "files": [f for f in p.get("files") or [] if f.get("id") not in set(skip)]}
     files, blob = _texts(d, p), next(sd.glob("sample.*[xX]")).read_bytes()
     from . import same_form as SF
     from . import same_learn as L
@@ -842,6 +851,16 @@ def build(store, pool, render, static: Path) -> APIRouter:
     def unload(pid: str, fid: str):
         return run(drop_file, pid, fid)
 
+    @r.get("/api/same/projects/{pid}/files/{fid}")
+    def paper(pid: str, fid: str):
+        d = run(lambda s: _dir(s, "projects", pid))
+        f = next((x for x in _read(d / "project.json", {}).get("files") or [] if x["id"] == fid), None) if ID.match(fid) else None
+        src = next((x for x in (d / "files").glob(f"{fid}.*") if x.suffix.lower() == Path(f["name"]).suffix.lower()), None) if f else None
+        src = src or ((d / "files" / f"{fid}.txt") if f and (d / "files" / f"{fid}.txt").is_file() else None)
+        if not src:
+            raise HTTPException(404, {"error": "no such file"})
+        return FileResponse(src, filename=f["name"])
+
     @r.get("/api/same/projects/{pid}/pictures/{pic}")
     def picture(pid: str, pic: str):
         d = run(lambda s: _dir(s, "projects", pid))
@@ -900,6 +919,15 @@ def build(store, pool, render, static: Path) -> APIRouter:
     def unsample(sid: str):
         shutil.rmtree(run(lambda s: _dir(s, "samples", sid)))
         return {"ok": True}
+
+    @r.get("/api/same/samples/{sid}")
+    def sample_file(sid: str):
+        d = run(lambda s: _dir(s, "samples", sid))
+        m = _read(d / "sample.json", {})
+        src = next(d.glob("sample.*[xX]"), None)
+        if not src:
+            raise HTTPException(404, {"error": "no such sample"})
+        return FileResponse(src, filename=m.get("name") or src.name)
 
     @r.post("/api/same/samples/{sid}/rules")
     def rule(sid: str, x: Rule):
