@@ -53,6 +53,7 @@
 .me2 { justify-self: end; max-width: 82%; background: var(--sunk); border: 1px solid var(--line); border-radius: 14px 14px 4px 14px; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; } .me2 .files { margin: 8px 0 0; }
 .it { min-width: 0; } .it .say2 { white-space: pre-wrap; overflow-wrap: anywhere; }
 .kept { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 12.5px; color: var(--ink-3); align-items: center; }
+.used2 { margin-top: 10px; } .usedrow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .usedrow .fchip a { color: inherit; font-size: 12px; }
 .kept .badge button { border: 0; background: none; cursor: pointer; color: inherit; padding: 0 0 0 4px; }
 .busy { display: flex; align-items: center; gap: 10px; color: var(--ink-3); } .busy i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } } @media (prefers-reduced-motion: reduce) { .busy i { animation-duration: 3s; } }

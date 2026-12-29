@@ -56,6 +56,12 @@ class Choose(BaseModel):
     chat: str = Field("", max_length=12)
 
 
+class Leave(BaseModel):
+    kind: str = Field(max_length=10)
+    id: str = Field(max_length=12)
+    chat: str = Field("", max_length=12)
+
+
 class Named(BaseModel):
     name: str = Field("", max_length=24)
 
@@ -316,6 +322,16 @@ def build(store, pool, render) -> APIRouter:
     def undo(pid: str, rid: str, chat: str = ""):
         pdir(pid)
         return run(hand.undo, pid, chat or None, rid)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/without")
+    def leave_run(pid: str, rid: str, x: Leave):
+        pdir(pid)
+        return job(x.chat, desk.without, pid, x.chat or None, rid, x.kind, x.id, render=render)
+
+    @r.post("/api/work/projects/{pid}/chats/{cid}/messages/{mid}/without")
+    def leave_answer(pid: str, cid: str, mid: str, x: Leave):
+        pdir(pid)
+        return job(cid, desk.answer_without, pid, cid, mid, x.kind, x.id)
 
     # ---- memory
     def shelf(project: str):

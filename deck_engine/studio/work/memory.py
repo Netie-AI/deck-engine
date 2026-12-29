@@ -187,19 +187,34 @@ def pending_always(text: str) -> str:
     return ""
 
 
-def told(store: Path, pdir: Path | None = None, most: int = 1800, query: str = "") -> str:
-    """The memory as lines for a prompt, ranked, within a size."""
+def shown(store: Path, pdir: Path | None = None, most: int = 1800, skip=(), query: str = "") -> list[dict]:
+    """The memory entries that told() would put in a prompt, in the same order."""
+    skip = set(skip or ())
     budget = max(40, most // 3)
-    text = _mem(store).prompt(query, project=_pid(pdir), budget=budget, papers_ok=papers_ok())
-    # prompt() adds a heading; the old callers expect bare lines
-    lines = [ln[2:] if ln.startswith("- ") else ln for ln in text.splitlines() if ln.startswith("- ")]
+    scopes = [("user", "")]
+    if pdir:
+        scopes.append(("project", _pid(pdir)))
+    rows = _mem(store).retrieve(query, scopes=scopes, budget=budget, papers_ok=papers_ok())
     out, size = [], 0
-    for ln in lines:
-        if size + len(ln) > most:
+    for r in rows:
+        if r["id"] in skip:
+            continue
+        x = {**_old(r), "for": "project" if r.get("scope") == "project" else "me"}
+        if (r.get("provenance") or {}).get("keep") == "always":
+            rule = str((r.get("provenance") or {}).get("rule") or x["text"])
+            x["text"] = x["text"] if str(x["text"]).startswith("Always:") else f"Always: {rule}"
+        line = f"- {x['text']}"
+        if size + len(line) > most:
             break
-        out.append("- " + ln)
-        size += len(ln)
-    return "\n".join(out)
+        out.append(x)
+        size += len(line)
+    return out
+
+
+def told(store: Path, pdir: Path | None = None, most: int = 1800, query: str = "", skip=()) -> str:
+    """The memory as lines for a prompt, ranked, within a size. skip leaves those ids out."""
+    return "\n".join("- " + x["text"] for x in shown(store, pdir, most, skip, query))
+
 
 
 def learn(store: Path, pdir: Path | None, said: list[str], ask, where: str = "", papers: bool = False) -> list[dict]:
