@@ -42,8 +42,29 @@ def stub_ask(system, prompt, need, images=None):
             except ValueError:
                 pass
         return {"columns": [{"header": h, "meaning": meaning.get(h, "item")} for h in heads]}
-    if need == "actions" or "Source document:" in (prompt or ""):
-        return {"actions": [dict(r) for r in PLAN_ROWS if r["item"] in (prompt or "")]}
+    if need == "people" or "Tag person names" in (prompt or ""):
+        return {"people": [{"role": "新人", "name": "陈样例", "kind": "person"},
+                           {"role": "导师", "name": "刘样例", "kind": "person"},
+                           {"role": "主管", "name": "吴样例", "kind": "person"}]}
+    if need == "slots" or "Slot map:" in (prompt or ""):
+        slots = {}
+        for m in re.finditer(r'"id":\s*"([^"]+)".*?"was":\s*"([^"]*)".*?"chars_9pt":\s*(\d+)', prompt or ""):
+            sid, was, cap = m.group(1), m.group(2), int(m.group(3))
+            if "计划" in was or was.startswith("样例"):
+                text = "站点学员两页计划"
+            elif was in ("人员", "能力", "场景", "关键行动", "支持", "本周重点", "补充说明"):
+                text = was
+            else:
+                text = f"{ids[len(slots) % len(ids)]} {STEPS[len(slots) % 4]}"
+            slots[sid] = text[: max(1, cap)]
+        return {"slots": slots}
+    if need == "facts" and "Categories:" in (prompt or ""):
+        return {"facts": [{"id": "P01", "text": "摸底事项"}]}
+    if need == "actions" or "Source document:" in (prompt or "") or "PARAGRAPHS" in (prompt or ""):
+        rows = [dict(r) for r in PLAN_ROWS if r["item"] in (prompt or "")]
+        if not rows and "PARAGRAPHS" in (prompt or ""):
+            rows = []
+        return {"actions": rows}
     if need in ("title", "wording") or "Word and group this plan" in (prompt or ""):
         wording = {i: {"item": "", "action": "", "target": ""} for i in ids}
         return {

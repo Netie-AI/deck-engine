@@ -59,7 +59,7 @@ def _parse_rules(request: str) -> dict:
     m = SLASH_STEPS.search(t)
     if m:
         for bit in _split_terms(m.group(1)):
-            if bit and 1 < len(bit) < 20:
+            if bit and 0 < len(bit) < 20:
                 named.append(bit)
     named = list(dict.fromkeys(named))
     cols = []
@@ -174,11 +174,12 @@ def xlsx_text(blob: bytes) -> str:
     return "\n".join(lines)
 
 
-def check(text: str, req: dict, names: list[str] | None = None, produced: list[str] | None = None) -> list[str]:
+def check(text: str, req: dict, names: list[str] | None = None, produced: list[str] | None = None,
+          allow_dates: bool = False) -> list[str]:
     """Faults of the finished words against the parsed request. Empty means it holds."""
     fails, blob = [], text or ""
     produced = produced or []
-    if req.get("quarters"):
+    if req.get("quarters") and not allow_dates:
         if DATE.search(blob) and not QUARTER.search(blob):
             fails.append("quarters not dates")
         elif DATE.search(blob):

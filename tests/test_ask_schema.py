@@ -158,8 +158,9 @@ def test_chunked_extract_asks_once_per_table():
     plan, issues = P.ask_actions(extracted, REQUEST, ask)
     assert issues == []
     assert plan and len(plan["items"]) == 19
-    assert len(seen) == len(extracted["tables"])
-    assert all("TABLE " in p for p in seen)
+    assert len(seen) == len(extracted["tables"]) + 1
+    assert any("PARAGRAPHS" in p for p in seen)
+    assert sum(1 for p in seen if "TABLE " in p) == len(extracted["tables"])
 
 
 def test_header_map_fills_every_column_when_source_has_data():

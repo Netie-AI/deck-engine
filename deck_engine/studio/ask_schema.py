@@ -44,6 +44,12 @@ SCHEMAS = {
         "required": ["cards"],
         "properties": {"cards": {"type": "object"}},
     },
+    "people": {
+        "type": "object",
+        "required": ["people"],
+        "properties": {"people": {"type": "array"}},
+        "item": {"role": "", "name": "", "kind": ""},
+    },
     "headers": {
         "type": "object",
         "required": ["columns"],
