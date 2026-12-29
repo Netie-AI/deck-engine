@@ -434,7 +434,7 @@ def make_poster(store: Path, iid: str, want: dict | None = None, route: str = "a
         w = {**{k: v for k, v in (memory(store).get(plan.use_of(it["brief"])) or {}).items() if v}, **{k: v for k, v in (want or {}).items() if v}}
         if use_model and model.available():
             try:
-                s, usage = plan.by_model(it["brief"], w)
+                s, usage = plan.by_model(it["brief"], w, store=store, project=str(it.get("project") or iid))
                 said.update(usage)
                 return s
             except model.ModelError as e:

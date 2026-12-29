@@ -66,6 +66,7 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")
+        self._db.execute("PRAGMA secure_delete=ON")
         self._db.executescript(SCHEMA)
         self._db.commit()
 
@@ -159,11 +160,11 @@ class Store:
                 target = self._db.execute("SELECT * FROM memories WHERE id=? AND gone=0", (replace,)).fetchone()
             if target is None and subject:
                 target = self._db.execute(
-                    "SELECT * FROM memories WHERE gone=0 AND scope=? AND scope_id=? AND subject=? "
+                    "SELECT * FROM memories WHERE gone=0 AND scope=? AND scope_id=? AND subject=? AND type=? "
                     "AND (valid_until IS NULL OR valid_until>?) ORDER BY version DESC",
-                    (scope, scope_id, subject, t)).fetchone()
+                    (scope, scope_id, subject, typ, t)).fetchone()
             if target is None and not folded:
-                target = self._near(scope, scope_id, text, t)
+                target = self._near(scope, scope_id, text, t, typ)
             if target is not None and flat(target["text"]) != flat(text):
                 version = int(target["version"]) + 1
                 supersedes = target["id"]
@@ -180,15 +181,15 @@ class Store:
             self._snapshot()
         return self.get(i)
 
-    def _near(self, scope: str, scope_id: str, text: str, t: float):
-        """A live line on the same scope that is about the same thing (token overlap)."""
+    def _near(self, scope: str, scope_id: str, text: str, t: float, typ: str):
+        """A live line of the same type and scope that is about the same thing (token overlap)."""
         want = set(re_tokens(text))
         if len(want) < 3:
             return None
         best, score = None, 0.0
         for r in self._db.execute(
-                "SELECT * FROM memories WHERE gone=0 AND scope=? AND scope_id=? AND folded='' "
-                "AND (valid_until IS NULL OR valid_until>?)", (scope, scope_id, t)):
+                "SELECT * FROM memories WHERE gone=0 AND scope=? AND scope_id=? AND type=? AND folded='' "
+                "AND (valid_until IS NULL OR valid_until>?)", (scope, scope_id, typ, t)):
             got = set(re_tokens(r["text"]))
             if not got:
                 continue
@@ -222,9 +223,26 @@ class Store:
             self._snapshot()
         return self.get(nid)
 
-    def forget(self, i: str) -> bool:
+    def patch_prov(self, i: str, **prov) -> dict:
+        """Change provenance on a live line (keep: once|always) without rewriting the text."""
         check_id(i)
+        row = self.get(i)
+        if not row or row["gone"]:
+            raise MemoryError("no such memory")
         t = now()
+        merged = dict(row["provenance"] or {})
+        merged.update({k: v for k, v in prov.items() if v is not None})
+        with LOCK:
+            self._db.execute("UPDATE memories SET provenance=?, updated=?, importance=? WHERE id=?",
+                             (json.dumps(merged, ensure_ascii=False), t,
+                              0.95 if merged.get("keep") == "always" else row["importance"], i))
+            self._db.commit()
+            self._snapshot()
+        return self.get(i)
+
+    def forget(self, i: str) -> bool:
+        """Delete the line, its versions and its successors from the DB, then checkpoint the WAL."""
+        check_id(i)
         with LOCK:
             ids, stack = set(), [i]
             while stack:
@@ -232,14 +250,19 @@ class Store:
                 if cur in ids:
                     continue
                 ids.add(cur)
-                for r in self._db.execute("SELECT id FROM memories WHERE supersedes=? AND gone=0", (cur,)):
+                row = self._db.execute("SELECT supersedes FROM memories WHERE id=?", (cur,)).fetchone()
+                if row and row["supersedes"]:
+                    stack.append(row["supersedes"])
+                for r in self._db.execute("SELECT id FROM memories WHERE supersedes=?", (cur,)):
                     stack.append(r["id"])
             n = 0
             for x in ids:
-                n += self._db.execute("UPDATE memories SET gone=1, valid_until=?, updated=? WHERE id=? AND gone=0",
-                                      (t, t, x)).rowcount
+                n += self._db.execute("DELETE FROM memories WHERE id=?", (x,)).rowcount
             self._db.commit()
             if n:
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                self._db.execute("VACUUM")
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 self._snapshot()
         return bool(n)
 

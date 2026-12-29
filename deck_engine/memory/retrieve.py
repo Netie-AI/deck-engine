@@ -64,8 +64,37 @@ def chars_of(budget: int) -> int:
     return max(80, int(budget) * 3)
 
 
+GENERIC_EDIT = re.compile(
+    r"(?:page\s+\d+\s+edited by hand|.+\s+was edited by hand|.+\s+was thrown away)$", re.I)
+
+
+def from_papers(row: dict) -> bool:
+    p = row.get("provenance") or {}
+    return bool(p.get("papers") or str(p.get("source") or "") in ("papers", "paper")
+                or str(p.get("where") or "") in ("papers", "paper"))
+
+
+def generic_note(row: dict) -> bool:
+    """A write-back that only says a page was touched, with none of the change."""
+    if row.get("type") not in ("edit", "delete"):
+        return False
+    return bool(GENERIC_EDIT.search((row.get("text") or "").strip()))
+
+
+def once_correction(row: dict) -> bool:
+    """A correction kept for this file only: stored, not applied to the next file."""
+    if row.get("type") != "correction":
+        return False
+    return (row.get("provenance") or {}).get("keep") != "always"
+
+
+def always_rule(row: dict) -> bool:
+    return row.get("type") == "correction" and (row.get("provenance") or {}).get("keep") == "always"
+
+
 def retrieve(store: Store, query: str = "", *, scopes: list[tuple[str, str]] | None = None,
-             types: list[str] | None = None, budget: int = 800, limit: int = 40) -> list[dict]:
+             types: list[str] | None = None, budget: int = 800, limit: int = 40,
+             papers_ok: bool = False) -> list[dict]:
     """Live memories ranked for this query. scopes is [(scope, scope_id), ...]; user is always included."""
     want = list(scopes or [("user", "")])
     if ("user", "") not in want:
@@ -78,6 +107,16 @@ def retrieve(store: Store, query: str = "", *, scopes: list[tuple[str, str]] | N
                 continue
             if types and r["type"] not in types:
                 continue
+            if generic_note(r):
+                continue
+            if r.get("type") == "edit":
+                continue
+            if from_papers(r) and not papers_ok:
+                continue
+            if once_correction(r):
+                continue
+            if r.get("folded"):
+                continue                      # formbank/taste/lessons stay in their own stores; they are not prompt lines
             seen.add(r["id"])
             rows.append(r)
     if not rows:
@@ -99,8 +138,10 @@ def retrieve(store: Store, query: str = "", *, scopes: list[tuple[str, str]] | N
         # said by the person beats a learned line of the same score
         if (r.get("provenance") or {}).get("by") == "said":
             score += 0.05
+        if always_rule(r):
+            score += 0.5
         scored.append((score, r))
-    scored.sort(key=lambda x: -x[0])
+    scored.sort(key=lambda x: (0 if always_rule(x[1]) else 1, -x[0]))
     cap, used, out = chars_of(budget), 0, []
     for score, r in scored[: max(limit, 1) * 3]:
         line = f"- [{r['scope']}/{r['type']}] {r['text']}"
@@ -115,17 +156,21 @@ def retrieve(store: Store, query: str = "", *, scopes: list[tuple[str, str]] | N
 
 
 def prompt(store: Store, query: str = "", *, project: str = "", session: str = "",
-           budget: int = 800, agent: str = "") -> str:
+           budget: int = 800, agent: str = "", papers_ok: bool = False) -> str:
     scopes = [("user", "")]
     if project:
         scopes.append(("project", project))
     if session:
         scopes.append(("session", session))
-    rows = retrieve(store, query, scopes=scopes, budget=budget)
+    rows = retrieve(store, query, scopes=scopes, budget=budget, papers_ok=papers_ok)
     if not rows:
         return ""
     head = "Remembered (follow it, never quote it as a source"
     if agent:
         head += f"; for {agent}"
     head += "):"
-    return head + "\n" + "\n".join(f"- {r['text']}" for r in rows)
+    lines = []
+    for r in rows:
+        rule = (r.get("provenance") or {}).get("rule") or r["text"]
+        lines.append(f"- Always: {rule}" if always_rule(r) else f"- {r['text']}")
+    return head + "\n" + "\n".join(lines)

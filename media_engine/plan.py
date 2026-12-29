@@ -415,7 +415,8 @@ Rules
   honour (awards), agenda (needs rows), figure (needs figure)."""
 
 
-def by_model(brief: str, want: dict | None = None, notes: list[str] | None = None) -> tuple[dict, dict]:
+def by_model(brief: str, want: dict | None = None, notes: list[str] | None = None,
+             store=None, project: str = "") -> tuple[dict, dict]:
     """A model's plan, checked. What fails the guard goes back once; what still fails is dropped, and said."""
     rules = by_rules(brief, want)
     from deck_engine.studio import lessons
@@ -423,7 +424,9 @@ def by_model(brief: str, want: dict | None = None, notes: list[str] | None = Non
     if notes:
         user += "\n\nMEMORY (what this person changed on earlier posters):\n" + "\n".join("- " + n for n in notes[:8])
     from deck_engine.memory import prompt_for
-    remembered = prompt_for(brief, agent="media", budget=400)
+    from deck_engine.studio.work.memory import papers_ok
+    remembered = prompt_for(brief, agent="media", budget=400, root=store, project=project,
+                            papers_ok=papers_ok())
     if remembered:
         user += "\n\n" + remembered
     pre = lessons.preamble("media")

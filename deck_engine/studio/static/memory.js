@@ -50,19 +50,20 @@
       const k = r.scope + (r.scope_id ? " / " + r.scope_id : "") + " · " + r.type;
       (groups[k] || (groups[k] = [])).push(r);
     }
-    const body = Object.keys(groups).sort().map((k) => [
-      h("div", { class: "grp" }, k),
-      groups[k].map((r) => {
+    const body = [];
+    for (const k of Object.keys(groups).sort()) {
+      body.push(h("div", { class: "grp" }, k));
+      for (const r of groups[k]) {
         const inp = h("input", { value: r.text, maxlength: 400, "aria-label": L("改这一条", "Edit") });
         inp.onchange = async () => { try { await api("/api/memory/" + r.id, "PATCH", { text: inp.value }); await load(); } catch (e) { S.err = String(e.message || e); draw(); } };
         const prov = r.provenance || {};
         const src = [prov.by, prov.where, prov.source, r.folded].filter(Boolean).join(" · ");
-        return h("div", { class: "row" },
+        body.push(h("div", { class: "row" },
           h("span", { class: "badge" }, "v" + r.version),
           h("div", {}, inp, h("small", {}, src + (r.valid_until ? L(" · 已结束", " · ended") : "") + " · " + Number(r.importance).toFixed(2))),
-          h("button", { class: "btn ghost sm", onclick: async () => { await api("/api/memory/" + r.id, "DELETE"); await load(); } }, L("忘掉", "Forget")));
-      }),
-    ]);
+          h("button", { class: "btn ghost sm", onclick: async () => { await api("/api/memory/" + r.id, "DELETE"); await load(); } }, L("忘掉", "Forget"))));
+      }
+    }
     pg.replaceChildren(
       h("h1", {}, L("记忆地图", "Memory map")),
       h("p", { class: "lead" }, L("按范围和类型列出记住的内容。改一句或忘掉一句会写回本地库。折叠行指向表格库、口味、教训和同样式学习，不复制那些文件。", "What is remembered, by scope and type. Edit or forget writes back to the local store. Folded lines point at the form bank, taste, lessons and same-mode learning; they do not copy those files.")),
@@ -72,8 +73,8 @@
         h("a", { class: "btn ghost", href: "/api/memory/map.md" }, L("下载地图", "Download map")),
         h("button", { class: "btn", onclick: async () => { await api("/api/memory/consolidate", "POST"); await load(); } }, L("整理", "Consolidate"))),
       h("div", { class: "tools" }, addText, h("button", { class: "btn primary", onclick: async () => { try { await api("/api/memory", "POST", { text: addText.value, type: "preference", scope: "user" }); addText.value = ""; await load(); } catch (e) { S.err = String(e.message || e); draw(); } } }, L("记住", "Remember"))),
-      S.err ? h("p", { class: "err" }, S.err) : null,
-      S.rows.length ? body : h("p", { class: "lead" }, L("还没有记住什么。", "Nothing is remembered yet.")),
+      ...(S.err ? [h("p", { class: "err" }, S.err)] : []),
+      ...(S.rows.length ? body : [h("p", { class: "lead" }, L("还没有记住什么。", "Nothing is remembered yet."))]),
     );
   }
 

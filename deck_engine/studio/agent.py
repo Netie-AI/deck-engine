@@ -50,6 +50,7 @@ class Deck:
     steps: list[str] = field(default_factory=list)
     past: list[dict] = field(default_factory=list)
     say: str = ""
+    tried: list[str] = field(default_factory=list)
 
     def state(self) -> dict:
         return copy.deepcopy({"pages": self.pages, "style": self.style, "facts": self.facts})
@@ -332,12 +333,19 @@ def ground(d, page, kind):
 
 @tool("design", "The design of the whole deck, every page and the cover: accent #RRGGBB, ground, cover (page:window | page:bleed | page:poster | split | wash), pack.", {"accent": "str?", "ground": "str?", "cover": "str?", "pack": "str?"}, page=False)
 def design(d, accent=None, ground=None, cover=None, pack=None):      # noqa: A002
-    now = d.style
+    now = d.style or {}
+    want_pack = pack or now.get("pack") or "huawei-red"
     try:
-        x = suite.make((accent or (now.get("brand") or {}).get("accent") or suite.RED).upper(), ground or (now.get("stage") if isinstance(now.get("stage"), str) else None) or "none", pack or now.get("pack") or "huawei-red", cover or now.get("cover") or "split")
+        x = suite.make((accent or (now.get("brand") or {}).get("accent") or suite.RED).upper(), ground or (now.get("stage") if isinstance(now.get("stage"), str) else None) or "none", want_pack, cover or now.get("cover") or "split")
     except ValueError:
         raise ToolError("a strong accent (white words read on it), a known ground, cover and pack") from None
-    d.style = x["style"]
+    style = {**now, **x["style"]}
+    if want_pack == (now.get("pack") or want_pack):
+        # pages were fitted to this title, card and message; re-rolling them is not the change that was asked
+        for k in ("title_style", "card", "msg_style", "bg_tone", "callout_style", "chart_style", "palette", "variety", "interlude", "density"):
+            if k in now:
+                style[k] = copy.deepcopy(now[k])
+    d.style = style
     for p in d.pages:
         p.pop("stage", None)
     return f"the whole deck: {x['en']}"

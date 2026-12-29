@@ -51,8 +51,14 @@ class Memory:
     def edit(self, i: str, text: str) -> dict:
         return self.store.edit(i, text)
 
+    def patch_prov(self, i: str, **prov) -> dict:
+        return self.store.patch_prov(i, **prov)
+
     def forget(self, i: str) -> bool:
-        return self.store.forget(i)
+        gone = self.store.forget(i)
+        if gone:
+            write_map(self.store)
+        return gone
 
     def get(self, i: str) -> dict | None:
         return self.store.get(i)
@@ -98,9 +104,11 @@ class Memory:
                               scope_id=project, importance=0.7,
                               provenance={"by": "said", "where": agent, "agent": agent, "session": session})
         if edited:
-            text = note or f"{agent or 'output'} was edited by hand"
+            text = (note or "").strip()
+            if not text or text.endswith("edited by hand") or text.endswith("was edited by hand"):
+                return None
             return self.write(text, typ="edit", scope="project" if project else "user",
-                              scope_id=project, importance=0.65,
+                              scope_id=project, importance=0.45,
                               provenance={"by": "said", "where": agent, "agent": agent, "session": session})
         if note:
             return self.write(note, typ="pick", scope="project" if project else "user",
@@ -120,9 +128,8 @@ def open(root: Path | str | None = None) -> Memory:
 
 
 def prompt_for(query: str = "", *, root: Path | str | None = None, project: str = "",
-               session: str = "", agent: str = "", budget: int = 800) -> str:
-    """One call for a generator: the remembered lines that fit this request."""
-    try:
-        return open(root).prompt(query, project=project, session=session, budget=budget, agent=agent)
-    except Exception:
-        return ""
+               session: str = "", agent: str = "", budget: int = 800, papers_ok: bool = False) -> str:
+    """One call for a generator: the remembered lines that fit this request.
+    Paper-learned lines are left out unless papers_ok (Ascend / intranet). Errors are raised."""
+    return open(root).prompt(query, project=project, session=session, budget=budget, agent=agent,
+                             papers_ok=papers_ok)

@@ -21,6 +21,15 @@ MOST = 120
 LEARN = LEARN_NEW
 
 
+def papers_ok() -> bool:
+    """Company-paper lines may go to a model only on the intranet provider."""
+    try:
+        from intake.reach import check
+        return bool(check()[0])
+    except Exception:
+        return False
+
+
 def _mem(store: Path):
     return open_memory(store)
 
@@ -93,10 +102,95 @@ def heard(store: Path, pdir: Path | None, text: str, where: str = "") -> list[di
     return out
 
 
+ALWAYS = re.compile(r"以后都|今后都|每次都|一直这样|always|from now on|keep (?:this|it)", re.I)
+ONCE = re.compile(r"只这一次|仅这一次|这次就好|only this time|just this once", re.I)
+
+
+def _rule_of(row: dict) -> str:
+    return str((row.get("provenance") or {}).get("rule") or row.get("text") or "")
+
+
+def correct(store: Path, pdir: Path | None, *, before: str, after: str, rule: str, where: str = "") -> dict | None:
+    """Keep a correction: before, after, and one plain rule. Default keep is only this time.
+    The same rule a second time becomes always."""
+    rule = re.sub(r"\s+", " ", str(rule or "")).strip(" ，,。.;；")[:LONG]
+    before, after = str(before or "")[:200], str(after or "")[:200]
+    if len(rule) < 4 or SECRET.search(rule) or SECRET.search(before) or SECRET.search(after):
+        return None
+    m = _mem(store)
+    scope, sid = ("project", _pid(pdir)) if pdir else ("user", "")
+    same = None
+    for r in m.live(scope=scope, scope_id=sid, typ="correction"):
+        if flat_rule(_rule_of(r)) == flat_rule(rule):
+            same = r
+            break
+    keep = "always" if same else "once"
+    text = rule if keep == "once" else f"Always: {rule}"
+    got = m.write(text, typ="correction", scope=scope, scope_id=sid, subject=flat_rule(rule)[:80],
+                  importance=0.95 if keep == "always" else 0.5,
+                  provenance={"by": "said", "where": where[:80], "before": before, "after": after,
+                              "rule": rule, "keep": keep})
+    if not got and same:
+        got = same
+    if got and keep == "always":
+        got = m.patch_prov(got["id"], keep="always", before=before, after=after, rule=rule)
+        if same and same["id"] != got["id"]:
+            try:
+                m.patch_prov(same["id"], keep="always")
+            except MemoryError:
+                pass
+    if not got:
+        return None
+    out = _old(got)
+    out.update({"before": before, "after": after, "rule": rule, "keep": (got.get("provenance") or {}).get("keep") or keep,
+                "for": "project" if pdir else "me", "ask": keep != "always"})
+    return out
+
+
+def flat_rule(text: str) -> str:
+    return re.sub(r"\W+", "", str(text or "")).lower()
+
+
+def keep(store: Path, pdir: Path | None, i: str, how: str) -> dict | None:
+    """only this time (once) or always. always is what later files follow."""
+    how = "always" if how == "always" else "once"
+    m = _mem(store)
+    try:
+        row = m.get(i)
+    except MemoryError:
+        return None
+    if not row or row.get("gone") or row.get("type") != "correction":
+        return None
+    rule = _rule_of(row)
+    text = f"Always: {rule}" if how == "always" else rule
+    got = m.patch_prov(i, keep=how)
+    if text != got["text"]:
+        try:
+            got = m.edit(i, text)
+            got = m.patch_prov(got["id"], keep=how, rule=rule,
+                               before=(row.get("provenance") or {}).get("before") or "",
+                               after=(row.get("provenance") or {}).get("after") or "")
+        except MemoryError:
+            pass
+    out = _old(got)
+    out.update({"rule": rule, "keep": how, "for": "project" if pdir else "me", "ask": False})
+    return out
+
+
+def pending_always(text: str) -> str:
+    """'' | 'always' | 'once' from a short reply to the keep question."""
+    t = (text or "").strip()
+    if ALWAYS.search(t) and len(t) < 40:
+        return "always"
+    if ONCE.search(t) and len(t) < 40:
+        return "once"
+    return ""
+
+
 def told(store: Path, pdir: Path | None = None, most: int = 1800, query: str = "") -> str:
     """The memory as lines for a prompt, ranked, within a size."""
     budget = max(40, most // 3)
-    text = _mem(store).prompt(query, project=_pid(pdir), budget=budget)
+    text = _mem(store).prompt(query, project=_pid(pdir), budget=budget, papers_ok=papers_ok())
     # prompt() adds a heading; the old callers expect bare lines
     lines = [ln[2:] if ln.startswith("- ") else ln for ln in text.splitlines() if ln.startswith("- ")]
     out, size = [], 0
@@ -108,8 +202,9 @@ def told(store: Path, pdir: Path | None = None, most: int = 1800, query: str = "
     return "\n".join(out)
 
 
-def learn(store: Path, pdir: Path | None, said: list[str], ask, where: str = "") -> list[dict]:
-    """After a talk: at most five lines worth keeping. Only the person's own words are read."""
+def learn(store: Path, pdir: Path | None, said: list[str], ask, where: str = "", papers: bool = False) -> list[dict]:
+    """After a talk: at most five lines worth keeping. Only the person's own words are read.
+    When the project holds papers, the lines are tagged and a model sees them only on Ascend."""
     words = "\n".join(f"- {t}" for t in said if t.strip())[-6000:]
     if len(words) < 12:
         return []
@@ -120,8 +215,10 @@ def learn(store: Path, pdir: Path | None, said: list[str], ask, where: str = "")
         except TypeError:
             return ask(system, user)
 
-    got = _mem(store).extract(words, ask=wrapped, project=_pid(pdir),
-                              provenance={"by": "learned", "where": where[:80]})
+    use = ask if ask and (papers_ok() or not papers) else None
+    got = _mem(store).extract(words, ask=wrapped if use else None, project=_pid(pdir),
+                              provenance={"by": "learned", "where": where[:80]},
+                              papers=papers, papers_ok=papers_ok())
     out = []
     for y in got:
         if y.get("op") == "delete":

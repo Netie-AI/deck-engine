@@ -24,7 +24,7 @@ m.consolidate()
 m.map_markdown()
 ```
 
-`prompt_for(...)` is the one-liner generators use. Failures return "" so a missing store never stops a file.
+`prompt_for(...)` is the one-liner generators use. Pass `root` (the studio store) and `project`. Failures are raised, not swallowed. Paper-learned lines stay out unless `papers_ok` is true (Ascend / intranet).
 
 ## What is kept
 
@@ -32,7 +32,7 @@ m.map_markdown()
 |---|---|
 | type | preference, style, correction, fact, person, word, open, form, lesson, pick, edit, delete, session |
 | scope | user (every project), project, session |
-| subject | key so a newer line versions the old one |
+| subject | key so a newer line of the same type versions the old one |
 | valid_from / valid_until | the window the fact is true |
 | version / supersedes | history of the same subject |
 | provenance | by, where, source, agent |
@@ -48,9 +48,11 @@ Old two-shelf JSON (`work/memory.json`, `<project>/memory.json`) is migrated onc
 2. Add, update (version), or delete.
 3. Retrieve by relevance + recency + importance inside a token budget. User scope is always included; project and session only when named.
 4. Consolidate: merge near-duplicates, expire session lines older than 14 days, write `MAP.md`.
-5. Write-back after the person accepts, edits or deletes output.
+5. Write-back after the person accepts, edits or deletes output. An edit stores what changed on the map; edit notes stay out of the next prompt. A note that only says a page was edited by hand is not kept.
+6. `forget` deletes the line, its versions, the WAL, the JSON snapshot and `MAP.md`.
+7. A correction keeps before, after, and one plain rule. Default is only this time: stored, not applied to the next file. The person is asked "only this time, or always?". Always, or the same correction twice, is applied in later generations. An edit note of similar words does not replace that correction.
 
-Secrets (keys, passwords, ID numbers) are refused.
+Secrets (keys, passwords, ID numbers) are refused. Lines learned from company papers go to a model only on Ascend.
 
 ## Demo
 

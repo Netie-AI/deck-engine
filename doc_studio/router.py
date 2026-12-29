@@ -144,7 +144,8 @@ def _opts(pid: str, p: dict) -> dict:
             "pictures": pics,
             "tables": work.tables_text(sets, private), "files_text": notes.for_prompt(root, metas, cap_chars=60_000),
             "free": "\n".join([req.get("prompt") or "", ans, notes.all_text(root, metas), grids]),
-            "roles": model.info(deck._settings())["roles"]}
+            "roles": model.info(deck._settings())["roles"],
+            "project": pid, "store": str(deck.STORE)}
 
 
 def _pictures(root, metas: list[dict]) -> list[tuple[str, str]]:

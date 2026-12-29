@@ -121,7 +121,17 @@ def selftest() -> int:
     app = c.post("/api/app/ready/erp", json={"lang": "en", "rows": True})
     assert app.status_code == 200, app.text[:300]
     run = f"/api/app/versions/{app.json()['version']}"
-    assert app.json()["score"] == 100 and c.get(f"{run}/run/").status_code == 200, app.json()
+    if app.json().get("score") != 100:
+        vid = app.json().get("version")
+        hits = list(store.glob(f"apps/*/versions/{vid}/report.json"))
+        issues = ["no report.json"]
+        if hits:
+            rep = json.loads(hits[0].read_text("utf-8"))
+            issues = [f"{i.get('severity')} {i.get('rule')}: {i.get('msg')}" for i in rep.get("issues") or [] if i.get("severity") in ("fail", "warn")]
+            shots = hits[0].parent / "_check"
+            issues.append(f"shots {len(list(shots.glob('*.png'))) if shots.is_dir() else 0}")
+        raise AssertionError({"score": app.json().get("score"), "issues": issues[:8], "body": app.json()})
+    assert c.get(f"{run}/run/").status_code == 200, app.json()
     tables = [t["name"] if isinstance(t, dict) else t for t in c.get(f"{run}/run/api/spec").json()["tables"]]
     rows = c.get(f"{run}/run/api/t/{tables[0]}").json()
     assert rows.get("rows"), f"the app opens but table {tables[0]} is empty: {str(rows)[:200]}"

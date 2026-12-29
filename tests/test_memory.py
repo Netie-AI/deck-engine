@@ -150,6 +150,148 @@ def test_accept_writes_edit_and_forget(tmp_path):
     assert not any(r["id"] == edited["id"] for r in m.live())
 
 
+def _disk_blob(root: Path) -> bytes:
+    folder = root / "memory"
+    blob = b""
+    for p in folder.rglob("*"):
+        if p.is_file():
+            blob += p.read_bytes()
+    return blob
+
+
+def test_forget_removes_the_bytes_on_disk(tmp_path):
+    token = "ZorblaxSeal47"
+    m = open_memory(tmp_path)
+    row = m.write(f"Northwind pump {token} torque is 47 Nm", typ="fact", scope="project", scope_id="pump",
+                  subject="pump seal torque", provenance={"by": "said"})
+    edited = m.edit(row["id"], f"Northwind pump {token} torque is 51 Nm")
+    m.map_markdown()
+    assert token.encode() in _disk_blob(tmp_path)
+    assert m.forget(edited["id"])
+    blob = _disk_blob(tmp_path)
+    assert token.encode() not in blob
+    assert m.get(row["id"]) is None and m.get(edited["id"]) is None
+    assert token not in (tmp_path / "memory" / "MAP.md").read_text("utf-8")
+    assert token not in (tmp_path / "memory" / "memory.json").read_text("utf-8")
+
+
+def test_folded_form_lines_stay_on_the_map_and_out_of_the_prompt(tmp_path):
+    (tmp_path / "forms.json").write_text(json.dumps(FORMS), "utf-8")
+    m = open_memory(tmp_path)
+    m.write("Northwind pump review owner is Blair Example", typ="fact", scope="project", scope_id="pump",
+            provenance={"by": "said"})
+    assert any(r.get("folded") == "formbank:formdemo01" for r in m.live())
+    text = m.prompt("pump review", project="pump", budget=400)
+    assert "Blair Example" in text
+    assert "formdemo01" not in text and "compare page" not in text
+
+
+def test_generic_edit_notes_stay_out_of_the_prompt(tmp_path):
+    m = open_memory(tmp_path)
+    m.write("page 12 edited by hand", typ="edit", scope="project", scope_id="pump", importance=0.95)
+    m.write("Northwind pump review owner is Blair Example", typ="fact", scope="project", scope_id="pump",
+            importance=0.4, provenance={"by": "said"})
+    assert m.accept(agent="deck", project="pump", edited=True, note="page 12 edited by hand") is None
+    text = m.prompt("pump review", project="pump", budget=400)
+    assert "Blair Example" in text
+    assert "edited by hand" not in text
+
+
+def test_prompt_for_raises_on_error(tmp_path):
+    from deck_engine.memory import prompt_for
+    bad = tmp_path / "not-a-dir"
+    bad.write_text("x", "utf-8")
+    try:
+        prompt_for("pump", root=bad)
+        raise AssertionError("prompt_for should raise")
+    except Exception as e:
+        assert not isinstance(e, AssertionError)
+
+
+def test_paper_lines_go_only_to_ascend(tmp_path, monkeypatch):
+    from deck_engine.memory import prompt_for
+    from deck_engine.studio import model, provider
+    from deck_engine.studio.work.memory import papers_ok
+
+    m = open_memory(tmp_path)
+    m.write("Northwind pump seal torque is 47 Nm", typ="fact", scope="project", scope_id="pump",
+            provenance={"by": "learned", "papers": True, "source": "papers"})
+    hidden = prompt_for("pump seal", root=tmp_path, project="pump", papers_ok=False)
+    assert "47 Nm" not in hidden
+    shown = prompt_for("pump seal", root=tmp_path, project="pump", papers_ok=True)
+    assert "47 Nm" in shown
+
+    asked = []
+
+    def ask(*_a, **_k):
+        asked.append(1)
+        return {"notes": [{"op": "add", "type": "fact", "scope": "project", "text": "pump oil is ISO 46",
+                           "subject": "pump oil", "importance": 0.7}]}
+
+    m.extract("Remember that the Northwind paper says the pump oil is ISO 46.",
+              ask=ask, project="pump", papers=True, papers_ok=False)
+    assert asked == []
+
+    monkeypatch.setattr(model, "available", lambda: True)
+    monkeypatch.delenv("DECK_STUDIO_LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("INTAKE_PROVIDERS", raising=False)
+    monkeypatch.setattr(provider, "which", lambda: "deepseek")
+    assert papers_ok() is False
+    monkeypatch.setattr(provider, "which", lambda: "ascend")
+    assert papers_ok() is True
+
+
+def test_writers_pass_project_and_store(tmp_path, monkeypatch):
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def fake(query="", **k):
+        seen.append({"query": query, **k})
+        raise Stop()
+
+    monkeypatch.setattr("deck_engine.memory.prompt_for", fake)
+    monkeypatch.setattr("deck_engine.studio.work.memory.papers_ok", lambda: False)
+    from deck_engine.studio import model
+    monkeypatch.setattr(model, "available", lambda: True)
+
+    from doc_studio.work import write_context
+    try:
+        write_context({"prompt": "pump review", "format": "learning", "lang": "en",
+                       "project": "pump01aa", "store": str(tmp_path)})
+    except Stop:
+        pass
+
+    from media_engine import plan
+    try:
+        plan.by_model("Pump training poster for Northwind (fictional)", store=tmp_path, project="pump01aa")
+    except Stop:
+        pass
+
+    from deck_engine.studio import build
+    try:
+        build.design({"brief": "Northwind pump review (fictional)", "lang": "en", "pack": "consult",
+                      "needs": "off", "generate_anyway": True, "project": "pump01aa",
+                      "store": str(tmp_path)}, [], None)
+    except Stop:
+        pass
+
+    from app_studio import fullstack
+    try:
+        fullstack.write({"prompt": "pump tracker for Northwind (fictional)", "kind": "tracker", "lang": "en",
+                         "sets": [], "project": "pump01aa", "store": str(tmp_path), "cursor_off": "test"},
+                        None, tmp_path / "app")
+    except Stop:
+        pass
+
+    agents = {x.get("agent") for x in seen}
+    assert agents == {"doc", "media", "deck", "app"}
+    for row in seen:
+        assert row.get("project") == "pump01aa"
+        assert str(row.get("root")) == str(tmp_path)
+
+
 def test_work_shim_still_keeps_old_shape(tmp_path):
     assert M.add(tmp_path, None, "how", "titles state the result")
     assert "titles state the result" in M.told(tmp_path, None)
@@ -186,3 +328,50 @@ def test_demo_command(tmp_path):
     assert demo(tmp_path) == 0
     assert (tmp_path / "memory" / "MAP.md").is_file()
     assert (tmp_path / "memory" / "memory.sqlite").is_file()
+
+
+def test_edit_notes_stay_out_of_the_next_prompt(tmp_path):
+    m = open_memory(tmp_path)
+    m.accept(agent="deck", project="pump", edited=True, note="page 2: Northwind pump 改成Seal torque is 47 Nm")
+    text = m.prompt("pump titles", project="pump", budget=400)
+    assert "Seal torque is 47 Nm" not in text
+    assert any(r["type"] == "edit" for r in m.live(scope="project", scope_id="pump"))
+
+
+def test_once_correction_stays_out_of_the_next_prompt(tmp_path):
+    pdir = tmp_path / "pump"
+    pdir.mkdir()
+    row = M.correct(tmp_path, pdir, before="Pump", after="Seal torque is 47 Nm",
+                    rule="titles state the result", where="test")
+    assert row and row["keep"] == "once" and row["before"] == "Pump" and row["after"]
+    assert "titles state the result" not in M.told(tmp_path, pdir, query="pump titles")
+    kept = M.keep(tmp_path, pdir, row["id"], "always")
+    assert kept["keep"] == "always"
+    text = M.told(tmp_path, pdir, query="pump titles")
+    assert "titles state the result" in text
+
+
+def test_the_same_correction_twice_becomes_always(tmp_path):
+    pdir = tmp_path / "pump"
+    pdir.mkdir()
+    a = M.correct(tmp_path, pdir, before="A", after="B", rule="titles state the result")
+    b = M.correct(tmp_path, pdir, before="A", after="B", rule="titles state the result")
+    assert a["keep"] == "once" and b["keep"] == "always"
+    assert "titles state the result" in M.told(tmp_path, pdir, query="titles")
+
+
+def test_an_edit_note_does_not_replace_a_correction(tmp_path):
+    pdir = tmp_path / "pump"
+    pdir.mkdir()
+    row = M.correct(tmp_path, pdir, before="Northwind pump", after="Seal torque is 47 Nm",
+                    rule="Northwind pump 改成Seal torque is 47 Nm", where="test")
+    assert row
+    m = open_memory(tmp_path)
+    m.accept(agent="deck", project="pump", edited=True,
+             note="page 2: Northwind pump 改成Seal torque is 47 Nm")
+    live = m.live(scope="project", scope_id="pump")
+    kinds = {r["type"] for r in live}
+    assert "correction" in kinds and "edit" in kinds
+    kept = m.get(row["id"])
+    assert kept and not kept.get("valid_until")
+    assert M.keep(tmp_path, pdir, row["id"], "always")["keep"] == "always"

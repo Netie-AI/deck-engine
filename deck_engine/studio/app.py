@@ -180,6 +180,8 @@ def _opts(p: dict) -> dict:
         o.update({k: v for k, v in (p.get("style") or {}).items() if v not in (None, "")})
     o["roles"] = model.info(_settings())["roles"]
     pid = p.get("id")
+    o["project"] = pid or ""
+    o["store"] = str(STORE)
     metas = _notes(pid, p) if pid else []
     if metas:
         root = _nroot(pid)

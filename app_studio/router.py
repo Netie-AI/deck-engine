@@ -162,7 +162,8 @@ def _opts(pid: str, p: dict) -> dict:
             "title": work.title_of(st["kind"], st["lang"], req.get("prompt") or "", files, st["title"], sets),
             "answers": ans, "sets": sets, "private": private, "files": files, "metas": metas, "root": root, "req": req,
             "free": "\n".join([req.get("prompt") or "", ans, notes.all_text(root, metas)]),
-            "cursor_off": (und or {}).get("cursor_error") or ""}
+            "cursor_off": (und or {}).get("cursor_error") or "",
+            "project": p.get("memory_project") or pid, "store": str(deck.STORE)}
 
 
 def _do_understand(stage, pid: str):

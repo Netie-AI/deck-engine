@@ -134,15 +134,21 @@ def apply(store: Store, notes: list[dict], *, project: str = "", session: str = 
 
 
 def extract(store: Store, text: str, *, ask=None, project: str = "", session: str = "",
-            provenance: dict | None = None) -> list[dict]:
-    """Extract then apply. Model first when given; rules when the model is missing or JSON is bad."""
+            provenance: dict | None = None, papers: bool = False, papers_ok: bool = False) -> list[dict]:
+    """Extract then apply. Model first when given; rules when the model is missing or JSON is bad.
+    Paper text is sent to a model only when papers_ok (Ascend / intranet)."""
     notes = None
-    if ask and len((text or "").strip()) >= 12:
+    use_model = bool(ask) and len((text or "").strip()) >= 12 and (papers_ok or not papers)
+    if use_model:
         known = "\n".join(f"{r['id']} [{r['scope']}/{r['type']}] {r['text']}" for r in store.live()[:60])
         notes = by_model(text, ask, known, project=project, session=session)
     if notes is None:
         notes = by_rules(text, project=project, session=session)
-    return apply(store, notes, project=project, session=session, provenance=provenance or {"by": "learned"})
+    prov = dict(provenance or {"by": "learned"})
+    if papers:
+        prov["papers"] = True
+        prov.setdefault("source", "papers")
+    return apply(store, notes, project=project, session=session, provenance=prov)
 
 
 def heard(store: Store, text: str, *, project: str = "", where: str = "") -> list[dict]:

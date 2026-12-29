@@ -237,7 +237,10 @@ def write(o: dict, agent: str | None, out: Path, stage=None, progress=None) -> d
     if learned:   # after the pack, so the pack's own opening stays first
         text = f"{text}\n\n{learned}"
     from deck_engine.memory import prompt_for
-    remembered = prompt_for(brief(o), agent="app", budget=500)
+    from deck_engine.studio.work.memory import papers_ok
+    remembered = prompt_for(brief(o), agent="app", budget=500,
+                            root=o.get("store") or None, project=str(o.get("project") or ""),
+                            papers_ok=papers_ok())
     if remembered:
         text = f"{text}\n\n{remembered}"
     ses = Session(w, agent, progress)
