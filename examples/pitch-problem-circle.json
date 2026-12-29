@@ -1,0 +1,141 @@
+{
+  "kind": "deck",
+  "story": "pitch-problem-circle",
+  "auto_icons": true,
+  "meta": {
+    "title": "Paperlane: so the clinic stops drowning in paper",
+    "org": "Paperlane (fictional)",
+    "date": "December 2026",
+    "label": "Example data, not real",
+    "lang": "en",
+    "source": "Fictional example. Paperlane is not a real company."
+  },
+  "style": {"pack": "editorial", "density": "airy", "seed": 7, "icon_set": "lucide"},
+  "slides": [
+    {
+      "beat": "purpose",
+      "layout": "hero_image",
+      "kicker": "Paperlane  ·  seed",
+      "title": "Clinic notes that leave with the patient",
+      "subtitle": "One tablet note, filed before the next door opens. Fictional company, example deck.",
+      "image": {"art": "horizon", "hero": true},
+      "facts": [
+        {"icon": "heart", "label": "Who", "text": "Outpatient clinics, 4 to 12 rooms"},
+        {"icon": "document", "label": "Job", "text": "A signed note before the next patient"},
+        {"icon": "clock", "label": "Now", "text": "19 clinics, notes in 6 minutes"}
+      ]
+    },
+    {
+      "beat": "problem",
+      "layout": "spotlight",
+      "kicker": "The problem",
+      "title": "The clinic drowns in paper before noon",
+      "image": {"art": "mesh", "kind": "art"},
+      "blocks": [
+        {"type": "cards", "items": [
+          {"icon": "document", "title": "A stack on every desk",
+           "text": "Each room reprints the last visit. The pile is the record.",
+           "points": ["Charts walk between rooms", "A lost sheet is a lost visit"]},
+          {"icon": "clock", "title": "Notes after the last patient",
+           "text": "Clinicians type at 7pm. The next morning starts behind.",
+           "points": ["Evenings on the note", "Coding waits until Friday"]},
+          {"icon": "alert", "title": "The patient hears a guess",
+           "text": "The room cannot see yesterday's plan, so the story is retold.",
+           "points": ["Repeat tests", "A family brings the paper bag"],
+           "highlight": true}
+        ]},
+        {"type": "callout", "label": "Why it matters", "text": "The pile is the record. The evening is the note. The patient hears a guess."}
+      ]
+    },
+    {
+      "beat": "solution",
+      "layout": "statement",
+      "kicker": "The solution",
+      "title": "A note that is done when the door opens",
+      "text": "One tablet, one sign, one file. Example data, not real.",
+      "source": "Fictional example: 19 clinic pilot.",
+      "big": {"value": "6", "unit": "min", "label": "median time to a signed note"},
+      "facts": [
+        {"icon": "document", "value": "1", "label": "tablet per room", "text": "Yesterday's plan on the first screen"},
+        {"icon": "check-circle", "value": "19", "label": "clinics live", "text": "No paper chart in the room"},
+        {"icon": "clock", "value": "7pm", "label": "gone", "text": "Notes no longer wait until evening"}
+      ]
+    },
+    {
+      "beat": "product",
+      "layout": "process_icons",
+      "kicker": "How it works",
+      "title": "Three steps, then the next door can open",
+      "blocks": [
+        {"type": "diagram", "diagram": "process", "steps": [
+          {"label": "Open the room", "icon": "user",
+           "text": "The tablet shows yesterday's plan and the drugs in use.",
+           "items": ["Yesterday's plan on the first screen"]},
+          {"label": "Write once", "icon": "document",
+           "text": "The note is a few fields, not a blank page. Sign in the room.",
+           "items": ["Fields, not a blank page"]},
+          {"label": "File before the next", "icon": "check-circle",
+           "text": "Coding starts as the door opens. No evening pile.",
+           "items": ["No evening pile"]}
+        ]},
+        {"type": "callout", "label": "The rule", "text": "A note that is done when the next door opens, not at 7pm."}
+      ]
+    },
+    {
+      "beat": "traction",
+      "layout": "kpi_icons",
+      "kicker": "Proof",
+      "title": "Notes fell from 22 minutes to ==6==",
+      "source": "Fictional example: 19 clinics, eight-week window.",
+      "blocks": [
+        {"type": "kpis", "items": [
+          {"icon": "heart", "label": "Clinics live", "value": "19", "delta": "+6 this quarter"},
+          {"icon": "clock", "label": "Minutes to a signed note", "value": "6", "delta": "from 22", "good": false},
+          {"icon": "document", "label": "Rooms off paper", "value": "84", "unit": "%"},
+          {"icon": "star", "label": "Clinician score", "value": "4.6", "foot": "after eight weeks"}
+        ]},
+        {"type": "chart", "chart": "dumbbell", "unit": "min", "decimals": 0, "highlight": "Notes",
+         "categories": ["Notes", "Coding lag", "Evening hours"],
+         "series": [{"name": "Before", "values": [22, 9, 6]}, {"name": "After", "values": [6, 2, 1]}],
+         "takeaway": "Notes 22 to 6 minutes; evening hours almost gone"}
+      ]
+    },
+    {
+      "beat": "team",
+      "layout": "stack",
+      "kicker": "The team",
+      "title": "A clinic lead, a notes product, a fitter",
+      "blocks": [
+        {"type": "cards", "cols": 1, "items": [
+          {"icon": "user-check", "title": "Dr. Leah Okonkwo",
+           "text": "CEO. Ran a 9-room outpatient clinic for six years.",
+           "points": ["Still sees patients one morning a week", "Owns the clinic visits"]},
+          {"icon": "document", "title": "Samir Patel",
+           "text": "Product. Shipped the room tablet and the sign flow.",
+           "points": ["Fields, not a blank page", "Works offline in the room"]},
+          {"icon": "headset", "title": "Nina Berg",
+           "text": "Clinics. 19 live sites, rooms off paper in week two.",
+           "points": ["A fitter stays the first week", "Writes the Friday score"]}
+        ]},
+        {"type": "callout", "label": "Who sells", "text": "A clinic lead still sees patients. Fitters stay the first week."}
+      ]
+    },
+    {
+      "beat": "ask",
+      "layout": "closing",
+      "kicker": "The ask",
+      "title": "Raise ==1.5m== so the clinic stops drowning in paper",
+      "subtitle": "Seed. Fictional example, not a real raise. Same paper problem as slide two.",
+      "kpis": [
+        {"value": "1.5", "unit": "m", "label": "Seed ask"},
+        {"value": "60", "label": "Clinics at month 18"},
+        {"value": "6", "unit": "min", "label": "Signed note, now"}
+      ],
+      "items": [
+        {"icon": "box", "title": "0.7m tablets in rooms", "text": "Hardware for the next 41 clinics.", "owner": "Product", "date": "M1-M12"},
+        {"icon": "users", "title": "0.5m clinic team", "text": "Four fitters, one clinician coach.", "owner": "Clinics", "date": "M1"},
+        {"icon": "map", "title": "0.3m second region", "text": "A lead who has run a clinic.", "owner": "CEO", "date": "M6"}
+      ]
+    }
+  ]
+}

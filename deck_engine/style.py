@@ -117,6 +117,7 @@ class Style:
     title_align: str = "left"                    # left | center (style.title_align, else the pack's)
     private_flags: dict = field(default_factory=dict)
     private_warn: str = ""
+    pitch_tpl: str | None = None                 # named pitch template id; None for every other deck
 
     @property
     def dark(self) -> bool:

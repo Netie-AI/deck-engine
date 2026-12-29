@@ -11,7 +11,8 @@ from deck_engine.style import load_pack
 
 def test_examples_validate():
     for name in ("retail-board.json", "hw-business-review.json", "portfolio-matrix.json", "doc-gov-notice.json",
-                 "doc-annual-report.json", "doc-memo.json"):
+                 "doc-annual-report.json", "doc-memo.json",
+                 "pitch-yc-ten.json", "pitch-traction-first.json", "pitch-problem-circle.json", "pitch-demo-day.json"):
         assert schema.validate(load(name)) == [], name
 
 

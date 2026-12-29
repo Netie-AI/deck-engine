@@ -10,6 +10,7 @@ from . import blocks as B
 from . import fonts as FONTS
 from . import iconpick
 from . import layouts as L
+from . import pitch as PITCH
 from . import presets as PR
 from . import stage as STAGE
 from .style import sans_cjk, resolve, css_vars, color_css_vars, slide_style
@@ -23,6 +24,7 @@ body{font-family:var(--f-body);color:var(--ink);-webkit-font-smoothing:antialias
   font-size:var(--t-body);line-height:1.4;font-kerning:normal}
 .abs{position:absolute}
 em.hl{font-style:normal;font-weight:800;color:var(--hl,var(--accent-text,var(--accent)))}
+.slide.pitch-tpl .cl em.hl,.slide.pitch-tpl .cl-title em.hl,.slide.pitch-tpl .cl-sub em.hl{color:var(--hero-accent)}
 .pk-pitch-light em.hl{color:#1E3557}
 .pk-pitch-light .on-dark em.hl{color:#FFFFFF}
 .pk-huawei-dense em.hl{color:#8F2F28}
@@ -281,6 +283,8 @@ td{font-variant-numeric:tabular-nums}
 .cd-band{flex:none;display:flex;align-items:center;gap:12px;padding:14px 22px;background:var(--accent)}
 .cd-band .cd-title{color:var(--accent-ink)}
 .cd-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:calc(12px * var(--fit,1));padding:calc(20px * var(--fit,1)) 22px calc(18px * var(--fit,1));overflow:hidden}
+.slide.pitch-tpl .cd-wide .cd-in{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px 48px;align-items:start}
+.slide.pitch-tpl .cd-wide .cd-wide-side{display:flex;flex-direction:column;gap:calc(12px * var(--fit,1));min-width:0}
 .cd-head{display:flex;align-items:center;gap:14px}
 .cd-head-stack{flex-direction:column;align-items:flex-start;gap:14px}
 .cd-toprow{display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px}
@@ -702,7 +706,12 @@ def join_html(cx, cy, d, st) -> str:
 
 def build(spec: dict, base_dir=None) -> tuple[str, dict]:
     spec = PR.adapt_spec(spec)
+    if PITCH.of_spec(spec):
+        spec = PITCH.prepare(spec)
     st = resolve(spec.get("style"), live_talk=bool(spec.get("live_talk")))
+    st.pitch_tpl = PITCH.of_spec(spec)
+    if st.pitch_tpl:
+        PITCH.scale_type(st)
     if str((spec.get("meta") or {}).get("lang") or "").lower().startswith("zh"):
         sans_cjk(st)        # Chinese titles and body in a sans face, unless the pack is a serif look
     want_auto_icons = spec.get("auto_icons") is True or (spec.get("auto_icons") is not False and st.auto_icons)
@@ -823,7 +832,10 @@ def build(spec: dict, base_dir=None) -> tuple[str, dict]:
         info.append(record)
         s_vars = f' style="{color_css_vars(st_s)}{soft_vars(st_s)}{louder}"' if st_s is not st else ""
         look = st.pack.get("look")  # a pack built on another pack's look also gets that pack's CSS (hw-vivid on hw-report)
-        parts.append(f'<section class="slide pk-{st.pack["name"]}{" pk-" + look if look and look != st.pack["name"] else ""}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}"{s_vars}>{inner}</section>')
+        cls = f'slide pk-{st.pack["name"]}{" pk-" + look if look and look != st.pack["name"] else ""}'
+        if st.pitch_tpl:
+            cls += f' pitch-tpl dens-{st.density}'
+        parts.append(f'<section class="{cls}" id="s{i}" data-i="{i}" data-layout="{record["layout"]}"{s_vars}>{inner}</section>')
     declared = list(st.pack.get("declared_faces") or ())
     face_css = FONTS.css_faces(declared) if declared else ""
     doc = (f'<!doctype html><html lang="{esc(meta.get("lang", "en"))}"><head><meta charset="utf-8">'

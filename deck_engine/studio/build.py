@@ -1167,6 +1167,14 @@ def _compose_spec(opts: dict, sets: list[dict], plan: dict | None) -> tuple[dict
     ev = {"kind": "deck", "title": (plan or {}).get("title") or brief_title(opts.get("brief")), "lang": lang,
           "pack": opts.get("pack") or None, "seed": opts.get("seed"), "source": opts.get("source") or "",
           "audience": opts.get("audience") or "", "sections": sections, "labels": labels}
+    # Named pitch templates travel on opts["story"] or opts["pitch"] (pitch-yc-ten, ...).
+    # format "pitch" is the Studio format, not a template; the no-model UI does not send one
+    # (index.html is held by another PR), so this path stays pyramid unless the caller sets story/pitch.
+    story = opts.get("story") or opts.get("pitch")
+    if story:
+        ev["story"] = story
+    if opts.get("pitch"):
+        ev["pitch"] = opts["pitch"]
     spec, more = compose.compose(ev)
     notes += [n for n in more if not n.startswith("table '")]
     spec = prepare(spec, opts, [])

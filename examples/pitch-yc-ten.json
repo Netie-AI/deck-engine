@@ -1,0 +1,196 @@
+{
+  "kind": "deck",
+  "story": "pitch-yc-ten",
+  "auto_icons": true,
+  "meta": {
+    "title": "Harbor Ledger: shelf gaps, seen in minutes",
+    "org": "Harbor Ledger (fictional)",
+    "date": "December 2026",
+    "label": "Example data, not real",
+    "lang": "en",
+    "source": "Fictional example. Harbor Ledger is not a real company."
+  },
+  "style": {"pack": "cinematic-blue", "density": "airy", "seed": 5, "icon_set": "lucide"},
+  "slides": [
+    {
+      "beat": "purpose",
+      "layout": "hero_image",
+      "kicker": "Harbor Ledger  ·  seed",
+      "title": "Shelf gaps, seen in ==minutes==",
+      "subtitle": "A tablet and shelf cameras for independent grocers. Fictional company, example deck.",
+      "image": {"art": "aisles", "hero": true},
+      "facts": [
+        {"icon": "cart", "label": "Who", "text": "Independent grocers, 6 to 20 checkouts"},
+        {"icon": "clock", "label": "Job", "text": "See an empty bay before the morning rush"},
+        {"icon": "map", "label": "Where", "text": "Coastal cities, starting in two regions"}
+      ]
+    },
+    {
+      "beat": "problem",
+      "layout": "spotlight",
+      "kicker": "The problem",
+      "title": "Night counts still miss empty shelves",
+      "image": {"art": "mesh", "kind": "art"},
+      "blocks": [
+        {"type": "cards", "items": [
+          {"icon": "clipboard", "title": "Clipboard counts",
+           "text": "A closer walks every aisle after close. The list is stale by open.",
+           "points": ["Four hours on a typical night", "Gaps appear after the count ends"]},
+          {"icon": "alert", "title": "Stockouts at open",
+           "text": "The bay looks full on paper and empty to the first shoppers.",
+           "points": ["Lost basket on the fast movers", "Staff find out from a customer"]},
+          {"icon": "clock", "title": "People on the floor",
+           "text": "The same people who should pack online orders are counting tins.",
+           "points": ["Overtime on count nights", "Online orders slip the same morning"],
+           "highlight": true}
+        ]},
+        {"type": "callout", "label": "Why it matters", "text": "The first shopper of the day is the one who finds the empty bay."}
+      ]
+    },
+    {
+      "beat": "solution",
+      "layout": "framework",
+      "kicker": "The solution",
+      "title": "A camera and a tablet close the gap",
+      "blocks": [
+        {"type": "diagram", "diagram": "versus",
+         "left": {"title": "Clipboard", "sub": "Once a night"},
+         "right": {"title": "Harbor Ledger", "sub": "All day"},
+         "rows": [
+           {"label": "When", "left": "After close, one pass", "right": "Every 15 minutes, on the tablet", "better": "right"},
+           {"label": "Who sees it", "left": "The closer, on paper", "right": "Duty manager, with a photo", "better": "right"},
+           {"label": "Empty bay", "left": "Found at open, or not", "right": "Flagged before the rush", "better": "right"},
+           {"label": "Time", "left": "About four hours", "right": "About 14 minutes of exceptions", "better": "right"}
+         ]}
+      ]
+    },
+    {
+      "beat": "market",
+      "layout": "statement",
+      "kicker": "The market",
+      "title": "==22,000== grocers still count by hand",
+      "text": "Independent stores with 6 to 20 checkouts. Example data, not real.",
+      "source": "Fictional example TAM built from a made-up store count.",
+      "big": {"value": "22,000", "unit": "", "label": "independent grocers in reach"},
+      "facts": [
+        {"icon": "globe", "value": "1.4", "unit": "bn", "label": "TAM", "text": "Hardware plus software, all independent grocers"},
+        {"icon": "building", "value": "180", "unit": "m", "label": "SAM", "text": "Stores of 6 to 20 checkouts in our first regions"},
+        {"icon": "target", "value": "24", "unit": "m", "label": "SOM", "text": "400 stores in 18 months on this plan"}
+      ]
+    },
+    {
+      "beat": "model",
+      "layout": "process_icons",
+      "kicker": "How we make money",
+      "title": "A kit on day one, software every month",
+      "blocks": [
+        {"type": "cards", "connect": "arrow", "numbered": true, "items": [
+          {"icon": "box", "num": "01", "title": "Sell the kit",
+           "text": "Cameras, a tablet and a one-day fit. Paid up front.",
+           "value": "4.8k", "label": "per store"},
+          {"icon": "wallet", "num": "02", "title": "Monthly software",
+           "text": "Exception list, photos and a weekly fill score.",
+           "value": "190", "label": "per month"},
+          {"icon": "cycle", "num": "03", "title": "Refill cameras",
+           "text": "Add bays as the store grows. Same account.",
+           "value": "40%", "label": "of stores add bays in year 1"}
+        ]},
+        {"type": "callout", "label": "So what", "text": "The kit pays the fit. The monthly fee pays the live list."}
+      ]
+    },
+    {
+      "beat": "traction",
+      "layout": "kpi_icons",
+      "kicker": "Traction",
+      "title": "Stores cut stockouts ==31%== this quarter",
+      "source": "Fictional example: 84 pilot stores, 90-day window.",
+      "blocks": [
+        {"type": "kpis", "items": [
+          {"icon": "cart", "label": "Live stores", "value": "84", "delta": "+18 this quarter"},
+          {"icon": "trend-down", "label": "Stockouts", "value": "31", "unit": "%", "delta": "fewer vs baseline", "good": false},
+          {"icon": "clock", "label": "Count time", "value": "14", "unit": "min", "foot": "was about four hours"},
+          {"icon": "coin", "label": "MRR", "value": "2.1", "unit": "k"}
+        ]}
+      ]
+    },
+    {
+      "beat": "competition",
+      "layout": "exhibits",
+      "kicker": "Why us",
+      "title": "Built for the aisle, not the warehouse",
+      "blocks": [
+        {"type": "table", "fill": true, "highlight_cols": [3],
+         "columns": [
+           {"key": "aspect", "label": "On the bay"},
+           {"key": "clip", "label": "Clipboard"},
+           {"key": "wms", "label": "Generic WMS"},
+           {"key": "us", "label": "Harbor Ledger"}
+         ],
+         "rows": [
+           {"aspect": "What the shopper sees", "clip": "Free, slow, and stale by open.",
+            "wms": "Knows the back room. Blind on the bay.", "us": "Sees the bay. Live the same week."},
+           {"aspect": "Photo of the gap", "clip": "No photo of the gap",
+            "wms": "Months to go live", "us": "Photo on every flag"},
+           {"aspect": "Who it is for", "clip": "No score the owner can see",
+            "wms": "Priced for chains", "us": "Priced for one store"}
+         ]},
+        {"type": "callout", "label": "Why us", "text": "A warehouse suite cannot see the bay. A clipboard cannot photograph it."}
+      ]
+    },
+    {
+      "beat": "team",
+      "layout": "stack",
+      "kicker": "The team",
+      "title": "Grocers, cameras and a tablet, twelve years in",
+      "blocks": [
+        {"type": "cards", "cols": 1, "items": [
+          {"icon": "user-check", "title": "Mira Chen",
+           "text": "CEO. Ran ops for a 40-store independent group.",
+           "points": ["12 years in grocery ops", "Owns the store visits"]},
+          {"icon": "chip", "title": "Omar Haddad",
+           "text": "CTO. Built the on-shelf camera stack.",
+           "points": ["Edge vision, not a cloud guess", "Fits a store in one day"]},
+          {"icon": "handshake", "title": "Priya Nair",
+           "text": "COO. Live with 84 stores and the refill loop.",
+           "points": ["Net revenue retention 118%", "Hires the next six fitters"]}
+        ]},
+        {"type": "callout", "label": "Who sells", "text": "The CEO still walks stores. Buyers talk to the fitter, not a desk."}
+      ]
+    },
+    {
+      "beat": "financials",
+      "layout": "dashboard",
+      "kicker": "The plan",
+      "title": "18 months to ==1.2m== ARR on this plan",
+      "source": "Fictional example plan. Not a forecast of a real company.",
+      "blocks": [
+        {"type": "chart", "chart": "line", "title": "ARR, million", "decimals": 1,
+         "categories": ["Now", "M6", "M12", "M18"],
+         "values": [0.03, 0.22, 0.61, 1.2], "highlight": [3],
+         "takeaway": "1.2m ARR at month 18, 400 stores"},
+        {"type": "cards", "cols": 1, "items": [
+          {"icon": "wallet", "title": "Burn", "text": "90k a month once the fitter team is hired.", "value": "90k"},
+          {"icon": "hourglass", "title": "Runway with this raise", "text": "18 months to the 1.2m ARR line.", "value": "18"},
+          {"icon": "target", "title": "Stores", "text": "400 live stores at month 18.", "value": "400"}
+        ]}
+      ]
+    },
+    {
+      "beat": "ask",
+      "layout": "closing",
+      "kicker": "The ask",
+      "title": "We are raising ==1.8m== to reach 400 stores",
+      "subtitle": "Seed. Fictional example, not a real raise.",
+      "kpis": [
+        {"value": "1.8", "unit": "m", "label": "Seed ask"},
+        {"value": "400", "label": "Stores at month 18"},
+        {"value": "18", "unit": "mo", "label": "To 1.2m ARR"}
+      ],
+      "items": [
+        {"icon": "box", "title": "0.9m kits and cameras", "text": "Hardware for the next 320 stores.", "owner": "Ops", "date": "M1-M12"},
+        {"icon": "map", "title": "0.5m two new regions", "text": "Fitters and a city lead in each.", "owner": "COO", "date": "M3"},
+        {"icon": "users", "title": "0.4m product and support", "text": "Four engineers, two store coaches.", "owner": "CEO", "date": "M1"}
+      ]
+    }
+  ]
+}

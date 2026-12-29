@@ -1677,7 +1677,10 @@ def _dumbbell_core(spec, w, h, st, extra):
         a, b = ticks[0], ticks[-1]
         if spec.get("y_min") is not None or ph * (floor - a) / ((b - a) or 1) >= need:
             break
-        ticks, _ = nice_ticks(a - (b - a) * 0.12, hi, 4)
+        nxt = a - (b - a) * 0.12
+        if floor >= 0 and nxt < 0:
+            break
+        ticks, _ = nice_ticks(nxt, hi, 4)
     a, b = ticks[0], ticks[-1]
 
     def X(j):
@@ -1694,14 +1697,15 @@ def _dumbbell_core(spec, w, h, st, extra):
     ink = _Ink()
     anchors = {0: {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True},
                1: {"cx": [None] * n, "top": [None] * n, "ceil": [None] * n, "val": [None] * n, "bw": 0.0, "pt": True}}
-    r0, r1 = 9.0, 11.0
+    r0, r1 = (14.0, 18.0) if n <= 4 else (9.0, 11.0)
+    stem_w = 10 if n <= 4 else 6
     for j, (va, vb) in enumerate(pairs[:n]):
         cx = X(j)
         on = not hl or j in hl
         col1 = c1 if on else faded
         if va is not None and vb is not None:
-            out.append(f'<line x1="{cx:.1f}" x2="{cx:.1f}" y1="{Y(va):.1f}" y2="{Y(vb):.1f}" stroke="{stem}" stroke-width="6" stroke-linecap="round"/>')
-            ob.append((cx - 4, min(Y(va), Y(vb)), cx + 4, max(Y(va), Y(vb))))
+            out.append(f'<line x1="{cx:.1f}" x2="{cx:.1f}" y1="{Y(va):.1f}" y2="{Y(vb):.1f}" stroke="{stem}" stroke-width="{stem_w}" stroke-linecap="round"/>')
+            ob.append((cx - stem_w / 2, min(Y(va), Y(vb)), cx + stem_w / 2, max(Y(va), Y(vb))))
         for k, v, col, r in ((0, va, c0, r0), (1, vb, col1, r1)):
             if v is None:
                 continue
@@ -1744,7 +1748,7 @@ def _dumbbell_core(spec, w, h, st, extra):
         out.append(_legend(spec, [c0, c1], st, left, 12 + px, w - left, pol))
     native = {"series": [{"name": s.get("name", ""), "values": s["values"], "color": c} for s, c in zip(series, (c0, c1))],
               "point_colors": [c1 if (not hl or j in hl) else faded for j in range(n)],
-              "dumbbell": {"r": [r0, r1], "stem": stem, "stem_w": 6, "labels": labels_on, "paper": paper,
+              "dumbbell": {"r": [r0, r1], "stem": stem, "stem_w": stem_w, "labels": labels_on, "paper": paper,
                            "label_points": [labels_on and _shows(vl, j, n, hl) for j in range(n)]}}
     if hl:
         native["highlight"] = sorted(hl)
