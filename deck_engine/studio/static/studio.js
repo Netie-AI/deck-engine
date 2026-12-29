@@ -88,7 +88,10 @@ function lazyImg(src, alt = "") {
   const img = h("img", { alt, decoding: "async" });   // not lazy: a detached image with lazy loading never loads
   img.onload = () => ph.replaceWith(img);
   img.onerror = () => ph.classList.remove("ph");
-  img.src = src;
+  // Chrome still waits for a detached image, so a cold format preview would hold window load.
+  const start = () => { img.src = src; };
+  if (document.readyState === "complete") start();
+  else window.addEventListener("load", start, { once: true });
   return ph;
 }
 
