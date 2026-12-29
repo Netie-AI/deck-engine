@@ -52,7 +52,7 @@ jobs:
           path: desktop.png
           if-no-files-found: ignore
           retention-days: 3
-      # The file is kept only when it is asked for (Run workflow) or on main: 130 MB for every push filled the storage, and a full
+      # The file is kept only when it is asked for (Run workflow) or on main: 213 MB for every push filled the storage, and a full
       # storage made a good build red. Storage is not the build: a refused upload is said out loud, the checks above decide.
       - id: keep
         uses: actions/upload-artifact@v4
