@@ -264,6 +264,21 @@ def test_a_picture_or_a_voice_goes_to_its_own_page_and_is_not_made_into_slides(w
     assert m["kind"] == "text" and m["tool"] == "voice" and m["said"] == "大家早上好"
 
 
+def test_a_failed_job_is_said_in_the_chat(whole):
+    ch = whole.post("/api/work/chats").json()
+    base = f"/api/work/projects/{ch['pid']}"
+    r = whole.post(f"{base}/chats/{ch['cid']}/go", json={"message": "missing", "change": {}})
+    j = {"state": "running"}
+    for _ in range(100):
+        j = whole.get(f"/api/work/jobs/{r.json()['job']}").json()
+        if j["state"] != "running":
+            break
+        __import__("time").sleep(.05)
+    assert j["state"] == "failed", j
+    texts = [m.get("text") or "" for m in whole.get(f"{base}/chats/{ch['cid']}").json()["chat"]["messages"]]
+    assert j["error"] and any(j["error"] in t for t in texts), texts
+
+
 def test_an_order_without_words_asks_for_them_and_never_prints_the_order(whole):
     for text, make in (("做个海报", "poster"), ("做个短片", "film")):
         ch, base, plan = _talk(whole, text)

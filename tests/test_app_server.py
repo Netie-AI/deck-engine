@@ -182,6 +182,40 @@ def test_a_taken_port_is_reported_and_the_next_one_used(tmp_path, capsys, monkey
         blocker.close()
 
 
+def test_a_missing_script_is_404_not_the_html_page(tmp_path):
+    """A missing script must 404. Serving index.html in its place makes Chrome refuse the MIME type."""
+    import urllib.error
+    import urllib.request
+    folder = build(tmp_path)
+    httpd = server.serve(folder, 8871, open_browser=False, quiet=True)
+    th = threading.Thread(target=httpd.serve_forever, daemon=True)
+    th.start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        with urllib.request.urlopen(base + "/space.js", timeout=3) as r:
+            body = r.read()
+            assert r.status == 200 and b"window.Space" in body and b"<!doctype" not in body.lower()
+        try:
+            urllib.request.urlopen(base + "/missing.js", timeout=3)
+            raise AssertionError("a missing script must be 404")
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+        with urllib.request.urlopen(base + "/s/orders", timeout=3) as r:
+            assert r.status == 200 and b"<!doctype" in r.read().lower()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_the_walk_allows_localhost_and_127_0_0_1_as_the_same_app():
+    base = "http://127.0.0.1:8891/"
+    assert stack.own_request(base + "app.js", base)
+    assert stack.own_request("http://localhost:8891/api/spec", base)
+    assert stack.own_request("data:text/plain,x", base)
+    assert not stack.own_request("https://tracker.example.com/p.gif", base)
+    assert not stack.own_request("http://localhost:8892/api/spec", base)
+
+
 def test_today_is_the_office_day_not_greenwich(tmp_path, monkeypatch):
     """At 00:30 in Singapore it is still yesterday in UTC: the pages and the rows must agree on the day."""
     import datetime as dt

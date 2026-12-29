@@ -302,7 +302,12 @@ def harvest_names(brief: dict, pdir: Path | None = None) -> list[str]:
     names = list(_named_gaps(brief))
     seen = {n.lower() for n in names}
     blob = " ".join(str(brief.get(k) or "") for k in ("request", "said", "about", "title", "need"))
-    for p in list(brief.get("plan") or []) + list(brief.get("pages") or []):
+    rows = []
+    for key in ("plan", "pages"):
+        raw = brief.get(key)
+        if isinstance(raw, list):
+            rows.extend(raw)
+    for p in rows:
         if not isinstance(p, dict):
             continue
         blob += " " + " ".join(str(p.get(k) or "") for k in ("title", "claim", "message", "subtitle"))

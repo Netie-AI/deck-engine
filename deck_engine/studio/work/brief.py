@@ -46,6 +46,27 @@ You get the message, their files with the first lines, the projects they have, t
 JSON only: {"make": "deck|doc|sheet|app|poster|film", "title": "", "about": "", "request": "", "kind": "", "way": "new|same", "sample": "", "project": "", "why": "", "lang": "zh|en", "questions": [{"q": "", "options": [""]}]}"""
 
 
+def page_count(value) -> int | None:
+    """brief.pages is a count. An int stays a count. A leftover list of pages or page numbers becomes that count."""
+    if value is None or value is False or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        n = int(value.strip())
+        return n if n > 0 else None
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return None
+        nums = [x for x in value if isinstance(x, int) and not isinstance(x, bool)]
+        if nums and len(nums) == len(value):
+            return max(nums)
+        return len(value)
+    return None
+
+
 def page_of(text: str) -> list[int]:
     out = []
     for m in PAGE.finditer(text):
@@ -101,7 +122,8 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         make = make or (made or {}).get("kind")
     else:
         made = None
-    m = re.search(r"(\d{1,2})\s*(?:到|至|-|~)?\s*(\d{1,2})?\s*(?:页|pages?|slides?)", t, re.I)
+    m = re.search(r"([两二三四五六七八九十]|\d{1,2})\s*(?:到|至|-|~)?\s*(\d{1,2})?\s*(?:页|pages?|slides?)", t, re.I)
+    page_cn = {"两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
     lang = lang_of(t or "中")
     if lang == "en" and len(t.split()) < 8 and files:           # three English words over Chinese papers
         lang = lang_of(" ".join(f.get("head") or f["name"] for f in files))
@@ -111,8 +133,16 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         hay = words(t + " " + " ".join(f["name"] for f in files)) - words("项目 胶片 报告 材料 帮我 一个 做个 周报 评审 分析")
         score = sorted(((len(hay & words(p["name"] + " " + (p.get("about") or ""))), p) for p in projects), key=lambda x: -x[0])
         near = score[0][1] if score and score[0][0] >= 2 else None
+    pages = None
+    if m:
+        a = page_cn.get(m.group(1), int(m.group(1)) if m.group(1).isdigit() else 0)
+        b = int(m.group(2)) if m.group(2) else a
+        if 2 <= (b or a) <= 24:
+            pages = b or a
+    if sample and not pages:
+        pages = page_count(sample.get("pages"))
     return {"make": make or "deck", "sure": bool(make), "looks": looks, "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
-            "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": int(m[2] or m[1]) if m and 2 <= int(m[2] or m[1]) <= 24 else None,
+            "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": pages,
             "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal", "acceptance", "boq", "delivery-plan", "po-pack", "risk-register", "sow"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
 
 
@@ -125,6 +155,7 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         zh = b["lang"] == "zh"
         b.update(title=name[1] if zh else name[0], kind_name="", wants_project=False,
                  questions=[{"q": "先放示例数据，还是空的直接用？" if zh else "With example rows, or empty for your own?", "options": ["带示例数据，先看效果", "空的，直接录入"] if zh else ["With example rows", "Empty, for our own"]}])
+        b["pages"] = page_count(b.get("pages"))
         return b
     if ask and not (b["make"] == "poster" and b["sure"]):      # a poster is read off its own words: no model, so it works off the network too
         shown = "\n".join(f"- {f['name']}: {re.sub(chr(10), ' / ', f.get('head') or '')[:300]}" for f in files) or "none"
@@ -136,12 +167,13 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
             got, b["no_model"] = {}, str(e)[:200]
         if got.get("make") in MAKES and (not b["sure"] or got["make"] != "deck") and not LOOKS.search(text):
             b["make"] = got["make"] if not b["sure"] else b["make"]
-        for k in ("title", "about", "request"):
-            if k == "request" and LOOKS.search(text):
-                continue
+        for k in ("title", "about"):
             b[k] = str(got.get(k) or b[k])[:600]
-        if not b["told"] and not b.get("no_model"):                       # the kind was read off a file name: the model has seen more
+        b["request"] = text.strip()[:600]
+        if not b["told"] and not b.get("no_model") and b.get("way") != "same":                       # the kind was read off a file name: the model has seen more
             b["kind"] = got["kind"] if got.get("kind") in skills else ""
+        if b.get("way") == "same":
+            b["kind"] = ""
         if got.get("lang") in ("zh", "en") and not re.search(r"[\u3400-\u9fff]", text):
             b["lang"] = got["lang"]
         if b["way"] == "new" and got.get("way") == "same" and SAME.search(text):
@@ -177,6 +209,7 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
     from .. import recipe as RC
     if b["make"] == "deck" and (rc := RC.find(store, text)):
         b.update(recipe=rc["id"], way="same", sample="")
+        b["pages"] = page_count(b.get("pages"))
         return b
     from .. import same_learn as SL
     picked = SL.match_text(store, text)
@@ -187,6 +220,7 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         else:
             b["kind"] = ap["id"]
             b["kind_name"] = ap.get("zh") or picked.get("zh") or b["kind_name"]
+    b["pages"] = page_count(b.get("pages"))
     return b
 
 

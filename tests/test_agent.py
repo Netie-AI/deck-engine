@@ -140,6 +140,18 @@ def test_the_loop_tells_the_model_what_failed_and_stops_when_it_is_done():
     assert r["done"] and not r["steps"]
 
 
+def test_repair_sees_the_rendered_page():
+    seen = []
+
+    def ask(system, prompt, need, images=None):
+        seen.append({"images": bool(images), "prompt": prompt})
+        return {"calls": [], "done": True}
+
+    r = A.work(deck(), "改弱的页", ask, only=[2])
+    assert r["done"] and seen and seen[0]["images"]
+    assert "rendered pages" in seen[0]["prompt"]
+
+
 def test_other_agents_use_the_same_tools_over_mcp():
     d = deck()
     go = lambda m, p=None: A.answer(d, {"jsonrpc": "2.0", "id": 1, "method": m, "params": p or {}}, lambda _d: "written")      # noqa: E731
