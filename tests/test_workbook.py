@@ -128,9 +128,16 @@ def test_a_huge_power_does_not_hang():
 def test_a_formula_that_is_not_its_sql_stops_the_book(tmp_path):
     store.load([ORDERS], tmp_path / "d.db")
     page = lambda f: {"title": "x", "sheets": [{"name": "p", "blocks": [{"type": "table", "id": "t", "sql": "SELECT region, SUM(revenue) AS r, SUM(cost) AS c, SUM(revenue) - SUM(cost) AS m FROM orders GROUP BY 1", "cols": [{"key": "region"}, {"key": "r"}, {"key": "c"}, {"key": "m", "f": f}]}]}]}
-    assert resolve.Book(page("={r}-{c}"), tmp_path / "d.db").proved == 4
+    good = resolve.Book(page("={r}-{c}"), tmp_path / "d.db")
+    try:
+        assert good.proved == 4
+    finally:
+        good.close()
     bad = resolve.Book(page("={r}+{c}"), tmp_path / "d.db")
-    assert bad.differ == 4 and "the SQL gives" in bad.errors[0]
+    try:
+        assert bad.differ == 4 and "the SQL gives" in bad.errors[0]
+    finally:
+        bad.close()
 
 
 # ------------------------------------------------------------------ the rules' layout
@@ -205,7 +212,11 @@ def test_rerun_on_new_files(made, tmp_path):
 def test_the_dashboard_loads_nothing_and_cannot_be_broken_out_of(tmp_path):
     _hours(tmp_path / "h.csv", [(1, "a", "</script><img src=x onerror=alert(1)>", "2026-01-02", 3), (2, "b", "Birch", "2026-02-02", 3)])
     store.load([tmp_path / "h.csv"], tmp_path / "d.db")
-    dash.write(resolve.Book({"title": "<b>x</b>", "lang": "en", "sheets": [{"name": "p", "blocks": [{"type": "table", "id": "t", "sql": "SELECT team, hours FROM h"}]}]}, tmp_path / "d.db"), tmp_path / "x.html")
+    k = resolve.Book({"title": "<b>x</b>", "lang": "en", "sheets": [{"name": "p", "blocks": [{"type": "table", "id": "t", "sql": "SELECT team, hours FROM h"}]}]}, tmp_path / "d.db")
+    try:
+        dash.write(k, tmp_path / "x.html")
+    finally:
+        k.close()
     page = (tmp_path / "x.html").read_text("utf-8")
     assert page.count("</script>") == 1 and "<title>&lt;b&gt;" in page and "src=\"http" not in page and "fetch(" not in page
 
@@ -317,6 +328,7 @@ def test_every_example_gives_the_figures_it_gave_before(tmp_path):
     import zipfile
     names = zipfile.ZipFile(pack).namelist()
     assert sum(n.endswith(".xlsx") and "/成品/" in n for n in names) == len(done) and "演示包/先看我.txt" in names
+    assert not any((tmp_path / k / "data.db").exists() for k in done)
 
 
 def test_an_example_is_the_same_next_year(tmp_path, monkeypatch):

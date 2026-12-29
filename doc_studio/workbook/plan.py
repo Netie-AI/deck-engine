@@ -396,7 +396,10 @@ def _errs(spec: dict, db) -> list[str]:
         k = resolve.Book(json.loads(json.dumps(spec)), db)
     except resolve.BookError as e:
         return e.errors
-    return k.errors + [f"check {c['name']}: {c['a']} is not {c['b']}" for c in k.checks if not c["ok"]]
+    try:
+        return k.errors + [f"check {c['name']}: {c['a']} is not {c['b']}" for c in k.checks if not c["ok"]]
+    finally:
+        k.close()
 
 
 def typed(spec: dict, said: str) -> list[str]:
@@ -575,15 +578,18 @@ def finish(spec: dict, db, out, *, name: str = "", check: bool = True, extra: di
     stem = re.sub(r'[^\w. -]', "", name or spec["title"]).strip(" .")[:60] or "workbook"
     (out / "spec.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), "utf-8")
     k = resolve.Book(json.loads(json.dumps(spec)), db)
-    x, h = out / f"{stem}.xlsx", out / f"{stem}.html"
-    rep = book.write(spec, db, x, k)
-    dash.write(k, h)
-    v = verify(x, rep) if check else {"recalculated": None, "ok": None, "why": "not asked for"}
-    rep.pop("cells", None)
-    res = {"xlsx": str(x), "html": str(h), "spec": str(out / "spec.json"), "formulas": rep["formulas"], "proved": rep["proved"], "sheets": rep["sheets"], "charts": rep["charts"], "checks": rep["checks"], "recalc": v, **(extra or {})}
-    res["ok"] = all(c["ok"] for c in rep["checks"]) and v.get("ok") is not False
-    (out / "report.json").write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), "utf-8")
-    return res
+    try:
+        x, h = out / f"{stem}.xlsx", out / f"{stem}.html"
+        rep = book.write(spec, db, x, k)
+        dash.write(k, h)
+        v = verify(x, rep) if check else {"recalculated": None, "ok": None, "why": "not asked for"}
+        rep.pop("cells", None)
+        res = {"xlsx": str(x), "html": str(h), "spec": str(out / "spec.json"), "formulas": rep["formulas"], "proved": rep["proved"], "sheets": rep["sheets"], "charts": rep["charts"], "checks": rep["checks"], "recalc": v, **(extra or {})}
+        res["ok"] = all(c["ok"] for c in rep["checks"]) and v.get("ok") is not False
+        (out / "report.json").write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), "utf-8")
+        return res
+    finally:
+        k.close()
 
 
 def rerun(spec: dict, files, out, *, sets=None, name: str = "", check: bool = True) -> dict:

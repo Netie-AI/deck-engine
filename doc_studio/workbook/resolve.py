@@ -223,37 +223,48 @@ class Book:
             raise BookError(err)
         self.errors: list[str] = []
         self.spec, self.con, self.tol = spec, connect(db, spec.get("views"), self.errors, spec.get("today")), tol
-        self.lang = spec.get("lang") or "zh"
-        self.words = WORDS.get(self.lang, WORDS["en"])
-        self.proved = self.differ = 0
-        self.params, self.tables, self.sheets = {}, {}, []
-        for p in spec.get("params") or []:
-            v = p.get("value")
-            if v is None and p.get("sql"):
-                v = self._one(p["sql"], f"param {p['id']}")
-            self.params[p["id"]] = v
-        for s in spec["sheets"]:
-            blocks = [self._block(s["name"], b) for b in s["blocks"]]
-            self.sheets.append({**s, "blocks": blocks})
-        for t in self.tables.values():            # every formula, now that every table is there
-            for c in t.cols:
-                try:
-                    for i in range(len(t.rows)) if c.get("f") else ():
-                        t.value(i, c["key"])
-                    if t.has_total and c.get("total"):
-                        t.value("T", c["key"])
-                except calc.CalcError as e:
-                    self.errors.append(f"{t.sheet} / {t.id}.{c['key']}: {e}")
-        for s in self.sheets:
-            for b in s["blocks"]:
-                if b["type"] == "chart":
-                    t = self.tables[b["of"]]
-                    miss = [k for k in [b["x"], *[y["key"] for y in b["y"]]] if k not in t.by_key]
-                    if miss:
-                        self.errors.append(f"{s['name']}: the chart asks for {', '.join(miss)}, table {t.id} has {', '.join(t.order[:12])}")
-                if b["type"] == "kpis":
-                    self._kpis(s["name"], b)
-        self.checks = [self._check(c) for c in spec.get("checks") or []]
+        try:
+            self.lang = spec.get("lang") or "zh"
+            self.words = WORDS.get(self.lang, WORDS["en"])
+            self.proved = self.differ = 0
+            self.params, self.tables, self.sheets = {}, {}, []
+            for p in spec.get("params") or []:
+                v = p.get("value")
+                if v is None and p.get("sql"):
+                    v = self._one(p["sql"], f"param {p['id']}")
+                self.params[p["id"]] = v
+            for s in spec["sheets"]:
+                blocks = [self._block(s["name"], b) for b in s["blocks"]]
+                self.sheets.append({**s, "blocks": blocks})
+            for t in self.tables.values():            # every formula, now that every table is there
+                for c in t.cols:
+                    try:
+                        for i in range(len(t.rows)) if c.get("f") else ():
+                            t.value(i, c["key"])
+                        if t.has_total and c.get("total"):
+                            t.value("T", c["key"])
+                    except calc.CalcError as e:
+                        self.errors.append(f"{t.sheet} / {t.id}.{c['key']}: {e}")
+            for s in self.sheets:
+                for b in s["blocks"]:
+                    if b["type"] == "chart":
+                        t = self.tables[b["of"]]
+                        miss = [k for k in [b["x"], *[y["key"] for y in b["y"]]] if k not in t.by_key]
+                        if miss:
+                            self.errors.append(f"{s['name']}: the chart asks for {', '.join(miss)}, table {t.id} has {', '.join(t.order[:12])}")
+                    if b["type"] == "kpis":
+                        self._kpis(s["name"], b)
+            self.checks = [self._check(c) for c in spec.get("checks") or []]
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        """Windows keeps a lock on the file until this runs. Book and Table point at each other, so the collector is too late."""
+        con = getattr(self, "con", None)
+        if con is not None:
+            con.close()
+            self.con = None
 
     # ---- reading
     def _q(self, sql, where):

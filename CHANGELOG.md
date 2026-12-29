@@ -5,6 +5,7 @@
 - One version: whole-deck designs, recipes, forms that grow with the data, tools for a model (`suite`, `recipe`, `fit`, `agent`), dense decks (密排),
   the learning kit, product catalogs, pitch templates, the DeepSeek harness plug-in (MCP) and seven more skills are together, in both languages.
 - `packaging/release.py`: from the source to the kit in one command. `packaging/share.py`: every example and guide in one folder with a start page.
+- Workbook examples close the SQLite file when they finish, so Windows can delete `data.db` and `release.py` can pack the kit.
 - The editor page `/studio` has the one Netie look: green instead of red, Inter from this server, no capitals, and a dark version when the
   system is dark. The tile at its top left opens the other Netie apps when `DECK_SUITE_FILE` names their list. On a phone the tile stands
   first and stays while the tools slide past it.

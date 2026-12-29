@@ -541,10 +541,14 @@ class Writer:
 
 def write(spec: dict, db, path, book: Book | None = None) -> dict:
     """The workbook file. A spec whose SQL or formulas do not hold is refused, with every reason."""
-    k = book or Book(spec, db)
-    if k.errors:
-        raise BookError(k.errors)
-    w = Writer(k, path)
-    rep = w.write()
-    rep.update(path=str(path), checks=[{x: c[x] for x in ("name", "a", "b", "diff", "ok")} for c in k.checks], cells=w.formulas, made=dt.datetime.now().isoformat(timespec="seconds"))
-    return rep
+    own, k = book is None, book or Book(spec, db)
+    try:
+        if k.errors:
+            raise BookError(k.errors)
+        w = Writer(k, path)
+        rep = w.write()
+        rep.update(path=str(path), checks=[{x: c[x] for x in ("name", "a", "b", "diff", "ok")} for c in k.checks], cells=w.formulas, made=dt.datetime.now().isoformat(timespec="seconds"))
+        return rep
+    finally:
+        if own:
+            k.close()
