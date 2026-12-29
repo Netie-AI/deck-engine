@@ -197,3 +197,10 @@ def test_dense_from_the_chat_wears_the_deck_designs_too(web, tmp_path, monkeypat
     kept = lambda x: {f for f in deck_like._figs(" ".join(words_of(c, pid, x))) if f in held and len(f) > 2}
     new = done(c, c.post(f"/api/work/projects/{pid}/runs/{rid}/restyle", json={"i": 1, "chat": cid}))["run"]
     assert len(kept(rid)) > 5 and kept(rid) == kept(new)
+
+
+def test_a_long_title_stays_clear_of_the_chapter_in_the_corner():
+    s = json.loads((Path(__file__).resolve().parent.parent / "examples/hw-vivid-showcase.json").read_text("utf-8"))
+    s["slides"] = [s["slides"][12]]
+    assert len(s["slides"][0]["title"]) > 38 and s["slides"][0]["kicker"]
+    assert not [x for x in engine.preview(s, shots=[])["report"]["slides"][0]["issues"] if x["rule"] == "text_overlap"]

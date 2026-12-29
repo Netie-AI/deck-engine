@@ -68,12 +68,13 @@ jobs:
           DECK_ENGINE_GOLDEN_OUT: golden-renders
         run: python -m pytest tests -q -rs --durations=15
       - name: keep the golden renders
-        if: always()
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: golden-renders
           path: golden-renders
-          retention-days: 14
+          retention-days: 3
 
   image:
     name: image

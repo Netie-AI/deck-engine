@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import archetypes as ARCH
 from . import blocks as B
-from .util import SLIDE_W, SLIDE_H, Rng, contrast, esc, kicker_html, rich, est_lines, hex_rgb
+from .util import SLIDE_W, SLIDE_H, Rng, contrast, esc, kicker_html, rich, est_lines, hex_rgb, text_width
 
 ARCH_CONTENT = tuple(x for x in ARCH.ALL_ARCHETYPES if x not in ("sky-banner-cover", "glass-card-agenda"))
 ARCH_FULL = ("sky-banner-cover", "glass-card-agenda")
@@ -92,11 +92,12 @@ def frame(slide, st):
     my = st.pack.get("margin_y")   # a pack may set its own top and bottom margin (hw-report: 52 over 90 at the sides)
     top = my if my else m * (0.6 if st.density == "packed" else 0.75 if st.density == "dense" else 0.85)
     right_reserved = 0
-    if st.chrome.get("tabs_bar"):
-        pass   # the tabs sit in a slim bar above the head, the title keeps the full width
+    label = slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail") and not (st.chrome.get("tabs") and slide.get("_tabs"))      # html.head_html writes it in the corner
+    if st.chrome.get("tabs_bar"):       # the tabs sit in a slim bar above the head, the title keeps the full width but for a label in the corner
+        right_reserved = text_width(str(slide["kicker"]), st.t["foot"]) * 1.2 + 36 if label else 0
     elif st.chrome.get("tabs") and slide.get("_tabs"):
         right_reserved = 120 * len(slide["_tabs"]) + 20
-    elif slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail"):
+    elif label:
         right_reserved = 280
     if logo_place(st) == "top-right" and not (st.chrome.get("tabs") and slide.get("_tabs")):
         right_reserved = max(right_reserved, LOGO_HEAD[0] + 24 + (300 if slide.get("kicker") and st.title_style in ("plain", "rule", "bar", "rail") else 0))
