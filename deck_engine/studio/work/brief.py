@@ -46,6 +46,27 @@ You get the message, their files with the first lines, the projects they have, t
 JSON only: {"make": "deck|doc|sheet|app|poster|film", "title": "", "about": "", "request": "", "kind": "", "way": "new|same", "sample": "", "project": "", "why": "", "lang": "zh|en", "questions": [{"q": "", "options": [""]}]}"""
 
 
+def page_count(value) -> int | None:
+    """brief.pages is a count. An int stays a count. A leftover list of pages or page numbers becomes that count."""
+    if value is None or value is False or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        n = int(value.strip())
+        return n if n > 0 else None
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return None
+        nums = [x for x in value if isinstance(x, int) and not isinstance(x, bool)]
+        if nums and len(nums) == len(value):
+            return max(nums)
+        return len(value)
+    return None
+
+
 def page_of(text: str) -> list[int]:
     out = []
     for m in PAGE.finditer(text):
@@ -118,8 +139,8 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         b = int(m.group(2)) if m.group(2) else a
         if 2 <= (b or a) <= 24:
             pages = b or a
-    if sample and not pages and sample.get("pages"):
-        pages = int(sample["pages"])
+    if sample and not pages:
+        pages = page_count(sample.get("pages"))
     return {"make": make or "deck", "sure": bool(make), "looks": looks, "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
             "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": pages,
             "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal", "acceptance", "boq", "delivery-plan", "po-pack", "risk-register", "sow"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
@@ -134,6 +155,7 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         zh = b["lang"] == "zh"
         b.update(title=name[1] if zh else name[0], kind_name="", wants_project=False,
                  questions=[{"q": "先放示例数据，还是空的直接用？" if zh else "With example rows, or empty for your own?", "options": ["带示例数据，先看效果", "空的，直接录入"] if zh else ["With example rows", "Empty, for our own"]}])
+        b["pages"] = page_count(b.get("pages"))
         return b
     if ask and not (b["make"] == "poster" and b["sure"]):      # a poster is read off its own words: no model, so it works off the network too
         shown = "\n".join(f"- {f['name']}: {re.sub(chr(10), ' / ', f.get('head') or '')[:300]}" for f in files) or "none"
@@ -187,6 +209,7 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
     from .. import recipe as RC
     if b["make"] == "deck" and (rc := RC.find(store, text)):
         b.update(recipe=rc["id"], way="same", sample="")
+        b["pages"] = page_count(b.get("pages"))
         return b
     from .. import same_learn as SL
     picked = SL.match_text(store, text)
@@ -197,6 +220,7 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         else:
             b["kind"] = ap["id"]
             b["kind_name"] = ap.get("zh") or picked.get("zh") or b["kind_name"]
+    b["pages"] = page_count(b.get("pages"))
     return b
 
 

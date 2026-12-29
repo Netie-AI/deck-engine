@@ -1139,7 +1139,12 @@ def make_handler(app: App):
                 return self._send(st, ct, blob, extra)
             rel = unquote(u.path).lstrip("/") or "index.html"
             f = (static / rel).resolve()
-            if not str(f).startswith(str(static)) or not f.is_file():
+            # is_relative_to: on Windows startswith() misses when one path has a \\?\ prefix or a short name
+            if not f.is_relative_to(static):
+                return self._send(404, "text/plain; charset=utf-8", b"not found")
+            if not f.is_file():
+                if Path(rel).suffix:
+                    return self._send(404, "text/plain; charset=utf-8", b"not found")
                 f = static / "index.html"
             ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
             if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):

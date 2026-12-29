@@ -208,7 +208,11 @@ def _heads(d: Path, p: dict, ids: list[str] | None = None) -> list[dict]:
     for f in p["files"]:
         if ids is None or f["id"] in ids:
             t = d / "files" / f"{f['id']}.txt"
-            out.append({"id": f["id"], "name": f["name"], "head": t.read_text("utf-8")[:400] if t.is_file() else "", "looks": _looks(d, f)})
+            row = {"id": f["id"], "name": f["name"], "head": t.read_text("utf-8")[:400] if t.is_file() else "", "looks": _looks(d, f)}
+            n = _slide_n(d, f)
+            if n:
+                row["pages"] = n
+            out.append(row)
     return out
 
 
@@ -233,6 +237,7 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     record: list = []
     runs = sorted(({**_read(r / "run.json", {}), "id": r.name} for r in (d / "runs").glob("*") if (r / "run.json").is_file()), key=lambda r: -r.get("at", 0))
     b = B.understand(text, _heads(d, p, files or None), [x for x in same.projects(store)], store, M.told(store, d), runs, "" if p.get("loose") else pid, _ask(record) if ready() else None)
+    b["pages"] = B.page_count(b.get("pages"))
     b["here"], b["said"] = not p.get("loose"), text
     if b.get("looks") or B.LOOKS.search(text):
         b["make"], b["sure"], b["looks"] = "deck", True, True
@@ -333,6 +338,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
     b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks", "recipe", "dense")}}
+    b["pages"] = B.page_count(b.get("pages"))
     if b.get("looks") or B.LOOKS.search(str(b.get("said") or b.get("request") or "")):
         b["make"], b["sure"], b["looks"] = "deck", True, True
     from ..learnkit import hook as LK
@@ -388,6 +394,22 @@ def _own_words(store: Path, pid: str, said: str) -> None:
         same.add_file(store, pid, "你写的话.txt", f)
     finally:
         f.unlink(missing_ok=True)
+
+
+def _slide_n(d: Path, f: dict) -> int | None:
+    """How many slides a pptx sample has. brief.pages is this count, never the slide list."""
+    if Path(f["name"]).suffix.lower() not in (".pptx", ".pptm"):
+        return None
+    q = next((x for x in (d / "files").glob(f"{f['id']}.*") if x.suffix.lower() == Path(f["name"]).suffix.lower()), None)
+    if not q:
+        return None
+    try:
+        import zipfile
+        with zipfile.ZipFile(q) as z:
+            n = sum(1 for name in z.namelist() if name.startswith("ppt/slides/slide") and name.endswith(".xml"))
+        return n or None
+    except Exception:
+        return None
 
 
 def _looks(d: Path, f: dict) -> str:
@@ -515,7 +537,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         else:
             sid = b["sample_lib"]
         guide = _guide(store, b.get("kind"), b.get("make") or "deck", b.get("request") or "", b["lang"])
-        run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=b.get("pages")), log, known, meta)
+        run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=B.page_count(b.get("pages"))), log, known, meta)
         return run["id"]
     record, t0 = [], time.time()
     if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
@@ -523,7 +545,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     if b["make"] == "deck" and b["way"] != "same" and not b.get("recipe") and (b.get("dense") or os.environ.get("DECK_STUDIO_DENSE") == "1"):
         from .. import dense_mode                           # the long way: every section and every table of the papers gets a page, packed like the house examples
         p, seed = _read(d / "project.json"), random.randrange(1000)
-        r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], b.get("pages"), seed, log)
+        r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], B.page_count(b.get("pages")), seed, log)
         rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(dense_mode.STYLE), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
         suites(store, pid, rid, log, render, ask=_ask(record))
         return rid
@@ -548,7 +570,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         from . import front as FR
         if not look:                                        # one design for the whole deck, dealt by the request and the seed
             look = SU.draw(1, seed, want, taste=FR.load_taste().get("suites"))[0]["style"]
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), b.get("pages"), look, seed, log, like)
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), look, seed, log, like)
         r["cover"] = look.get("cover")
         if not p.get("look"):
             change_project(store, pid, look=SU.only(look))
@@ -1329,7 +1351,7 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     ask = _ask(record)
     if not g:                                               # a document, a workbook, a deck in the format of a sample: written again with the wish
         b = r.get("brief") or {}
-        b = {"make": r["kind"], "kind": r.get("skill", ""), "way": "same" if r.get("how") == "same" else "new", "sample": "", "sample_lib": r.get("sample_id") or "", "lang": r.get("lang") or b.get("lang") or "zh", "request": (b.get("request") or r["request"]), "title": r.get("title") or r["sample"], "pages": b.get("pages"), "said": b.get("said") or ""}
+        b = {"make": r["kind"], "kind": r.get("skill", ""), "way": "same" if r.get("how") == "same" else "new", "sample": "", "sample_lib": r.get("sample_id") or "", "lang": r.get("lang") or b.get("lang") or "zh", "request": (b.get("request") or r["request"]), "title": r.get("title") or r["sample"], "pages": B.page_count(b.get("pages")), "said": b.get("said") or ""}
         wish = [*(r.get("wishes") or []), text]
         rid2 = _make(store, pid, b, (r.get("told") or "") + f"\n{CHANGED}\n" + "\n".join(f"- {w}" for w in wish), log, render)
         f = _dir(store, "projects", pid) / "runs" / rid2 / "run.json"

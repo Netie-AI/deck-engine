@@ -115,6 +115,48 @@ def test_output_keeps_every_template_shape():
     assert [len(list(s.shapes)) for s in a.slides] == [len(list(s.shapes)) for s in b.slides]
 
 
+def test_after_brief_accepts_a_page_count(tmp_path):
+    from deck_engine.studio.learnkit import hook as LK
+    from deck_engine.studio.learnkit import knowledge
+    from deck_engine.studio.work import brief as B
+    assert B.page_count(2) == 2
+    assert B.page_count([{"title": "a"}, {"title": "b"}]) == 2
+    assert B.page_count(None) is None
+    b = {"make": "deck", "lang": "zh", "request": "按这份样例做两页发展计划", "pages": 2, "questions": []}
+    LK.after_brief(tmp_path, b, None)
+    assert knowledge.harvest_names(b) == [] or isinstance(knowledge.harvest_names(b), list)
+
+
+def test_front_page_two_page_plan_makes_pptx_and_xlsx(tmp_path, monkeypatch):
+    from deck_engine.studio import same
+    from deck_engine.studio.learnkit import hook as LK
+    from deck_engine.studio.work import desk
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setattr(same.ai, "ready", lambda: (False, "no model"))
+    monkeypatch.setattr(desk, "ready", lambda: False)
+    store = tmp_path
+    ch = desk.new_chat(store)
+    pid, cid = ch["pid"], ch["cid"]
+    paper, sample = tmp_path / "plan.docx", tmp_path / "样例.pptx"
+    paper.write_bytes(plan_docx())
+    sample.write_bytes(template_pptx())
+    same.add_file(store, pid, "plan.docx", paper)
+    same.add_file(store, pid, "样例.pptx", sample)
+    said = "按这份样例做两页发展计划，不要人名，再给一份 Excel"
+    plan = desk.send(store, pid, cid, said, [])
+    assert plan["kind"] == "plan"
+    assert plan["brief"]["pages"] == 2
+    assert plan["brief"]["way"] == "same"
+    LK.after_brief(store, plan["brief"], store / "same" / "projects" / pid)
+    out = desk.go(store, pid, cid, plan["id"], {})
+    rd = store / "same" / "projects" / pid / "runs" / out["run"]
+    assert (rd / "out.pptx").is_file()
+    assert (rd / "out.xlsx").is_file()
+    from pptx import Presentation
+    import io
+    assert len(Presentation(io.BytesIO((rd / "out.pptx").read_bytes())).slides) == 2
+
+
 def test_brief_keeps_page_count_and_the_users_wording(tmp_path):
     from deck_engine.studio.work import brief as B
     files = [{"id": "f1", "name": "林示例试用期计划.docx", "head": "试用期计划"},
