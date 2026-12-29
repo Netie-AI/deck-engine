@@ -24,7 +24,7 @@ and a menu for language and look. Under 900 px the side is a drawer behind one b
 | Chat | one line of talk; can produce any number of files, each change is a new version with its `parent` | `chats/<id>.json` |
 | Project | the papers of one matter, its chats, results and memory | `STORE/same/projects/<id>/` |
 | Loose chat | a chat outside a project; it has a hidden project of its own and can be moved into a real one with everything | `project.json` with `"loose": true` |
-| Memory | two shelves: the person (role, habits; used everywhere) and the project (scope, people, words, open points; used there) | `STORE/work/memory.json`, `<project>/memory.json` |
+| Memory | typed local store (user, project, session); the old two shelves still read through `work/memory.py`. Map at `/memory/` (docs/MEMORY.md) | `STORE/memory/memory.sqlite` |
 | Skill | how one kind of file is made: pages, questions, rules (docs/SKILLS-CONNECTORS.md) | `skills_builtin/`, `STORE/skillbook/` |
 | Template | a finished file whose format is used again (docs/SAME-FORMAT.md) | `STORE/same/samples/` |
 
