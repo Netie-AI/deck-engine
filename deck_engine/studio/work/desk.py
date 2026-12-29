@@ -3,7 +3,7 @@
 A talk belongs to a project, or to none: then it has a small shelf of its own ("loose") that can move into a project later with
 its files and results. A project is the one of studio/same.py: papers read once into facts, pictures, tables in a local
 database, results. Added here: the talks, the memory, the look the project keeps. A result is never overwritten: a change makes
-a new one that names its parent, so every step back is one click."""
+a new one that names its parent, so every step back is one click. A result names the memories, papers and samples it used."""
 from __future__ import annotations
 
 import contextlib
