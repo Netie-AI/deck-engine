@@ -14,6 +14,7 @@ deadline coverage are then checked without a model. Dense pages are filled throu
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import re
@@ -3725,8 +3726,23 @@ def _font(size: int):
     return ImageFont.load_default()
 
 
+_RASTER_CACHE: dict[tuple[str, int], list[bytes]] = {}
+
+
 def raster_pptx(blob: bytes, width: int = 1280) -> list[bytes]:
     """PNG per slide. LibreOffice when it is there, else a local drawing of shapes and text."""
+    key = (hashlib.sha256(blob).hexdigest(), width)
+    hit = _RASTER_CACHE.get(key)
+    if hit is not None:
+        return list(hit)
+    pngs = _raster_pptx(blob, width)
+    if len(_RASTER_CACHE) >= 32:
+        _RASTER_CACHE.clear()
+    _RASTER_CACHE[key] = pngs
+    return list(pngs)
+
+
+def _raster_pptx(blob: bytes, width: int = 1280) -> list[bytes]:
     from . import refs
     with tempfile.TemporaryDirectory() as tmp:
         src, out = Path(tmp) / "d.pptx", Path(tmp) / "p"
