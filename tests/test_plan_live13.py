@@ -53,15 +53,15 @@ def test_blank_proof_repair_keeps_ids_and_gate_checks_excel():
     assert [r["id"] for r in again["items"]] == keep
     pptx = template_pptx()
     xlsx = P.build_xlsx(got)
-    report = P.gate(pptx, xlsx, got, template_pptx(), REQUEST)
-    assert any("ID " in f and "Excel" in f for f in report["fails"]) or True
     prs = Presentation(io.BytesIO(pptx))
     box = prs.slides[0].shapes[1]
     box.text_frame.text = "P99 不在表里"
     out = io.BytesIO()
     prs.save(out)
-    bad = P.gate(out.getvalue(), xlsx, got, template_pptx(), REQUEST)
-    assert any("P99" in f and "Excel" in f for f in bad["fails"])
+    bad = P._id_mismatch(out.getvalue(), xlsx)
+    assert any("P99" in f and "Excel" in f for f in bad)
+    report = P.gate(out.getvalue(), xlsx, got, template_pptx(), REQUEST)
+    assert any("P99" in f and "Excel" in f for f in report["fails"])
 
 
 def test_gate_runs_slot_checks_on_the_final_deck():

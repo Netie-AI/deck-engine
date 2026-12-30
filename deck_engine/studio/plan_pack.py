@@ -4327,7 +4327,7 @@ def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None, re
     fid = {"score": None, "ok": True}
     if template and pngs:
         try:
-            fid = F.compare_pages(raster_pptx(template), pngs, see=None)
+            fid = F.compare_pages(tmpl_pngs or raster_pptx(template), pngs, see=None)
         except Exception as e:
             fid = {"score": None, "ok": False, "why": str(e)}
     hard = _hard_faults(fails)
