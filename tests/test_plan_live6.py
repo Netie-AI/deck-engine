@@ -36,7 +36,7 @@ def test_parse_due_keeps_milestone_range_and_weekly():
     ranged = P.parse_due("12-28 至 01-03", year, extracted)
     assert ranged["due"] == "2027-01-03"
     weekly = P.parse_due("每周五", year, extracted)
-    assert weekly["due"] == ""
+    assert weekly["due"] == "2026-06-26"
     weekly = P.parse_due("每周五", year, extracted, target="01-08、01-15、01-22")
     assert weekly["due"] == "2026-01-22"
     assert weekly["due"] == weekly["due_last"]

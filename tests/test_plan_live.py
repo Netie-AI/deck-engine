@@ -50,29 +50,56 @@ def stub_ask(system, prompt, need, images=None):
         slots = {}
         m = re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", re.S)
         rows = json.loads(m.group(1)) if m else []
-        for spec in rows:
+        body_n = 0
+        head_n = 0
+        used_ids = set()
+        ordered = [s for s in rows if (s.get("part") or "") in ("title", "heading") or (s.get("role") or "") == "page title"]
+        ordered += [s for s in rows if s not in ordered]
+        for spec in ordered:
             sid, cap = spec.get("id"), int(spec.get("chars_9pt") or 8)
             part, role = spec.get("part") or "", spec.get("role") or ""
             if part == "title" or role == "page title":
                 text = "站点学员两页计划"
             elif part == "heading":
-                text = f"{STEPS[len(slots) % 4]}{len(slots)}"
+                step = STEPS[head_n % 4]
+                text = step if head_n < 4 else f"{step}{head_n}"
+                head_n += 1
             else:
-                text = f"{ids[len(slots) % len(ids)]} {STEPS[len(slots) % 4]}"
+                m_act = re.search(r"Actions:\n(\[.*?\])\n", prompt or "", re.S)
+                acts = json.loads(m_act.group(1)) if m_act else []
+                group = spec.get("group") or ""
+                mates = [s for s in rows if s.get("group") == group and s.get("part") == "heading"]
+                heading = slots.get(mates[0]["id"]) if mates else ""
+                step = next((s for s in STEPS if s in (heading or "")), "")
+                pool = [a for a in acts if a.get("step") == step and a.get("id") not in used_ids]
+                pool = pool or [a for a in acts if a.get("id") not in used_ids] or acts
+                row = pool[0] if pool else PLAN_ROWS[body_n % len(PLAN_ROWS)]
+                if row.get("id"):
+                    used_ids.add(row.get("id"))
+                text = str(row.get("id") or ids[body_n % len(ids)]) + " " + str(row.get("item") or "")
+                body_n += 1
             slots[sid] = text[: max(1, cap)]
         return {"slots": slots}
     if need == "regions":
         groups = []
         m = re.search(r"Regions:\n(\[.*?\])\nSlot map:", prompt or "", re.S)
         rows = json.loads(m.group(1)) if m else []
+        page1 = [r for r in rows if int(r.get("page") or 1) == 1]
         for i, spec in enumerate(rows):
+            step = STEPS[page1.index(spec) % len(STEPS)] if spec in page1 else STEPS[i % len(STEPS)]
             groups.append({"page": spec.get("page"), "group": spec.get("group"),
-                           "step": STEPS[i % len(STEPS)], "order": spec.get("order") or i + 1})
+                           "step": step, "order": spec.get("order") or i + 1})
         return {"regions": groups}
     if need == "unname":
         text = (prompt or "").split("Text:\n", 1)[-1]
         for name, role in (("陈样例", "同事"), ("刘样例", "导师"), ("吴样例", "导师")):
             text = text.replace(name, role)
+        try:
+            got = json.loads(text)
+            if isinstance(got, dict) and (got.get("items") is not None or got.get("title") is not None):
+                return got
+        except ValueError:
+            pass
         return {"text": text}
     if need == "table" or "Fill every cell of this table" in (prompt or ""):
         heads = ["事项", "截止日期", "编号", "阶段", "行动", "可衡量目标"]

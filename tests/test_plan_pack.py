@@ -250,10 +250,21 @@ def test_good_model_wording_is_kept():
             slots = {}
             m = _re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", _re.S)
             specs = _json.loads(m.group(1)) if m else []
+            body_n = 0
             for spec in specs:
                 part = spec.get("part") or ""
-                text = "林示例计划" if part == "title" else (actions[0]["item"] if actions else "计划")
-                slots[spec.get("id")] = text[: int(spec.get("chars_9pt") or 8)]
+                cap = int(spec.get("chars_9pt") or 8)
+                if part == "title":
+                    text = "林示例计划"
+                elif part == "heading":
+                    text = "计划"
+                else:
+                    m_act = _re.search(r"Actions:\n(\[.*?\])\n", prompt or "", _re.S)
+                    acts = _json.loads(m_act.group(1)) if m_act else actions
+                    row = acts[body_n % len(acts)] if acts else {"id": "P01", "item": "计划"}
+                    text = f"{row.get('id') or 'P01'} {row.get('item') or '计划'}"
+                    body_n += 1
+                slots[spec.get("id")] = text[:cap]
             return {"slots": slots}
         return {
             "title": "现场工程师试用期一页计划",

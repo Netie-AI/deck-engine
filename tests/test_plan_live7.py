@@ -40,14 +40,25 @@ def stub_ask(system, prompt, need, images=None):
         groups = []
         m = re.search(r"Regions:\n(\[.*?\])", prompt or "", re.S)
         rows = json.loads(m.group(1)) if m else []
+        page1 = [r for r in rows if int(r.get("page") or 1) == 1]
         for i, spec in enumerate(rows):
+            if spec in page1:
+                step = STEPS[page1.index(spec) % len(STEPS)]
+            else:
+                step = STEPS[i % len(STEPS)]
             groups.append({"page": spec.get("page"), "group": spec.get("group"),
-                           "step": STEPS[i % len(STEPS)], "order": spec.get("order") or i + 1})
+                           "step": step, "order": spec.get("order") or i + 1})
         return {"regions": groups}
     if need == "unname":
         text = (prompt or "").split("Text:\n", 1)[-1]
         for name, role in ((PERSON, "同事"), (CUSTOMER, "客户"), (ORG, "同事"), ("周样例", "导师")):
             text = text.replace(name, role)
+        try:
+            got = json.loads(text)
+            if isinstance(got, dict) and (got.get("items") is not None or got.get("title") is not None):
+                return got
+        except ValueError:
+            pass
         return {"text": text}
     if need == "table" or "Fill every cell of this table" in (prompt or ""):
         heads = ["类别", "事项", "行动", "季度"]
@@ -77,6 +88,7 @@ def stub_ask(system, prompt, need, images=None):
         m = re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", re.S)
         rows = json.loads(m.group(1)) if m else []
         n = 0
+        body_n = 0
         for spec in rows:
             sid, cap = spec.get("id"), int(spec.get("chars_9pt") or 8)
             part, role = spec.get("part") or "", spec.get("role") or ""
@@ -86,7 +98,12 @@ def stub_ask(system, prompt, need, images=None):
                 text = MODEL_LABEL if n == 0 else STEPS[n % len(STEPS)]
                 n += 1
             else:
-                text = "P02 制度阅读"
+                hid = ids[body_n % len(ids)]
+                m_act = re.search(r"Actions:\n(\[.*?\])\n", prompt or "", re.S)
+                acts = json.loads(m_act.group(1)) if m_act else []
+                row = next((a for a in acts if a.get("id") == hid), None) or (acts[body_n % len(acts)] if acts else PLAN_ROWS[body_n % len(PLAN_ROWS)])
+                text = hid + " " + str(row.get("item") or "")
+                body_n += 1
             slots[sid] = text[: max(1, cap)]
         MODEL_SLOTS.clear()
         MODEL_SLOTS.update(slots)
