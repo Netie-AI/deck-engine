@@ -88,7 +88,10 @@ function lazyImg(src, alt = "") {
   const img = h("img", { alt, decoding: "async" });   // not lazy: a detached image with lazy loading never loads
   img.onload = () => ph.replaceWith(img);
   img.onerror = () => ph.classList.remove("ph");
-  img.src = src;
+  // Chrome still waits for a detached image, so a cold format preview would hold window load.
+  const start = () => { img.src = src; };
+  if (document.readyState === "complete") start();
+  else window.addEventListener("load", start, { once: true });
   return ph;
 }
 
@@ -971,7 +974,15 @@ function inspector(d, cur) {
       looks, h("div", { style: "margin-top:10px" }, dens),
       h("div", { class: "seg", style: "display:flex;margin-top:8px;flex-wrap:wrap" }, ["Microsoft YaHei", "Noto Sans SC", "SimSun", "Arial"].map((f) =>
         h("button", { style: "flex:1", onclick: () => rerender({ font_ea: f }) }, f === "Microsoft YaHei" ? "YaHei" : f === "Noto Sans SC" ? "Noto" : f === "SimSun" ? "SimSun" : "Arial"))),
-      h("div", { class: "hint" }, "Changing the look, font or density re-renders the same slides; nothing is rewritten.")),
+      h("div", { class: "hint" }, "Changing the look, font or density re-renders the same slides; nothing is rewritten."),
+      h("div", { class: "row", style: "margin-top:10px;gap:8px;align-items:center;flex-wrap:wrap" },
+        h("span", { class: "small" }, "N decks"),
+        h("input", { class: "field", id: "manyN", type: "number", min: 1, max: 8, value: String(S.info.many_n || 3), style: "width:64px" }),
+        (() => { const s = h("select", { class: "field", id: "manyMode" },
+          h("option", { value: "reseed" }, "Same style, new seed"),
+          h("option", { value: "styles" }, "One pack per deck")); s.value = S.info.many_mode || "reseed"; return s; })(),
+        h("button", { class: "btn sm", onclick: () => makeMany() }, "Make N decks")),
+      h("div", { class: "hint" }, "Same-style reseed keeps the pack and varies the seed. Different styles change the pack. No model.")),
     h("div", { class: "sec" }, h("h3", {}, "Download", !ship ? h("span", { class: "badge warn" }, "draft") : null),
       h("div", { class: "dl" }, dl(d, "deck.pptx", "PowerPoint"), dl(d, "deck.pdf", "PDF"), dl(d, "contact.png", "Contact sheet"), dl(d, "spec.json", "Spec JSON")),
       h("div", { class: "hint" }, "PowerPoint text, charts and tables are native and editable.", d.fallbacks && d.fallbacks.length ? ` Pictures: ${d.fallbacks.map((f) => `slide ${f.slide} ${f.why}`).join("; ")}.` : "")),
@@ -1153,6 +1164,17 @@ async function rerender(change) {
   catch (e) { toast(e.message, true); }
 }
 
+async function makeMany() {
+  const n = Math.max(1, Math.min(8, parseInt((document.getElementById("manyN") || {}).value || "3", 10) || 3));
+  const mode = ((document.getElementById("manyMode") || {}).value || "reseed");
+  try {
+    await api("/api/settings", { method: "PUT", body: { many_n: n, many_mode: mode } });
+    S.info.many_n = n; S.info.many_mode = mode;
+    const r = await api(`/api/decks/${S.deck.id}/many`, { body: { n, mode } });
+    watch(r.job, "many");
+  } catch (e) { toast(e.message, true); }
+}
+
 async function revise(instruction, slide) {
   try { const r = await api(`/api/decks/${S.deck.id}/revise`, { body: { instruction, slide } }); watch(r.job, "revise"); }
   catch (e) { toast(e.message, true); }
@@ -1287,6 +1309,19 @@ function openSettings() {
         h("span", { class: "dot " + (prov.active === p.kind && prov.available ? "ok" : p.key_set ? "" : "off") }), p.label))),
       h("div", { class: "small muted" }, cur.note),
       connBox(cur),
+      h("div", { class: "note", style: "display:block;margin-top:10px" }, h("b", {}, "Add external model"),
+        h("div", { class: "small muted", style: "margin:4px 0 8px" }, "Paste a base URL and key. Models are fetched. Ascend stays the default unless you tick Use."),
+        h("div", { class: "pgrid" },
+          h("label", {}, "Base URL"), h("input", { class: "field", id: "extBase", placeholder: "https://host/v1", spellcheck: false }),
+          h("label", {}, "API key"), h("input", { class: "field", id: "extKey", type: "password", autocomplete: "off", placeholder: "paste the key" }),
+          h("label", {}, "Use"), h("label", { class: "small" }, h("input", { type: "checkbox", id: "extUse" }), " Use this external model to write")),
+        h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn sm", onclick: async () => {
+          try {
+            const r = await api("/api/providers/external", { body: { base: (document.getElementById("extBase") || {}).value || "", key: (document.getElementById("extKey") || {}).value || "", use: !!(document.getElementById("extUse") || {}).checked } });
+            toast(`Found ${(r.models || []).length} models. ${r.model || ""}`);
+            await loadProv(); await refreshInfo();
+          } catch (e) { toast(e.message, true); }
+        } }, "Fetch models"))),
       h("div", { class: "pgrid" },
         h("label", {}, "Paste a curl"), h("div", {},
           h("textarea", { class: "field", rows: 4, spellcheck: false, placeholder: "Paste one or more curl examples from the model plaza (curl http://.../v1/chat/completions ... \"model\": \"glm-5.3-flash\" ...). Each model is added to the right provider with its type. A real key in the curl is saved too; $NEW_API_KEY is ignored.", value: curlTxt, oninput: (e) => { curlTxt = e.target.value; }, style: "font-family:var(--mono);font-size:12px;min-height:84px" }),

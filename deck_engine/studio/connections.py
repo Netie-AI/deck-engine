@@ -305,6 +305,40 @@ def list_models(p: dict, timeout: float = 15.0) -> list[str]:
     return sorted(i for i in dict.fromkeys(ids) if MODEL_ID.match(i))[:200]
 
 
+def add_external(store: Path, env_file: Path, base: str, key: str = "", use: bool = False) -> dict:
+    """Paste a base URL and key: fetch GET {base}/models, save as custom, keep Ascend active unless use.
+    The key is written to the private env file and never returned."""
+    from . import autoconnect
+    base = str(base or "").strip().rstrip("/")
+    if not URL.match(base):
+        raise ConfigError("base URL must start with http:// or https://")
+    key = (key or "").strip()
+    if key:
+        set_key(env_file, "custom", key)
+    listed, err = autoconnect.listing(base, key or _key_for("custom"), True)
+    if not listed:
+        # some local servers have no /models: keep a typed id if the env already has one
+        mid = (os.environ.get("DECK_STUDIO_LLM_MODEL") or "").strip()
+        if not mid:
+            raise ConfigError(err or "no models at that address: check the base URL ends in /v1")
+        listed = [{"id": mid, "endpoints": [], "context": None}]
+    chat = [m["id"] for m in listed if autoconnect.typ(m, set()) == "chat"] or [m["id"] for m in listed]
+    chat = chat[:40]
+    main = chat[0]
+    entry = {"kind": "custom", "base": base, "proxy": True,
+             "models": [{"id": i, "max_tokens": 16384, "type": "chat"} for i in chat],
+             "model": main, "vision": "", "fallback": chat[1:4]}
+    cur = load(store)
+    active = "custom" if use else (cur.get("active") or "ascend")
+    providers = [entry if p["kind"] == "custom" else {k: p[k] for k in ("kind", "base", "proxy", "models", "model", "vision", "fallback") if k in p}
+                 for p in cur["providers"]]
+    # keep AUTO fields by saving through save() which merges them
+    save(store, active, providers)
+    pub = public(store)
+    return {"ok": True, "models": chat, "model": main, "active": pub["active"], "using": pub["using"],
+            "state": pub}
+
+
 def public(store: Path) -> dict:
     cfg = load(store)
     out = []

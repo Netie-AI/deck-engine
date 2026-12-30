@@ -59,6 +59,7 @@ STAGES = {
     "design": [("data", "Read the data"), ("write", "Write the slides"), ("check", "Bind data, check figures and layout"),
                ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "render": [("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
+    "many": [("render", "Lay out N decks"), ("files", "Build PowerPoint and PDF")],
     "alts": [("render", "Lay this slide out on every layout"), ("files", "Score each one")],
     "restyle": [("check", "Keep the words and figures, change the arrangement"), ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
     "edit": [("check", "Bind data, check figures and layout"), ("render", "Lay out and render"), ("files", "Build PowerPoint and PDF")],
@@ -727,6 +728,42 @@ def _do_build(stage, pid: str, best_of: int, anyway: bool = False, answers: dict
     return _render_version(stage, pid, res["spec"], res["bound"], {**res, "kind": "build", "label": "Generated"}, best_of)
 
 
+def _many_n(v) -> int:
+    from .many import ManyError, clamp_n
+    try:
+        return clamp_n(3 if v is None else v)
+    except ManyError as e:
+        raise HTTPException(422, {"error": str(e)}) from None
+
+
+def _many_mode(v) -> str:
+    mode = str(v or "reseed").strip().lower()
+    if mode not in ("reseed", "styles"):
+        raise HTTPException(422, {"error": "mode is reseed or styles"})
+    return mode
+
+
+def _do_many(stage, pid: str, did: str, n: int, mode: str):
+    """N decks from this one: same style with a new seed, or one pack per deck. No model."""
+    from .many import deal
+    d = _ddir(pid, did)
+    spec, bound, meta = _read(d / "spec.json"), _read(d / "bound.json"), _read(d / "meta.json", {})
+    base = bound or spec
+    seed = (base.get("style") or {}).get("seed", 1)
+    specs = deal(base, n, mode, seed)
+    ids = []
+    extra = {"kind": "many", "parent": did, "untraced": meta.get("untraced"), "prov": meta.get("prov"),
+             "leaks": meta.get("leaks"), "content": meta.get("content"),
+             "evidence": meta.get("evidence"), "notes": meta.get("notes")}
+    for i, sp in enumerate(specs):
+        stage("render", "running", f"{i + 1} of {len(specs)}")
+        pack = (sp.get("style") or {}).get("pack") or ""
+        sd = (sp.get("style") or {}).get("seed")
+        got = _render_version(stage, pid, sp, sp, {**extra, "label": f"Many {mode} {i + 1}/{len(specs)} ({pack}, seed {sd})"}, 0)
+        ids.append(got["deck"])
+    return {"deck": ids[-1], "decks": ids, "n": len(ids), "mode": mode}
+
+
 def _do_rerender(stage, pid: str, did: str, change: dict):
     d = _ddir(pid, did)
     spec, bound, meta = _read(d / "spec.json"), _read(d / "bound.json"), _read(d / "meta.json", {})
@@ -983,6 +1020,13 @@ class Settings(BaseModel):
     write: Role | None = None
     review: Role | None = None
     learn: bool | None = None
+    many_n: int | None = Field(None, ge=1, le=8)
+    many_mode: str | None = Field(None, max_length=12)
+
+
+class ManyIn(BaseModel):
+    n: int | None = Field(None, ge=1, le=8)
+    mode: str | None = Field(None, max_length=12)
 
 
 class ProviderModel(BaseModel):
@@ -1025,6 +1069,12 @@ class ConnectIn(BaseModel):
     base: str = Field("", max_length=300)
     keys: dict[str, str] = Field(default_factory=dict, max_length=4)       # slot -> key; only the ones typed now
     proxy: bool | None = None
+
+
+class ExternalIn(BaseModel):
+    base: str = Field(..., max_length=300)
+    key: str = Field("", max_length=4000)
+    use: bool = False
 
 
 class TestIn(BaseModel):
@@ -1204,11 +1254,14 @@ def create_app() -> FastAPI:
 
     @app.get("/api/info")
     def info():
-        return {"version": VERSION, "model": model.info(_settings()), "packs": list(packs.values()), "store": str(STORE),
-                "densities": list(formats.DENSITIES), "formats": formats.public()}
+        cur = _settings()
+        return {"version": VERSION, "model": model.info(cur), "packs": list(packs.values()), "store": str(STORE),
+                "densities": list(formats.DENSITIES), "formats": formats.public(),
+                "many_n": int(cur.get("many_n") or 3), "many_mode": cur.get("many_mode") or "reseed"}
 
     def _settings_out(cur: dict) -> dict:
-        return {**model.info(cur), "learn": cur.get("learn", True), "library": library.summary(STORE)}
+        return {**model.info(cur), "learn": cur.get("learn", True), "library": library.summary(STORE),
+                "many_n": int(cur.get("many_n") or 3), "many_mode": cur.get("many_mode") or "reseed"}
 
     @app.get("/api/settings")
     def get_settings():
@@ -1223,6 +1276,10 @@ def create_app() -> FastAPI:
                 cur[r] = model.clean_role(r, v.model_dump())
         if x.learn is not None:
             cur["learn"] = bool(x.learn)
+        if x.many_n is not None:
+            cur["many_n"] = _many_n(x.many_n)
+        if x.many_mode is not None:
+            cur["many_mode"] = _many_mode(x.many_mode)
         _write(STORE / "settings.json", cur)
         return _settings_out(cur)
 
@@ -1253,6 +1310,11 @@ def create_app() -> FastAPI:
         _conn(lambda: connections.set_key(model.ENV_FILE, kind, x.key, x.slot))
         connections.apply(connections.load(STORE))
         return connections.public(STORE)
+
+    @app.post("/api/providers/external")
+    def add_external_provider(x: ExternalIn):
+        """Paste a base URL and key. Models are fetched. Ascend stays the default unless use is true."""
+        return _conn(lambda: connections.add_external(STORE, model.ENV_FILE, x.base, x.key, x.use))
 
     @app.post("/api/providers/{kind}/connect")
     def connect_provider(kind: str, x: ConnectIn):
@@ -1956,6 +2018,15 @@ def create_app() -> FastAPI:
             raise HTTPException(422, {"error": "density is airy, standard, dense or packed"})
         return _launch(_job("render", pid, "Re-render"), _do_rerender, pid, did, x.model_dump())
 
+    @app.post("/api/decks/{did}/many")
+    def many_decks(did: str, x: ManyIn):
+        """N decks from this one. Settings many_n / many_mode fill in when the body omits them."""
+        pid, _ = _find_deck(did)
+        cur = _settings()
+        n = _many_n(x.n if x.n is not None else cur.get("many_n"))
+        mode = _many_mode(x.mode if x.mode is not None else cur.get("many_mode"))
+        return _launch(_job("many", pid, f"{n} decks ({mode})"), _do_many, pid, did, n, mode)
+
     @app.post("/api/decks/{did}/alts/{n}")
     def alts_start(did: str, n: int):
         pid, d = _find_deck(did)
@@ -2175,6 +2246,11 @@ def create_app() -> FastAPI:
     @app.get("/")
     def front():
         return Response(fresh((STATIC / "work.html").read_text("utf-8")), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/static/inter.woff2", include_in_schema=False)
+    def letters():
+        return FileResponse(ROOT.parent / "assets" / "fonts" / "Inter-var.woff2", media_type="font/woff2",
+                            headers={"Cache-Control": "public, max-age=604800"})
 
     @app.get("/deck")
     @app.get("/deck/")
