@@ -3103,7 +3103,7 @@ def _awkward_rewrite(text: str) -> bool:
     t = str(text or "")
     if re.search(r"(客户|同事|导师)([、,，]\s*\1){1,}", t):
         return True
-    if re.fullmatch(r"(同事|客户|导师)\s+\S{0,16}计划", t.strip()):
+    if re.search(r"(同事|客户|导师)\s+试用期培养计划", t):
         return True
     return False
 
