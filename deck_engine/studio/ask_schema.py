@@ -86,6 +86,12 @@ SCHEMAS = {
         "required": ["facts"],
         "properties": {"facts": {"type": "array"}},
     },
+    "table": {
+        "type": "object",
+        "required": ["rows"],
+        "properties": {"rows": {"type": "array"}},
+        "item": {"category": "", "cells": {}},
+    },
     "slots": {
         "type": "object",
         "required": ["slots"],

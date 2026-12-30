@@ -10,7 +10,10 @@ import io
 import re
 
 CN = {c: i for i, c in enumerate("零一二三四五六七八九十")}
-DATE = re.compile(r"20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|20\d{2}-\d{2}-\d{2}")
+DATE = re.compile(
+    r"20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|20\d{2}-\d{2}-\d{2}"
+    r"|(?<![A-Za-z0-9])\d{1,2}[-/.]\d{1,2}(?![A-Za-z0-9])"
+)
 QUARTER = re.compile(r"Q[1-4]|第?[一二三四1-4]季度|[一二三四]季度", re.I)
 XLSX = re.compile(r"excel|xlsx|工作簿|表格", re.I)
 PPTX = re.compile(r"pptx?|胶片|幻灯|slides?", re.I)

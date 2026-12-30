@@ -48,18 +48,53 @@ def stub_ask(system, prompt, need, images=None):
                            {"role": "主管", "name": "吴样例", "kind": "person"}]}
     if need == "slots" or "Slot map:" in (prompt or ""):
         slots = {}
-        for m in re.finditer(r'"id":\s*"([^"]+)".*?"was":\s*"([^"]*)".*?"chars_9pt":\s*(\d+)', prompt or ""):
-            sid, was, cap = m.group(1), m.group(2), int(m.group(3))
-            if "计划" in was or was.startswith("样例"):
+        m = re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", re.S)
+        rows = json.loads(m.group(1)) if m else []
+        for spec in rows:
+            sid, cap = spec.get("id"), int(spec.get("chars_9pt") or 8)
+            part, role = spec.get("part") or "", spec.get("role") or ""
+            if part == "title" or role == "page title":
                 text = "站点学员两页计划"
-            elif was in ("人员", "能力", "场景", "关键行动", "支持", "本周重点", "补充说明"):
-                text = was
+            elif part == "heading":
+                text = f"{STEPS[len(slots) % 4]}{len(slots)}"
             else:
                 text = f"{ids[len(slots) % len(ids)]} {STEPS[len(slots) % 4]}"
             slots[sid] = text[: max(1, cap)]
         return {"slots": slots}
-    if need == "facts" and "Categories:" in (prompt or ""):
-        return {"facts": [{"id": "P01", "text": "摸底事项"}]}
+    if need == "table" or "Fill every cell of this table" in (prompt or ""):
+        heads = ["事项", "截止日期", "编号", "阶段", "行动", "可衡量目标"]
+        m = re.search(r"Columns:\n(\[.*?\])\nRows:", prompt or "", re.S)
+        if m:
+            try:
+                heads = json.loads(m.group(1))
+            except ValueError:
+                pass
+        n = 4
+        nm = re.search(r"Rows:\n(\[.*?\])\nActions:", prompt or "", re.S)
+        if nm:
+            try:
+                n = max(1, len(json.loads(nm.group(1))))
+            except ValueError:
+                pass
+        rows = []
+        for i in range(n):
+            item = PLAN_ROWS[i]["item"] if i < len(PLAN_ROWS) else PLAN_ROWS[0]["item"]
+            cells = {h: "" for h in heads}
+            for h in heads:
+                if h in ("事项", "Item"):
+                    cells[h] = item
+                elif h in ("编号", "ID"):
+                    cells[h] = ids[i % len(ids)]
+                elif h in ("阶段", "步骤"):
+                    cells[h] = STEPS[i % 4]
+                elif h in ("行动", "Action"):
+                    cells[h] = item
+                elif "截止" in h or h in ("季度", "Quarter"):
+                    cells[h] = "2026年1季度"
+                else:
+                    cells[h] = item
+            rows.append({"category": STEPS[i % 4], "cells": cells, "id": ids[i % len(ids)]})
+        return {"rows": rows}
     if need == "actions" or "Source document:" in (prompt or "") or "PARAGRAPHS" in (prompt or ""):
         rows = [dict(r) for r in PLAN_ROWS if r["item"] in (prompt or "")]
         if not rows and "PARAGRAPHS" in (prompt or ""):

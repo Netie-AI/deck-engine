@@ -22,6 +22,7 @@ SHORT_LABEL = "旧标"
 MODEL_LABEL = "训"
 PERSON = "林样例"
 CUSTOMER = "青禾客户"
+ORG = "青禾组织"
 
 # Source order is 战, 学, 训, 学, 战. Equal chunks would put the first rows in 学.
 PLAN_ROWS = (
@@ -143,7 +144,7 @@ def _add_table(doc, headers, rows):
 def plan_docx() -> bytes:
     doc = Document()
     doc.add_paragraph("林样例 站点学员发展计划（虚构）")
-    doc.add_paragraph("新人：林样例    岗位：站点学员    导师：周样例    客户：青禾客户")
+    doc.add_paragraph("新人：林样例    岗位：站点学员    导师：周样例    客户：青禾客户    单位：青禾组织")
     doc.add_paragraph("周期：2026-01-06 至 2026-06-26")
     doc.add_paragraph("说明：全部数据为虚构。段落里的行动：每周五复盘，截止 转正前。工具名 Qwen3-4B 不是日期。")
     _add_table(doc, ["阶段", "步骤", "起止", "重点"], [

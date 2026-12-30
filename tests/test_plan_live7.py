@@ -16,7 +16,7 @@ from deck_engine.studio.work import desk
 
 sys.path.insert(0, str(Path(__file__).parent))
 from plan_live7_fixture import (  # noqa: E402
-    CUSTOMER, MODEL_LABEL, PERSON, PLAN_ROWS, REQUEST, SHORT_LABEL, STEPS,
+    CUSTOMER, MODEL_LABEL, ORG, PERSON, PLAN_ROWS, REQUEST, SHORT_LABEL, STEPS,
     plan_docx, template_pptx,
 )
 
@@ -31,28 +31,49 @@ def stub_ask(system, prompt, need, images=None):
     if need == "people" or "Tag person names" in (prompt or ""):
         return {"people": [{"role": "新人", "name": PERSON, "kind": "person"},
                            {"role": "客户", "name": CUSTOMER, "kind": "customer"},
+                           {"role": "组织", "name": ORG, "kind": "org"},
                            {"role": "导师", "name": "周样例", "kind": "person"}]}
     if need == "headers" or "Map each template table header" in (prompt or ""):
         return {"columns": [{"header": "类别", "meaning": "step"}, {"header": "事项", "meaning": "item"},
                             {"header": "行动", "meaning": "action"}, {"header": "季度", "meaning": "due"}]}
-    if need == "facts" and "Categories:" in (prompt or ""):
-        return {"facts": [{"id": "学", "text": "制度阅读 安全课"},
-                          {"id": "训", "text": "跟岗练习"},
-                          {"id": "战", "text": "夜间值班 独立巡检"}]}
+    if need == "table" or "Fill every cell of this table" in (prompt or ""):
+        heads = ["类别", "事项", "行动", "季度"]
+        m = re.search(r"Columns:\n(\[.*?\])\nRows:", prompt or "", re.S)
+        if m:
+            try:
+                heads = json.loads(m.group(1))
+            except ValueError:
+                pass
+        cats = ["学", "训", "战"]
+        acts = ["制度阅读 安全课", "跟岗练习", "夜间值班 独立巡检"]
+        rows = []
+        for i, cat in enumerate(cats):
+            cells = {h: "" for h in heads}
+            if heads:
+                cells[heads[0]] = cat
+            if len(heads) > 1:
+                cells[heads[1]] = acts[i]
+            if len(heads) > 2:
+                cells[heads[2]] = acts[i]
+            if len(heads) > 3:
+                cells[heads[3]] = "2026年1季度" if cat != "战" else "2026年2季度"
+            rows.append({"category": cat, "cells": cells, "id": ids[min(i, len(ids) - 1)]})
+        return {"rows": rows}
     if need == "slots" or "Slot map:" in (prompt or ""):
         slots = {}
         m = re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", re.S)
         rows = json.loads(m.group(1)) if m else []
+        n = 0
         for spec in rows:
-            sid, was, cap = spec.get("id"), spec.get("was") or "", int(spec.get("chars_9pt") or 8)
-            if was == SHORT_LABEL:
-                text = MODEL_LABEL
-            elif "计划" in was or was.startswith("样例"):
+            sid, cap = spec.get("id"), int(spec.get("chars_9pt") or 8)
+            part, role = spec.get("part") or "", spec.get("role") or ""
+            if part == "title" or role == "page title":
                 text = "三步计划"
-            elif was in ("人员", "能力", "场景", "关键行动", "支持", "本周重点"):
-                text = was
+            elif part == "heading":
+                text = MODEL_LABEL if n == 0 else STEPS[n % len(STEPS)]
+                n += 1
             else:
-                text = f"{ids[0]} 制度阅读"
+                text = f"{ids[n % len(ids)]} 制度阅读"
             slots[sid] = text[: max(1, cap)]
         MODEL_SLOTS.clear()
         MODEL_SLOTS.update(slots)
@@ -136,7 +157,8 @@ def test_front_page_keeps_model_slots_and_steps(tmp_path, monkeypatch):
     text = _deck_text(pptx)
     assert SHORT_LABEL not in text
     assert MODEL_LABEL in text
-    assert PERSON not in text and CUSTOMER not in text
+    assert PERSON not in text and CUSTOMER not in text and ORG not in text
+    assert re.search(r"P\d{2}", text)
     slots = report.get("model_slots") or MODEL_SLOTS
     assert slots, "model slot answer was not recorded"
     missing = [v for v in slots.values() if v and str(v) not in text]
