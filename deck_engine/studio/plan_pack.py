@@ -86,7 +86,9 @@ EXTRACT_SYSTEM = (
     "Read the whole source document and the user request. Return the action list as JSON. "
     "Every source table row or paragraph that holds a deadline becomes one action. "
     "Assign each action a step from the user request. Quote evidence from the source. "
-    "Keep the quarter the source supports. A conditional such as 通过后 is not done. Do not invent rows."
+    "Keep the quarter the source supports. Status is one of done, partial, not_started, conditional. "
+    "部分完成, 未完成, 待完成 and 完成后 are not done. Keep paragraph facts such as totals and dated presentations. "
+    "A step name alone, a section heading, or 每月都做 is not an action. Do not invent rows."
 )
 
 
@@ -234,8 +236,6 @@ def parse_due(text: str, year: int | None = None, extracted: dict | None = None,
         if conv and "转正" in raw:
             out.update(due=conv, due_show=RQ.quarter_of(conv))
             return out
-        q = RQ.quarter_of(end) if end else ""
-        out["due_show"] = q
         return out
     parts = RANGE_SPLIT.split(raw)
     if len(parts) >= 2:
@@ -260,11 +260,10 @@ def parse_due(text: str, year: int | None = None, extracted: dict | None = None,
         return out
     q = ""
     m = re.search(r"(\d{1,2})\s*月", raw)
-    if m and year:
+    if m and year and not re.search(r"\d{1,2}\s*月\s*\d{1,2}", raw):
         q = RQ.quarter_of(f"{year}-{int(m.group(1)):02d}-01")
-    elif end:
-        q = RQ.quarter_of(end)
-    out["due_show"] = q
+        out["due_show"] = f"{raw} {q}".strip()
+        return out
     return out
 
 
@@ -375,8 +374,7 @@ def _quote_in(quote: str, src: str) -> bool:
 
 
 def _repair_action(raw: dict, i: int, src: str, year: int, extracted: dict) -> tuple[dict | None, list[str]]:
-    """Keep the model values. Flag a field that the source does not support. Never invent a replacement date."""
-    from . import require as RQ
+    """Keep the model values. Flag a field that the source does not support. Never invent a replacement date or quarter."""
     issues = []
     due_raw = str(raw.get("due") or "")
     parsed = parse_due(due_raw, year, extracted, section=str(raw.get("step") or raw.get("phase") or ""))
@@ -387,22 +385,29 @@ def _repair_action(raw: dict, i: int, src: str, year: int, extracted: dict) -> t
         issues.append(f"action {i} evidence without a source quote")
     status = str(raw.get("status") or "")
     status_quote = str(raw.get("status_quote") or "")
+    kind = _status_kind(status)
     unknown = bool(UNKNOWN_STATUS.match(status.strip())) or status.strip() in ("未知", "未标注")
-    if unknown or (status and not status_quote):
-        if _is_done_status(status) and not (status_quote and _quote_in(status_quote, src)):
+    if unknown or (status and not status_quote and kind == "done"):
+        if kind == "done" and not (status_quote and _quote_in(status_quote, src)):
             issues.append(f"action {i} done without a source quote")
         if unknown:
             status = "未开始"
             status_quote = ""
+            kind = "not_started"
     elif status_quote and not _quote_in(status_quote, src):
         issues.append(f"action {i} status quote is not in the source")
-    done = bool(status_quote) and _quote_in(status_quote, src) and _is_done_status(status_quote) and _is_done_status(status or status_quote)
+    quote_done = bool(status_quote) and _quote_in(status_quote, src) and _is_done_status(status_quote)
+    done = kind == "done" and quote_done
+    if kind in ("partial", "not_started", "conditional") or NOT_DONE.search(status) or "完成后" in status:
+        done = False
     if (CONDITIONAL.search(status) or CONDITIONAL.search(status_quote)
             or CONDITIONAL.search(str(raw.get("action") or "")) or CONDITIONAL.search(quote)):
         done = False
+        kind = "conditional"
         status = status if status and not _is_done_status(status) else "未开始"
-    if not done and _is_done_status(status):
-        status = "未开始"
+    if not done and kind == "done":
+        status = "部分完成" if "部分" in (status + status_quote) else "未开始"
+        kind = "not_started"
     item = str(raw.get("item") or raw.get("action") or "").strip()
     if not item:
         issues.append(f"action {i} has no item")
@@ -416,10 +421,11 @@ def _repair_action(raw: dict, i: int, src: str, year: int, extracted: dict) -> t
         "target": str(raw.get("target") or item),
         "due": due,
         "due_raw": due_raw,
-        "due_show": str(raw.get("quarter") or "") or (parsed.get("due_show") if due or parsed.get("due_show") else "") or (RQ.quarter_of(due) if due else ""),
+        "due_show": _due_show_of(raw, parsed, due, due_raw),
         "due_first": parsed.get("due_first") or "",
         "due_last": parsed.get("due_last") or "",
-        "status": "已完成" if done else (status or "未开始"),
+        "status": "已完成" if done else ("部分完成" if kind == "partial" else (status if status and status not in STATUS_ENUM else "未开始")),
+        "status_kind": "done" if done else kind,
         "evidence": evidence,
         "evidence_quote": quote,
         "owner": str(raw.get("owner") or ""),
@@ -429,6 +435,29 @@ def _repair_action(raw: dict, i: int, src: str, year: int, extracted: dict) -> t
         "result": status if done else "",
     }
     return row, issues
+
+
+def _month_only(text: str) -> bool:
+    t = str(text or "")
+    return bool(re.search(r"\d{1,2}\s*月", t) and not re.search(r"\d{1,2}\s*月\s*\d{1,2}", t))
+
+
+def _due_show_of(raw: dict, parsed: dict, due: str, due_raw: str) -> str:
+    """Keep a model quarter only when the source supports a date. Never invent one for 转正前."""
+    model_q = str(raw.get("quarter") or "").strip()
+    parsed_show = str(parsed.get("due_show") or "")
+    if MILESTONE.search(due_raw or "") and "转正" in (due_raw or "") and not due:
+        return ""
+    if _month_only(due_raw):
+        q = model_q or parsed_show
+        if q and due_raw and due_raw not in q:
+            return f"{due_raw} {q}".strip()
+        return q or due_raw
+    if model_q:
+        return model_q
+    if due or _month_only(due_raw):
+        return parsed_show
+    return ""
 
 
 def _plan_of(items: list[dict], extracted: dict) -> dict:
@@ -500,6 +529,9 @@ def validate_actions(got: dict | None, extracted: dict) -> tuple[dict | None, li
         if not isinstance(raw, dict):
             issues.append(f"action {i} is not an object")
             continue
+        if _is_heading(str(raw.get("item") or ""), extracted):
+            issues.append(f"section heading is not an action: {raw.get('item')}")
+            continue
         row, bad = _repair_action(raw, i, src, year, extracted)
         issues.extend(bad)
         if row:
@@ -558,10 +590,12 @@ def _norm_act(row: dict) -> str:
     return item + "|" + action
 
 
-def _is_heading(text: str, extracted: dict) -> bool:
+def _is_heading(text: str, extracted: dict, named: list[str] | None = None) -> bool:
     t = str(text or "").strip()
     if not t:
         return False
+    if t in ("每月都做",) or (named and t in named):
+        return True
     for p in extracted.get("paragraphs") or []:
         if t == str(p).strip() and (len(t) <= 40 or re.match(r"^[一二三四五六七八九十\d]+[、.]", t)
                                     or t.startswith(("周期", "说明", "新人"))):
@@ -623,7 +657,7 @@ def ask_actions(extracted: dict, request: str, ask, log=lambda t: None) -> tuple
     for row in merged:
         if not isinstance(row, dict):
             continue
-        if _is_heading(str(row.get("item") or ""), extracted):
+        if _is_heading(str(row.get("item") or ""), extracted, named):
             issues.append(f"section heading is not an action: {row.get('item')}")
             continue
         key = _norm_act(row) or str(row.get("item") or "")
@@ -728,10 +762,36 @@ def _looks_date(text: str) -> bool:
     return bool(t) and (bool(DATE_ONLY.match(t.replace(" ", ""))) or bool(iso_date(t)))
 
 
+NOT_DONE = re.compile(r"部分完成|未完成|待完成|完成后|未开始|未通过")
+STATUS_ENUM = {
+    "done": "done", "已完成": "done", "已通过": "done", "完成": "done",
+    "partial": "partial", "部分完成": "partial",
+    "not_started": "not_started", "未开始": "not_started", "未完成": "not_started", "待完成": "not_started",
+    "conditional": "conditional",
+}
+
+
+def _status_kind(text: str) -> str:
+    t = (text or "").strip()
+    if not t:
+        return "not_started"
+    if t in STATUS_ENUM:
+        return STATUS_ENUM[t]
+    if CONDITIONAL.search(t) or "完成后" in t:
+        return "conditional"
+    if NOT_DONE.search(t) or re.search(r"未|待", t):
+        return "not_started" if "部分" not in t else "partial"
+    if t in ("done",) or t in ("已完成", "已通过"):
+        return "done"
+    return "not_started"
+
+
 def _is_done_status(text: str) -> bool:
     t = (text or "").strip()
-    if not t or "标准" in t or "目标" in t or CONDITIONAL.search(t):
+    if not t or "标准" in t or "目标" in t or CONDITIONAL.search(t) or NOT_DONE.search(t) or "完成后" in t:
         return False
+    if _status_kind(t) == "done":
+        return True
     return bool(DONE_WORD.search(t)) and not re.search(r"未|不|待", t)
 
 
@@ -871,37 +931,39 @@ JOB_WORD = re.compile(r"学员|工程师|经理|主管岗|岗位|站点|开发|�
 
 
 def _people(extracted: dict, ask=None) -> list[dict]:
-    """Person names only. A job title is a role, never a person."""
+    """Tag person, customer and organization names. A job title is a role, never a person."""
     found, seen = [], set()
-    blob = extracted.get("text") or ""
+    blob = source_text(extracted) if extracted else ""
     labels = {"新人": "新人", "姓名": "新人", "岗位": "岗位", "导师": "导师", "主管": "主管",
               "学员": "新人", "name": "name", "role": "role", "mentor": "mentor", "manager": "manager",
               "客户": "客户"}
     if ask is not None:
         from . import ask_schema
-        prompt = (
-            "Tag person names, customer names and organization names in this plan. "
-            "Do not tag job titles or business terms. kind is person, customer or org.\n"
-            + blob[:4000] + "\n" + ask_schema.prompt_of("people")
-        )
-        try:
-            raw = _call_ask(ask, SYSTEM, prompt, "people")
-            rows = raw.get("people") if isinstance(raw, dict) else None
-            if isinstance(rows, list):
-                for row in rows:
-                    if not isinstance(row, dict):
-                        continue
-                    name = str(row.get("name") or "").strip()
-                    role = str(row.get("role") or "").strip() or "新人"
-                    if not name or JOB_WORD.search(name) or name == role:
-                        continue
-                    key = (role, name)
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    found.append({"role": labels.get(role, role), "name": name, "kind": row.get("kind") or "person"})
-        except Exception:
-            pass
+        chunks = [blob[i:i + 3500] for i in range(0, max(len(blob), 1), 3500)] or [blob]
+        for chunk in chunks:
+            prompt = (
+                "Tag person names, customer names and organization names in this plan. "
+                "Do not tag job titles or business terms. kind is person, customer or org.\n"
+                + chunk + "\n" + ask_schema.prompt_of("people")
+            )
+            try:
+                raw = _call_ask(ask, SYSTEM, prompt, "people")
+                rows = raw.get("people") if isinstance(raw, dict) else None
+                if isinstance(rows, list):
+                    for row in rows:
+                        if not isinstance(row, dict):
+                            continue
+                        name = str(row.get("name") or "").strip()
+                        role = str(row.get("role") or "").strip() or "新人"
+                        if not name or JOB_WORD.search(name) or name == role:
+                            continue
+                        key = (role, name)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        found.append({"role": labels.get(role, role), "name": name, "kind": row.get("kind") or "person"})
+            except Exception:
+                pass
     for m in ROLE_LINE.finditer(blob):
         role, name = m.group(1), m.group(2)
         if role in ("岗位", "role") or JOB_WORD.search(name):
@@ -1613,9 +1675,14 @@ def _slot_capacity(slot) -> dict:
         return cols * rows
 
     measured = chars(size)
+    floor = chars(9.0)
     if getattr(slot, "cap", 0):
         measured = min(measured, int(slot.cap))
-    return {"font": size, "chars": measured, "chars_9pt": chars(9.0),
+        floor = min(floor, max(int(slot.cap), measured))
+    # never claim more than the box holds at 9 pt
+    floor = min(floor, chars(9.0))
+    measured = min(measured, floor)
+    return {"font": size, "chars": measured, "chars_9pt": floor,
             "role": slot.kind}
 
 
@@ -1644,16 +1711,34 @@ def _slot_map(sample) -> list[dict]:
                 continue
             cap = _slot_capacity(x)
             role, example, group, part = _slot_role(page, x)
+            chars, floor = cap["chars"], cap["chars_9pt"]
+            if part == "heading":
+                chars, floor = min(chars, 6), min(floor, 6)
+            if part == "body":
+                chars, floor = max(4, chars - 4), max(4, floor - 4)
             out.append({"id": x.id, "page": page["n"], "role": role, "example": example,
                         "example_note": "form only, never copy",
                         "group": group, "part": part,
                         "was": " ".join(x.was) if x.was else "",
-                        "chars": cap["chars"], "chars_9pt": cap["chars_9pt"], "font": cap["font"]})
+                        "chars": chars, "chars_9pt": floor, "font": cap["font"]})
     return out
 
 
 def _slot_public(slot_map: list[dict]) -> list[dict]:
     return [{k: v for k, v in s.items() if k != "was"} for s in slot_map]
+
+
+def _step_regions(sample, plan: dict, request: str) -> list[dict]:
+    from . import require as RQ
+    named = [s for s in (RQ.parse(request).get("named") or plan.get("steps") or []) if s]
+    out = []
+    for page in sample.pages:
+        cards = (page.get("map") or {}).get("cards") or []
+        for i, pair in enumerate(cards):
+            step = named[i] if i < len(named) else (named[-1] if named else "")
+            out.append({"page": page["n"], "order": i + 1, "step": step,
+                        "card": f"{pair[0]}+{pair[1]}"})
+    return out
 
 
 def _similar(a: str, b: str) -> float:
@@ -1705,6 +1790,20 @@ def _check_slots(filled: dict, slot_map: list[dict], plan: dict, request: str) -
         bits = [b for b in re.findall(r"[\u4e00-\u9fff]{2,}|[A-Za-z0-9]{2,}", text) if b not in ("计划", "步骤")]
         if bits and not any(b in src or b in json.dumps(plan.get("items") or [], ensure_ascii=False) for b in bits[:4]):
             fails.append(f"slot {sid} has no source support")
+        if spec.get("part") == "body":
+            hit = re.search(r"P\d{2}", text)
+            if not hit:
+                fails.append(f"slot {sid} missing item ID")
+            else:
+                row = next((r for r in (plan.get("items") or []) if r.get("id") == hit.group(0)), None)
+                if not row:
+                    fails.append(f"slot {sid} ID {hit.group(0)} is not on the action list")
+                else:
+                    keys = [k for k in (row.get("item"), row.get("action"), row.get("step")) if k]
+                    if keys and not any(k in text or _similar(text, k) >= 0.3 for k in keys):
+                        fails.append(f"slot {sid} ID {hit.group(0)} does not match its row")
+        if re.search(r"用季度|不用时间线|不要人名", text):
+            fails.append(f"slot {sid} copied a request instruction")
     from . import require as RQ
     need = RQ.parse(request)
     blob = "\n".join(_slot_text(filled.get(s["id"])) for s in slot_map)
@@ -1722,12 +1821,16 @@ def _ask_slots(ask, sample, plan, request, log) -> dict:
     actions = [{"id": r["id"], "step": r.get("step"), "item": r["item"],
                 "action": r["action"], "quarter": r.get("due_show"),
                 "status": r.get("status")} for r in plan.get("items") or []]
+    regions = _step_regions(sample, plan, request)
     prompt = (
         "Fill every template slot. The model decides the words. Stay within chars_9pt. "
         "Do not keep template sentences. Do not stack a list over another card. "
         "Fill each card heading and body together as a pair. "
+        "Assign each body slot an ID from the action list. Do not invent IDs. "
+        "Do not copy request instructions onto the slide. "
         "The example is form only; never copy it.\n"
         "User request:\n" + (request or "") + "\n"
+        "Page regions by step:\n" + json.dumps(regions, ensure_ascii=False) + "\n"
         "Source plan:\n" + (plan.get("source") or "")[:6000] + "\n"
         "Slot map:\n" + json.dumps(public, ensure_ascii=False) + "\n"
         "Actions:\n" + json.dumps(actions, ensure_ascii=False)
@@ -1758,6 +1861,7 @@ def _ask_slots(ask, sample, plan, request, log) -> dict:
             "Fill each card heading and body together as a pair.\n"
             "Issues:\n" + "\n".join(f"- {x}" for x in fails[:20]) + "\n"
             "User request:\n" + (request or "") + "\n"
+            "Page regions by step:\n" + json.dumps(_step_regions(sample, plan, request), ensure_ascii=False) + "\n"
             "Source plan:\n" + (plan.get("source") or "")[:6000] + "\n"
             "Actions:\n" + json.dumps(actions, ensure_ascii=False) + "\n"
             "Failing slots:\n" + json.dumps({k: filled.get(k) for k in bad}, ensure_ascii=False)[:4000]
@@ -1802,15 +1906,9 @@ def fill_deck(template: bytes, plan: dict, ask=None, log=lambda t: None, request
                 if x.kind == "text":
                     cap = _slot_capacity(x)
                     text = _slot_text(model_slots.get(x.id))
-                    if not text:
-                        text = next((f"{r['id']} {r['item']}" for r in (plan.get("items") or []) if r["id"] not in used), "")
-                        if text:
-                            used.add(text.split()[0])
-                    if text and x.id != page.get("title") and not re.search(r"P\d{2}", text):
-                        hit = next((r for r in (plan.get("items") or []) if r.get("item") and r["item"] in text and r["id"] not in used), None)
-                        if hit:
-                            used.add(hit["id"])
-                            text = f"{hit['id']} {text}"
+                    text = _drop_request_copy(text)
+                    if plan.get("show_quarter"):
+                        text = _quarters_on_slide(text, plan)
                     if len(text.replace("\n", "")) > cap["chars_9pt"]:
                         text = _clip_word(text, cap["chars_9pt"])
                     slots[x.id] = [{"look": look, "text": text}]
@@ -1984,9 +2082,50 @@ def _table_schema(heads: list[str], n_rows: int) -> dict:
     return {"columns": list(heads), "rows": n_rows, "item": {"category": "", "cells": cells}}
 
 
-def _map_table_rows(ask, heads: list[str], cats: list[str], items: list[dict], rows_fit: int) -> list[dict]:
+def _drop_request_copy(text: str) -> str:
+    t = str(text or "")
+    t = re.sub(r"用季度不用时间线|用季度|不要人名|再给一份\s*Excel", "", t)
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+
+def _quarters_on_slide(text: str, plan: dict) -> str:
+    from . import require as RQ
+    t = str(text or "")
+    for row in plan.get("items") or []:
+        raw = str(row.get("due_raw") or "")
+        show = str(row.get("due_show") or "")
+        if raw and show and raw in t:
+            t = t.replace(raw, show)
+        due = str(row.get("due") or "")
+        if due and show and due in t:
+            t = t.replace(due, show)
+    year = plan.get("year")
+
+    def _to_quarter(m):
+        raw = m.group(0)
+        iso = iso_date(raw, year)
+        return RQ.quarter_of(iso) if iso else raw
+
+    return RQ.DATE.sub(_to_quarter, t)
+
+
+def _short_quote(text: str) -> str:
+    t = re.sub(r"\b(?:TABLE|OUTLINE|HEADINGS|PARAGRAPHS|SECTION)\b[:\s\d.]*", "", str(text or ""))
+    t = re.sub(r"\s+", " ", t).strip()
+    if len(t) <= 40:
+        return t
+    cut = t[:40]
+    for sep in ("。", "，", ",", "；", ";", "、", " "):
+        i = cut.rfind(sep)
+        if i >= 12:
+            return cut[:i].rstrip()
+    return cut.rstrip()
+
+
+def _map_table_rows(ask, heads: list[str], cats: list[str], items: list[dict], rows_fit: int,
+                    request: str = "", caps: list | None = None) -> list[dict]:
     """The model fills every cell of the template table from the actions. Code does not restore category text."""
-    n = max(1, min(len(cats) or rows_fit, rows_fit))
+    n = max(1, min(len(cats) or rows_fit, rows_fit) if cats else rows_fit)
     if ask is None:
         out = []
         labels = cats[:n] if cats else [r.get("step") or r.get("item") or "" for r in items[:n]]
@@ -2014,11 +2153,16 @@ def _map_table_rows(ask, heads: list[str], cats: list[str], items: list[dict], r
     from . import ask_schema
     schema = _table_schema(heads, n)
     prompt = (
-        "Fill every cell of this table from the actions. One row per category. "
-        "Summarize so the table fits. Do not copy template cell text. "
-        "Category form examples are form only.\n"
+        "Fill every cell of this table from the actions. One row per template category. "
+        "Map actions into those categories. Summarize so the table fits. "
+        "A merged cell gets one value. Do not copy template cell text. "
+        "Do not copy request instructions onto the slide. "
+        "Use quarters on the slide, never MM-DD.\n"
+        "User request:\n" + (request or "") + "\n"
         "Columns:\n" + json.dumps(heads, ensure_ascii=False)
-        + "\nRows:\n" + json.dumps([{"n": i + 1, "category_form": "short step name"} for i in range(n)], ensure_ascii=False)
+        + "\nCategories:\n" + json.dumps(cats[:n], ensure_ascii=False)
+        + "\nCell capacity:\n" + json.dumps(caps or [], ensure_ascii=False)
+        + "\nRows:\n" + json.dumps([{"n": i + 1, "category": cats[i] if i < len(cats) else ""} for i in range(n)], ensure_ascii=False)
         + "\nActions:\n" + json.dumps([{"id": r["id"], "step": r.get("step"), "item": r["item"],
                                         "action": r["action"], "quarter": r.get("due_show"),
                                         "status": r.get("status")} for r in items], ensure_ascii=False)
@@ -2116,10 +2260,24 @@ def _swap_table(blob: bytes, plan: dict, ask=None) -> bytes:
             rows_fit = max(1, min(max_data, data_rows))
             cats = [tbl.cell(r, 0).text.strip() for r in range(1, len(tbl.rows))]
             keep_cats = any(c and c not in ("旧表事项甲", "旧表事项乙", "xx") and not HAS_XX.search(c) for c in cats)
+            caps = []
+            for r in tbl.rows:
+                caps.append([max(2, int(((c.width or 800000) / 12700 - 4) / 11)) for c in tbl.columns])
             show = items
+            request = plan.get("request") or ""
             if keep_cats or ask is not None:
-                mapped_rows = _map_table_rows(ask, heads, cats if keep_cats else [], items, rows_fit)
-                show = mapped_rows or _map_table_rows(None, heads, cats if keep_cats else [], items, rows_fit)
+                mapped_rows = _map_table_rows(ask, heads, cats if keep_cats else [], items, rows_fit, request, caps)
+                show = mapped_rows or _map_table_rows(None, heads, cats if keep_cats else [], items, rows_fit, request, caps)
+                filled = []
+                for i, row in enumerate(show):
+                    cells = row.get("cells") if isinstance(row.get("cells"), dict) else {}
+                    empty = not any(str(v or "").strip() for v in cells.values()) and not str(row.get("action") or "").strip()
+                    template_empty = i < len(cats) and not cats[i]
+                    if empty and not template_empty:
+                        fallback = _map_table_rows(None, heads, cats if keep_cats else [], items, rows_fit, request, caps)
+                        row = fallback[i] if i < len(fallback) else row
+                    filled.append(row)
+                show = filled[:rows_fit]
             elif len(items) > rows_fit:
                 show = _group_by_step(items, rows_fit)
             same_rows = len(show) == data_rows
@@ -2153,8 +2311,9 @@ def _swap_table(blob: bytes, plan: dict, ask=None) -> bytes:
                         text = str(vals.get(key) or "") if key else ""
                     if c == 0 and row.get("category"):
                         text = str(row.get("category") or text)
-                    if row.get("id") and text and row["id"] not in text and c == 1:
-                        text = f"{row['id']} {text}".strip()
+                    text = _drop_request_copy(text)
+                    if plan.get("show_quarter"):
+                        text = _quarters_on_slide(text, plan)
                     fitted, size = _split_fit(text, col_w[c] if c < len(col_w) else 800000, row_h, 11)
                     _cell_write(cell, fitted, size)
             for r_i in range(len(show) + 1, len(tbl.rows)):
@@ -2389,6 +2548,48 @@ def invented_evidence(pptx: bytes, xlsx: bytes, plan: dict) -> list[str]:
     return fails
 
 
+def _scrub_text(text: str, names: list[str]) -> str:
+    t = str(text or "")
+    for n in names:
+        if n and len(n) >= 2:
+            t = t.replace(n, "")
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+
+def _scrub_pptx(blob: bytes, names: list[str]) -> bytes:
+    from pptx import Presentation
+    if not names:
+        return blob
+    prs = Presentation(io.BytesIO(blob))
+    for sl in prs.slides:
+        for sh in _all_shapes(sl):
+            if getattr(sh, "has_table", False) and sh.has_table:
+                for row in sh.table.rows:
+                    for cell in row.cells:
+                        if cell.text and any(n in cell.text for n in names if n):
+                            _cell_write(cell, _scrub_text(cell.text, names), 11)
+            elif sh.has_text_frame and sh.text_frame.text and any(n in sh.text_frame.text for n in names if n):
+                _paint(sh, _scrub_text(sh.text_frame.text, names))
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+def _scrub_xlsx(blob: bytes, names: list[str]) -> bytes:
+    import openpyxl
+    if not names:
+        return blob
+    wb = openpyxl.load_workbook(io.BytesIO(blob))
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and any(n in cell.value for n in names if n):
+                    cell.value = _scrub_text(cell.value, names)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 def leftover_placeholders(blob: bytes) -> list[str]:
     from pptx import Presentation
     found = []
@@ -2454,7 +2655,7 @@ def _xlsx_value(row: dict, header: str, plan: dict):
     if h in ("原文", "Quote"):
         return str(row.get("evidence_quote") or "")
     if h in ("证据", "Evidence", "证明") or "证明" in h:
-        return str(row.get("evidence") or "")[:40]
+        return _short_quote(row.get("evidence") or row.get("evidence_quote") or "")
     if h in ("季度", "Quarter"):
         return show or None
     if h in ("截止日期", "Due date", "日期", "截止") or "截止" in h:
@@ -2565,9 +2766,9 @@ def build_xlsx(plan: dict, lang: str = "zh") -> bytes:
         done_on = row.get("done_on") or None
         tr.cell(i, 5, done_on)
         tr.cell(i, 6, row.get("result") or None)
-        evid = (str(row.get("evidence") or "")[:40] or None) if row.get("done") else None
+        evid = (_short_quote(row.get("evidence") or "") or None) if row.get("done") else None
         if evid_col and row.get("done"):
-            evid = str(row.get("evidence") or "")[:40] or None
+            evid = _short_quote(row.get("evidence") or "") or None
         tr.cell(i, 7, evid)
         # on-time: blank until a completion date is filled; empty due stays blank, never 0
         tr.cell(i, 8, f'=IF(OR(E{i}="",C{i}=""),"",IF(E{i}<=C{i},"{on_word}","{late_word}"))')
@@ -2947,7 +3148,8 @@ def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None, re
     fails.extend(f"page {n}: \"{a}\" and \"{b}\" printed over each other"
                  for n, a, b, deep in same_map.clashes(DL.Sample(pptx), DL.height, DL.width, DL._side) if deep >= 1)
     if request:
-        names = [p.get("name") or "" for p in plan.get("people") or [] if p.get("name") and p.get("name") != p.get("role")]
+        names = list(plan.get("tagged_names") or []) or [
+            p.get("name") or "" for p in plan.get("people") or [] if p.get("name") and p.get("name") != p.get("role")]
         parsed = RQ.parse(request)
         pages_txt = RQ.pptx_pages(pptx)
         fails.extend(RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), parsed, names, ["pptx", "xlsx"], allow_dates=True))
@@ -3014,6 +3216,8 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
         raise PlanPackError("no plan items found in the tables")
     if ask_t is not None:
         plan["people"] = _people(extracted, ask_t)
+    tagged_names = [p["name"] for p in plan.get("people") or [] if p.get("name") and p.get("name") != p.get("role")]
+    plan["tagged_names"] = tagged_names
     plan["request"] = request
     words, model_rep = ask_wording(plan, ask_t, log, request)
     plan = apply_wording(plan, words)
@@ -3025,6 +3229,9 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
     plan["actions"] = action_list(plan)
     pptx = fill_deck(template, plan, ask_t, log, request)
     xlsx = build_xlsx(plan, lang)
+    if parsed.get("no_names"):
+        pptx = _scrub_pptx(pptx, tagged_names)
+        xlsx = _scrub_xlsx(xlsx, tagged_names)
     report = gate(pptx, xlsx, plan, template, request)
     repaired = False
     kept_pptx, kept_xlsx, kept_report, kept_plan = pptx, xlsx, report, plan
@@ -3059,6 +3266,9 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
             model_rep = {**model_rep, "repair_error": str(e)}
         pptx = fill_deck(template, plan, ask_t, log, request)
         xlsx = build_xlsx(plan, lang)
+        if parsed.get("no_names"):
+            pptx = _scrub_pptx(pptx, tagged_names)
+            xlsx = _scrub_xlsx(xlsx, tagged_names)
         report = gate(pptx, xlsx, plan, template, request)
         before = (kept_report.get("fidelity") or {}).get("score") or 0
         after = (report.get("fidelity") or {}).get("score") or 0
@@ -3075,6 +3285,9 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
         plan["actions"] = action_list(plan)
         pptx = fill_deck(template, plan, ask_t, log, request)
         xlsx = build_xlsx(plan, lang)
+        if parsed.get("no_names"):
+            pptx = _scrub_pptx(pptx, tagged_names)
+            xlsx = _scrub_xlsx(xlsx, tagged_names)
         report = gate(pptx, xlsx, plan, template, request)
     tagged = _people(extracted, ask_t)
     names = [p["name"] for p in tagged if p.get("name") and p.get("name") != p.get("role")]
@@ -3100,7 +3313,8 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
     for c in calls:
         if c.get("raw"):
             raws.append({"need": c.get("need"), "raw": c.get("raw"), "ok": not c.get("error"), "error": c.get("error") or ""})
-    cards_ok = any(c.get("need") == "cards" and not c.get("error") for c in calls)
+    slots_ok = bool(plan.get("model_slots"))
+    cards_ok = any(c.get("need") == "cards" and not c.get("error") for c in calls) or slots_ok
     wording_ok = (model_rep.get("model") != "fallback") if ask is not None else False
     model_rep = {
         "extract": {"ok": extract_rep.get("ok", extract_rep.get("extract") == "model"),

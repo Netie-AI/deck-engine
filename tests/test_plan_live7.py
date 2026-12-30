@@ -73,7 +73,7 @@ def stub_ask(system, prompt, need, images=None):
                 text = MODEL_LABEL if n == 0 else STEPS[n % len(STEPS)]
                 n += 1
             else:
-                text = f"{ids[n % len(ids)]} 制度阅读"
+                text = "P02 制度阅读"
             slots[sid] = text[: max(1, cap)]
         MODEL_SLOTS.clear()
         MODEL_SLOTS.update(slots)

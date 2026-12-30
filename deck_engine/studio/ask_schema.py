@@ -35,7 +35,7 @@ SCHEMAS = {
         },
         "item": {
             "step": "", "id": "", "item": "", "action": "", "target": "",
-            "due": "", "quarter": "", "status": "", "status_quote": "",
+            "due": "", "quarter": "", "status": "not_started", "status_quote": "",
             "evidence": "", "evidence_quote": "",
         },
     },

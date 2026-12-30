@@ -32,7 +32,7 @@ def test_parse_due_keeps_milestone_range_and_weekly():
     mile = P.parse_due("转正前", year, extracted)
     assert mile["due_raw"] == "转正前"
     assert mile["due"] == ""
-    assert mile["due_show"]
+    assert mile["due_show"] == ""
     ranged = P.parse_due("12-28 至 01-03", year, extracted)
     assert ranged["due"] == "2027-01-03"
     weekly = P.parse_due("每周五", year, extracted)
