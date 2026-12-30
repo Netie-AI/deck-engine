@@ -42,6 +42,30 @@ poster and a training workbook from the same reports.
 8. **Check** the finished file: every accepted line is there, nothing of the sample's content is left, photo frames still empty,
    blocks that found no room.
 
+## Changing it afterwards (`same_hand.py`)
+
+A wish about a finished file is done in the file. Nothing is written again, so what was right stays.
+
+| Tool | Does |
+|---|---|
+| `words` | other words in one place, the look stays |
+| `line` | a line or a smaller sub line in a box, a card or a cell: add, set, drop |
+| `row` | a table row: add, set, drop; a new row joins the merged group it follows, or starts a group of its own |
+| `card` | a card in a lane: add, set, drop, move; the cards share the width again |
+| `lane` | a whole lane with its cards and the boxes below it: add, drop |
+| `page` | a page more in the look of this deck, or a page less: add, drop |
+
+- A new page shows the same things in another order: stages one, two, three with their dates (drawn as arrows), by owner, by customer.
+  Its title, table and colours are the ones the deck has; a name keeps the colour it has on the other pages (blue stays business).
+  What runs through all stages is one wide row. With `all`, a card or a named line of the deck that is missing on the new page
+  stops the step, so nothing is lost on the way. The type grows while no line breaks in two and shrinks to 8.5 pt at most.
+- Things are found by the words a person sees. Words that stand twice are asked back. No codes on the page, ever.
+- After each step the file is measured: text over text, words out of their box, a table past the page. A box may go down to 8.5 pt;
+  then the step is taken back and the model hears why.
+- A figure has to stand in the papers, on the pages or in the wish.
+- What only the person knows is asked: one question with up to four answers, shown as buttons. The answer finishes the same wish.
+- A change that cannot be made is said, with the reason. The whole deck is written again only when the person wants another deck.
+
 ## What the report says
 
 `photos_needed` marked frames in the file. `asks` what only the person knows. `dropped` lines without evidence. `left` words of the

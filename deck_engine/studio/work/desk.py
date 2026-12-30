@@ -241,7 +241,7 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     what = B.intent(text, _read(d / "runs" / run / "run.json", {}).get("kind", "") if run else "", bool(files))
     if kept and len(M.KEEP.sub("", text).strip(" 。；;，,.!")) < 6:
         return _say(store, pid, cid, role="desk", kind="text", text="记住了。", kept=kept, to=mine["id"])
-    if what == "change":
+    if what == "change" or run and _open_ask(c, run):     # the answer to a question of the last change belongs to that change
         return change(store, pid, cid, run, text, log, kept, render, files)
     if mentioned and mentioned != pid and what == "ask":
         return answer(store, mentioned, cid, text, log, reply_pid=pid)
@@ -1487,6 +1487,50 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
     return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, "换了一个样子", [], t0, log, render, seed, new["style"], True), "换了一个样子：内容和数字没有变，图形、排版和配色换了。", ask_keep=ask_keep)
 
 
+def _open_ask(c: dict, rid: str) -> dict | None:
+    """The question the desk asked about this file, when nothing was said by the desk after it."""
+    last = next((m for m in reversed(c["messages"]) if m.get("role") == "desk"), {})
+    return last.get("asked") if (last.get("asked") or {}).get("run") == rid else None
+
+
+def _same_hands(store, pid, cid, rid, r, text, ask, record, t0, log, render, kept) -> dict | None:
+    """A deck in the format of a sample: rows, cards, lanes and words are changed in the file itself. None: the person wants it written newly."""
+    from .. import same_hand as SH
+    rd, zh = _dir(store, "projects", pid) / "runs" / rid, (r.get("lang") or "zh") == "zh"
+    was = _open_ask(_chat(store, pid, cid)[1], rid) if cid else None
+    wish = f"{was['wish']}\nYou asked: {was['question']}\nThe person answers: {text}" if was else text
+    papers = _read(_dir(store, "projects", pid) / "project.json").get("files")
+    facts, lines = _facts(store, pid, log, record, skip=_leave(r.get("brief") or {"without": r.get("without")})[0]) if papers else ([], {})
+    d = SH.Hand((rd / "out.pptx").read_bytes(), r.get("lang") or "zh", "\n".join([*(f["text"] for f in facts), *lines.values()]), wish)
+    try:
+        got = SH.work(d, wish, ask, facts, log)
+    except Exception as e:                                  # a model that answers rubbish: the file stays, and that is said
+        return _tell(store, pid, cid, rid, f"这次没有改成，文件还是原样：{str(e)[:120]}" if zh else f"Not changed, the file is as it was: {str(e)[:120]}", kept=list(kept))
+    if got["again"]:
+        return None
+    if got["ask"]:
+        return _say(store, pid, cid, role="desk", kind="text", text=got["ask"]["question"], choices=got["ask"]["choices"], kept=list(kept), asked={"run": rid, "wish": wish, "question": got["ask"]["question"]})
+    no = "；".join(dict.fromkeys(got["tried"]))[:300]
+    if not got["steps"]:
+        return _tell(store, pid, cid, rid, (f"这个改动没有做成，文件还是原样：{no or got['say'] or '没有找到要改的地方'}" if zh else f"Not done, the file is as it was: {no or got['say'] or 'nothing to change was found'}"), kept=list(kept))
+    nd = _new_run(store, pid)
+    (nd / "out.pptx").write_bytes(d.blob)
+    if (rd / "record.md").is_file():
+        shutil.copyfile(rd / "record.md", nd / "record.md")
+    for f in rd.glob("*.xlsx"):                             # the workbook that belongs to the deck stays beside it
+        shutil.copyfile(f, nd / f.name)
+    with render or contextlib.nullcontext():
+        n = same._previews(nd, "pptx", d.blob)
+    _write(nd / "run.json", {**{k: v for k, v in r.items() if k != "id"}, "at": time.time(), "parent": rid, "what": text[:80], "calls": len(record), "previews": n, "seconds": round(time.time() - t0), "hands": got["steps"]})
+    _stamp(store, pid, nd.name, r.get("brief"), rid)
+    say = got["say"].rstrip("。.") + ("。" if zh else ". ") if got["say"] else ""
+    left = (f" 没做成：{no}" if zh else f" Not done: {no}") if no else ""
+    out = _tell(store, pid, cid, nd.name, say + ("；" if zh else "; ").join(got["steps"])[:500] + left, kept=list(kept), ask_keep=_ask_keep(store, pid, "", "；".join(got["steps"])[:200], text))
+    if cid:
+        _learned(store, pid, cid, out["id"], [text])
+    return out
+
+
 def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: None, kept=(), render=None, files=()) -> dict:
     """What the person says about a finished file."""
     rd, r = _run(store, pid, rid)
@@ -1538,6 +1582,8 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     if not ready():
         raise Err("改内容要用模型。没有模型时可以点图形换样式，或说「删掉第 5 页」「换个样子」")
     ask = _ask(record)
+    if not g and r["kind"] == "deck" and (rd / "out.pptx").is_file() and (done := _same_hands(store, pid, cid, rid, r, text, ask, record, t0, log, render, kept)):
+        return done
     if not g:                                               # a document, a workbook, a deck in the format of a sample: written again with the wish
         b = r.get("brief") or {}
         b = {"make": r["kind"], "kind": r.get("skill", ""), "way": "same" if r.get("how") == "same" else "new", "sample": "", "sample_lib": r.get("sample_id") or "", "lang": r.get("lang") or b.get("lang") or "zh", "request": (b.get("request") or r["request"]), "title": r.get("title") or r["sample"], "pages": B.page_count(b.get("pages")), "said": b.get("said") or ""}
