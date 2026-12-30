@@ -38,7 +38,7 @@ def stub_ask(system, prompt, need, images=None):
                             {"header": "行动", "meaning": "action"}, {"header": "季度", "meaning": "due"}]}
     if need == "regions":
         groups = []
-        m = re.search(r"Regions:\n(\[.*?\])\nSlot map:", prompt or "", re.S)
+        m = re.search(r"Regions:\n(\[.*?\])", prompt or "", re.S)
         rows = json.loads(m.group(1)) if m else []
         for i, spec in enumerate(rows):
             groups.append({"page": spec.get("page"), "group": spec.get("group"),
@@ -65,7 +65,7 @@ def stub_ask(system, prompt, need, images=None):
             if heads:
                 cells[heads[0]] = cat
             if len(heads) > 1:
-                cells[heads[1]] = acts[i]
+                cells[heads[1]] = ids[min(i, len(ids) - 1)] + " " + acts[i]
             if len(heads) > 2:
                 cells[heads[2]] = acts[i]
             if len(heads) > 3:

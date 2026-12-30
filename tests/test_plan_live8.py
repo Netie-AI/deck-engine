@@ -39,7 +39,7 @@ def test_model_quarter_wins_over_code_inference():
         {"item": "制度阅读", "action": "完成制度阅读", "due": "01-16", "quarter": "2026年2季度",
          "status": "未开始", "status_quote": "未开始", "evidence": "阅读签字", "evidence_quote": "制度阅读"},
         1, P.source_text(extracted), 2026, extracted)
-    assert row["due_show"] == "2026年2季度"
+    assert row["due_show"] == "2026Q2"
 
 
 def test_table_chunk_sends_outline_not_every_paragraph():
@@ -54,8 +54,11 @@ def test_table_chunk_sends_outline_not_every_paragraph():
 def test_section_heading_is_not_an_action_and_steps_stay_named():
     extracted = P.extract_docx(plan_docx())
     rows = [dict(r) for r in PLAN_ROWS]
-    rows.append({"step": "其他", "item": "周期：2026-01-06 至 2026-06-26", "action": "周期",
+    rows.append({"step": "", "item": "周期：2026-01-06 至 2026-06-26", "action": "",
                  "due": "", "status": "未开始", "status_quote": "", "evidence": "", "evidence_quote": ""})
+    rows.append({"step": "学", "item": "第一阶段", "action": "完成制度阅读",
+                 "due": "2026-01-06 至 2026-02-14", "status": "未开始", "status_quote": "",
+                 "evidence": "阅读签字", "evidence_quote": "制度阅读"})
 
     def ask(system, prompt, need, images=None):
         return {"actions": rows}
@@ -63,6 +66,7 @@ def test_section_heading_is_not_an_action_and_steps_stay_named():
     plan, issues = P.ask_actions(extracted, REQUEST, ask)
     items = [r["item"] for r in plan["items"]]
     assert "周期：2026-01-06 至 2026-06-26" not in items
+    assert "第一阶段" in items
     assert all(r.get("step") in ("学", "训", "战") for r in plan["items"])
 
 
@@ -100,7 +104,7 @@ def test_xlsx_keeps_quarter_and_hides_the_full_quote():
     heads = [ws.cell(2, c).value for c in range(1, 16) if ws.cell(2, c).value]
     assert "季度" in heads
     q_i = heads.index("季度") + 1
-    assert "季度" in str(ws.cell(3, q_i).value)
+    assert re.search(r"20\d{2}Q[1-4]", str(ws.cell(3, q_i).value))
     assert "12-28" not in str(ws.cell(3, q_i).value)
     assert "原文" in heads
     hidden = [h for h in heads if h in ("行动", "可衡量目标", "证据")]

@@ -86,4 +86,4 @@ def test_month_only_keeps_the_raw_text_and_a_quarter():
     assert got["due"] == ""
     assert got["due_raw"] == "3月"
     assert "3月" in got["due_show"]
-    assert "季度" in got["due_show"]
+    assert "2026Q1" in got["due_show"]

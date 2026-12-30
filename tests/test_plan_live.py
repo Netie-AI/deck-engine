@@ -322,7 +322,7 @@ def test_front_page_plan_and_go_uses_the_model(tmp_path, monkeypatch):
         quarter = ws.cell(r, 4).value
         assert quarter not in (0, "0")
         if quarter:
-            assert "季度" in str(quarter)
+            assert re.search(r"20\d{2}Q[1-4]|季度", str(quarter))
         r += 1
     assert len(items) == 19
     assert "安全考试" in items

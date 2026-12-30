@@ -36,7 +36,9 @@ def test_parse_due_keeps_milestone_range_and_weekly():
     ranged = P.parse_due("12-28 至 01-03", year, extracted)
     assert ranged["due"] == "2027-01-03"
     weekly = P.parse_due("每周五", year, extracted)
-    assert weekly["due_first"] and weekly["due_last"]
+    assert weekly["due"] == ""
+    weekly = P.parse_due("每周五", year, extracted, target="01-08、01-15、01-22")
+    assert weekly["due"] == "2026-01-22"
     assert weekly["due"] == weekly["due_last"]
     raw = P.parse_due("尽快安排", year, extracted)
     assert raw["due"] == ""
@@ -139,7 +141,7 @@ def test_xlsx_cutoff_holds_the_date_and_tracking_points_to_action():
     due_i = heads.index("截止") + 1
     q_i = heads.index("季度") + 1
     assert str(ws.cell(3, due_i).value).startswith("2026-")
-    assert "季度" in str(ws.cell(3, q_i).value)
+    assert "Q" in str(ws.cell(3, q_i).value)
     track = wb[wb.sheetnames[1]]
     formula = str(track.cell(3, 2).value or "")
     assert formula.startswith("=")

@@ -68,6 +68,7 @@ def test_swap_table_writes_only_the_merge_top_and_keeps_the_better_pass():
             if seen["n"] == 1:
                 return {"rows": [
                     {"category": "学", "cells": {"类别": "学", "事项": "制度阅读", "行动": "完成制度阅读"}},
+                    {"category": "学", "cells": {"类别": "学", "事项": "安全课", "行动": "参加安全课"}},
                     {"category": "训", "cells": {"类别": "训", "事项": "跟岗练习", "行动": "完成跟岗练习"}},
                     {"category": "战", "cells": {"类别": "战", "事项": "夜间值班", "行动": "完成夜间值班"}},
                 ]}
@@ -77,14 +78,15 @@ def test_swap_table_writes_only_the_merge_top_and_keeps_the_better_pass():
         return stub_ask(system, prompt, need, images)
 
     first = P._swap_table(_merged_template(), plan, ask)
-    assert len(plan.get("table_rows") or []) == 3
+    assert len(plan.get("table_rows") or []) == 4
     table = next(sh.table for sh in Presentation(io.BytesIO(first)).slides[1].shapes if sh.has_table)
     assert table.cell(1, 1).text.strip() == "制度阅读"
+    assert table.cell(2, 1).text.strip() == "安全课"
     assert table.cell(2, 1).text.strip() != "旧事项"
     kept = list(plan["table_rows"])
     plan["table_rows"] = kept
     second = P._swap_table(_merged_template(), plan, ask)
-    assert sum(1 for row in plan["table_rows"] if not P._row_empty(row)) == 3
+    assert sum(1 for row in plan["table_rows"] if not P._row_empty(row)) == 4
     table = next(sh.table for sh in Presentation(io.BytesIO(second)).slides[1].shapes if sh.has_table)
     assert table.cell(3, 1).text.strip() == "跟岗练习"
 
@@ -98,6 +100,7 @@ def test_empty_logical_row_is_a_fault_not_template_text():
         if need == "table" or "Fill every cell of this table" in (prompt or ""):
             return {"rows": [
                 {"category": "学", "cells": {"类别": "学", "事项": "制度阅读", "行动": "完成制度阅读"}},
+                {"category": "学", "cells": {"类别": "学", "事项": "安全课", "行动": "参加安全课"}},
                 {"category": "训", "cells": {"类别": "", "事项": "", "行动": ""}},
                 {"category": "战", "cells": {"类别": "战", "事项": "夜间值班", "行动": "完成夜间值班"}},
             ]}
@@ -196,7 +199,7 @@ def test_quarters_check_skips_frequency_words_and_lists_exact_dates():
     assert leftover
 
 
-def test_scrub_replaces_a_name_with_its_role_and_keeps_a_department():
+def test_model_rewrites_a_name_and_code_only_checks_it_is_gone():
     people = [
         {"name": PERSON, "role": "新人", "kind": "person"},
         {"name": CUSTOMER, "role": "客户", "kind": "customer"},
@@ -204,10 +207,20 @@ def test_scrub_replaces_a_name_with_its_role_and_keeps_a_department():
         {"name": "周样例", "role": "导师", "kind": "person"},
     ]
     names = [PERSON, CUSTOMER, ORG, "周样例"]
-    got = P._scrub_text(f"{PERSON}向{CUSTOMER}汇报，导师周样例在研发部", names, people)
+
+    def ask(system, prompt, need, images=None):
+        text = (prompt or "").split("Text:\n", 1)[-1]
+        for name, role in ((PERSON, "同事"), (CUSTOMER, "客户"), (ORG, "同事"), ("周样例", "导师")):
+            text = text.replace(name, role)
+        return {"text": text}
+
+    got = P._rewrite_names(ask, f"{PERSON}向{CUSTOMER}汇报，导师周样例在研发部", people)
     assert PERSON not in got and CUSTOMER not in got and "周样例" not in got
     assert "客户" in got and "导师" in got
     assert "研发部" in got
+    assert got.strip()
+    assert not hasattr(P, "_scrub_text")
+    assert names
     extracted = {"paragraphs": ["研发部 站点学员发展计划"], "tables": []}
     tagged = P._people(extracted, lambda *a, **k: {"people": [
         {"name": "研发部", "role": "组织", "kind": "org"},
@@ -227,9 +240,8 @@ def test_required_terms_and_source_totals_are_gated():
     xlsx = P.build_xlsx(plan)
     report = P.gate(pptx, xlsx, plan, template_pptx(), ASK_REQ)
     assert any(TERM in f or "81" in f for f in report["fails"])
-    fails = P._check_slots({"s1": "P01 制度阅读"}, [{"id": "s1", "part": "body", "was": "", "chars_9pt": 40}],
-                           plan, ASK_REQ)
-    assert any(TERM in f or "81" in f for f in fails)
+    assert TERM in P._required_terms(ASK_REQ, plan)
+    assert "工具叫" + TERM not in P._required_terms("工具叫" + TERM, plan)
 
 
 def test_pptx_pages_reads_grouped_shapes():
