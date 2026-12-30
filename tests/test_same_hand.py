@@ -221,3 +221,93 @@ def test_the_question_names_the_key_its_answer_must_have():
     keys = set(json.loads(re.search(r"JSON only: (\{.*\})", H.SYSTEM)[1]))
     src = (desk.Path(H.__file__)).read_text("utf-8")
     assert set(re.findall(r'ask\(system, prompt, "(\w+)"\)', src)) <= keys
+
+
+# ------------------------------------------------------------------ a page more
+
+STAGES = {"title": "花店三个阶段", "columns": [{"name": "阶段一", "when": "Q1"}, {"name": "阶段二", "when": "Q2"}],
+          "rows": [{"name": "进货", "cells": ["选花：每天 5 种", "养护：每天 2 次"]}, {"name": "销售", "cells": ["橱窗：每周 1 次", "花束：每天 9 束"]}]}
+
+
+def _table(blob, n):
+    return next(x for x in Presentation(io.BytesIO(blob)).slides[n - 1].shapes if x.has_table)
+
+
+def test_a_page_sorts_the_deck_by_time_in_the_look_it_has(deck):
+    d = H.Hand(deck)
+    H.call(d, "page", {"page": 1, "do": "add", "all": True, **STAGES})
+    now = Presentation(io.BytesIO(d.blob)).slides
+    assert len(now) == 3 and _words(deck) == [t for i, s in enumerate(now) if i != 1 for x in s.shapes for t in ([x.text_frame.text] if x.has_text_frame else [c.text for r in x.table.rows for c in r.cells if not c.is_spanned])]
+    t = _table(d.blob, 2)
+    assert [[c.text for c in r.cells] for r in t.table.rows][1:] == [["进货", "选花：每天 5 种", "养护：每天 2 次"], ["销售", "橱窗：每周 1 次", "花束：每天 9 束"]]
+    assert t.table.cell(0, 1).text == "阶段一\nQ1"
+    arrows = [x for x in now[1].shapes if x.has_text_frame and x.name.startswith(("Pentagon", "Chevron", "Arrow"))]
+    assert len(arrows) == 2 and all(a.top == t.top for a in arrows), "stages with dates are arrows behind the head"
+    ids = [x.get("id") for x in now[1].shapes._spTree.iter(H.P + "cNvPr")]
+    assert len(ids) == len(set(ids)) and not [k for k in d.harm() if k[0] == 2]
+
+
+def test_a_page_that_shows_everything_may_lose_nothing(deck):
+    d = H.Hand(deck)
+    less = {**STAGES, "rows": STAGES["rows"][:1]}
+    with pytest.raises(H.HandError, match="橱窗"):
+        H.call(d, "page", {"page": 1, "do": "add", "all": True, **less})
+    assert d.blob == deck
+    H.call(d, "page", {"page": 1, "do": "add", **less})      # a page about one part says so by leaving all out
+    assert len(d.s.pages) == 3
+
+
+def test_what_runs_through_all_stages_is_one_cell_and_can_be_changed_later(deck):
+    d = H.Hand(deck)
+    rows = [{"name": "一直做", "cells": ["选花：每天 5 种\n养护：每天 2 次\n橱窗：每周 1 次\n花束：每天 9 束"]}]
+    H.call(d, "page", {"page": 2, "do": "add", "all": True, **{**STAGES, "rows": rows}})
+    c = _table(d.blob, 3).table.cell(1, 1)
+    assert c.span_width == 2 and [p.text for p in c.text_frame.paragraphs] == ["选花：每天 5 种\t橱窗：每周 1 次", "养护：每天 2 次\t花束：每天 9 束"]
+    H.call(d, "row", {"page": 3, "do": "set", "at": "一直做", "cells": {"阶段一": "选花：每天 5 种"}})
+    assert _table(d.blob, 3).table.cell(1, 1).text == "选花：每天 5 种"
+
+
+def test_a_page_with_too_many_words_is_refused_and_one_with_wrong_cells_too(deck):
+    d = H.Hand(deck)
+    with pytest.raises(H.HandError, match="too many words"):
+        H.call(d, "page", {"page": 1, "do": "add", **{**STAGES, "rows": [{"name": f"第{c}行", "cells": ["每天都要做的事情写得很长很长\n" * 5] * 2} for c in "一二三四五六七八九"]}})
+    with pytest.raises(H.HandError, match="needs 2 texts"):
+        H.call(d, "page", {"page": 1, "do": "add", **{**STAGES, "rows": [{"name": "进货", "cells": ["a", "b", "c"]}]}})
+    assert d.blob == deck
+
+
+def test_a_deck_without_a_table_gets_a_page_in_the_colours_of_its_theme():
+    d = H.Hand(_sample())
+    H.call(d, "page", {"page": 1, "do": "add", "title": "两步走", "columns": ["先", "后"], "rows": [{"name": "进货", "cells": ["选花", "养护"]}]})
+    assert [[c.text for c in r.cells] for r in _table(d.blob, 2).table.rows] == [["", "先", "后"], ["进货", "选花", "养护"]] and not [k for k in d.harm() if k[0] == 2]
+
+
+def test_a_page_goes_and_the_last_one_stays(deck):
+    d = H.Hand(deck)
+    H.call(d, "page", {"page": 1, "do": "drop"})
+    assert len(d.s.pages) == 1 and "花店四件事" in _words(d.blob)
+    with pytest.raises(H.HandError, match="last page"):
+        H.call(d, "page", {"page": 1, "do": "drop"})
+
+
+def test_a_fault_the_deck_had_before_does_not_stop_a_page_in_front_of_it():
+    prs = Presentation(io.BytesIO(_sample()))
+    s = prs.slides.add_slide(prs.slide_layouts[6]).shapes.add_textbox(Pt(40), Pt(100), Pt(80), Pt(14))
+    s.text_frame.word_wrap = True
+    s.text_frame.text = "这里的字从一开始就比它的框要多得多"
+    b = io.BytesIO()
+    prs.save(b)
+    d = H.Hand(b.getvalue())
+    assert any(k[0] == 2 for k in d.harm())
+    H.call(d, "page", {"page": 1, "do": "add", "title": "两步走", "columns": ["先", "后"], "rows": [{"name": "进货", "cells": ["选花", "养护"]}]})
+    assert len(d.s.pages) == 3
+
+
+def test_one_page_more_is_asked_for_in_the_chat(web, tmp_path, monkeypatch, deck):  # noqa: F811
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", lambda s, p, n, need, **k: {"calls": [{"tool": "page", "args": {"page": 2, "do": "add", "all": True, **STAGES}}], "done": True} if need == "calls" else {need: []})
+    monkeypatch.setattr("deck_engine.studio.same.make", lambda *a, **k: pytest.fail("the whole deck was written again"))
+    pid, cid = _run_with(web, tmp_path, deck)
+    out = _said(web, pid, cid, "多做一页，按时间分阶段一二")
+    blob = (tmp_path / "same" / "projects" / pid / "runs" / out["run"] / "out.pptx").read_bytes()
+    assert out["run"] != "aaaaaaaaaaaa" and len(Presentation(io.BytesIO(blob)).slides) == 3 and "花店三个阶段" in out["text"]

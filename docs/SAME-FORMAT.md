@@ -53,7 +53,12 @@ A wish about a finished file is done in the file. Nothing is written again, so w
 | `row` | a table row: add, set, drop; a new row joins the merged group it follows, or starts a group of its own |
 | `card` | a card in a lane: add, set, drop, move; the cards share the width again |
 | `lane` | a whole lane with its cards and the boxes below it: add, drop |
+| `page` | a page more in the look of this deck, or a page less: add, drop |
 
+- A new page shows the same things in another order: stages one, two, three with their dates (drawn as arrows), by owner, by customer.
+  Its title, table and colours are the ones the deck has; a name keeps the colour it has on the other pages (blue stays business).
+  What runs through all stages is one wide row. With `all`, a card or a named line of the deck that is missing on the new page
+  stops the step, so nothing is lost on the way. The type grows while no line breaks in two and shrinks to 8.5 pt at most.
 - Things are found by the words a person sees. Words that stand twice are asked back. No codes on the page, ever.
 - After each step the file is measured: text over text, words out of their box, a table past the page. A box may go down to 8.5 pt;
   then the step is taken back and the model hears why.

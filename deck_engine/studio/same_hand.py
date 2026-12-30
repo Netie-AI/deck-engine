@@ -1,7 +1,7 @@
 """Hands for a deck in the format of a sample: the finished file is changed where the person points, the rest is not written again.
 
 "Add a row" used to mean: ask the model for the whole deck once more. What was right in the last version could be gone in the
-next. Here the file stays and a model (any) gets tools: words, line (and sub line), row (and sub row), card, lane. Everything is
+next. Here the file stays and a model (any) gets tools: words, line (and sub line), row (and sub row), card, lane, page. Everything is
 found by the words a person sees, never by a number or a code. A step is measured in the file (text over text, words out of
 their box, a table past the page) and taken back when it does harm. A figure has to stand in the papers, the page or the wish.
 What only the person knows is asked, one question at a time."""
@@ -13,6 +13,7 @@ import json
 import re
 import secrets
 from collections.abc import Callable
+from types import SimpleNamespace
 
 from . import same_map
 from .deck_like import EMU, A, Sample, _side, height, width
@@ -304,6 +305,8 @@ def _settle(d: Hand, x) -> None:
     need, have = [_need(x, i) for i in range(len(rows))], [r.height / EMU for r in rows]
     room = max(x.rect[3], min(d.s.H * .985 - x.rect[1], sum(have)))
     want = [max(n, h) for n, h in zip(need, have, strict=True)]
+    if rows and rows[0]._tr.find(f"{A}tc/{A}tcPr/{A}noFill") is not None:      # arrows are drawn behind this head: it keeps its height
+        need[0] = want[0]
     spare, over = sum(w - n for w, n in zip(want, need, strict=True)), sum(want) - room
     if over > 0 and spare > 0:
         k = min(1, over / spare)
@@ -635,6 +638,231 @@ def lane(d: Hand, page, do, name, after="", take=None, cards=None, below=None):
     return f"加了一列「{name}」" if d.lang == "zh" else f"new lane \"{name}\""
 
 
+# ------------------------------------------------------------------ a page more
+
+def _names(d: Hand) -> dict[str, tuple[str, object]]:
+    """What the deck calls its things (cards, and the bold names before a colon), and the colour each name has."""
+    out: dict[str, tuple[str, object]] = {}
+    for n in range(1, len(d.s.pages) + 1):
+        cards = [c["name"].shape.text_frame._txBody for q in d.lanes(n) for c in q["cards"]]
+        for body, whole in [*((b, True) for b in cards), *((q[2], False) for q in d.spots(n) if q[3].kind == "table")]:
+            for r in body.iter(A + "r"):
+                t, pr = (r.find(A + "t").text or "").strip(), r.find(A + "rPr")
+                if pr is not None and t and (whole or pr.get("b") == "1" and re.search(r"[：:]$", t)) and len(t) < 25:
+                    out.setdefault(_flat(t.rstrip("：:")), (t.rstrip("：: "), pr.find(A + "solidFill")))
+    return out
+
+
+def _cell(like, lines: list[str], names: dict | None = None):
+    """A cell that looks like another one. With names: a line may start with a name, which is bold and has the colour it has elsewhere."""
+    tc = copy.deepcopy(like)
+    for k in ("rowSpan", "gridSpan", "vMerge", "hMerge"):
+        tc.attrib.pop(k, None)
+    body = tc.find(A + "txBody")
+    if names is None:
+        _fill(body, lines)
+        return tc
+    ps = _paras(body) or body.findall(A + "p")
+    look = next((p for p in ps if len(p.findall(A + "r")) > 1 and re.search(r"[：:]\s*$", p.find(A + "r").find(A + "t").text or "")), ps[0])
+    for p in body.findall(A + "p"):
+        body.remove(p)
+    for t in lines or [""]:
+        p, two = copy.deepcopy(look), t.split("\t")
+        _write(p, two[0] if len(p.findall(A + "r")) > 1 else t)
+        lead = re.match(r"(.{1,24}?)[：:]", t)
+        rs = p.findall(A + "r")
+        if lead and len(rs) > 1:
+            for q in two[1:]:                               # a second thing on the same line, at the tab
+                cut = (re.match(r".{1,24}?[：:]\s*", q) or re.match("", q)).end()
+                for old, w in ((rs[0], "\t" + q[:cut]), (rs[1], q[cut:])):
+                    rs.append(copy.deepcopy(old))
+                    rs[-1].find(A + "t").text = w
+                    rs[-2].addnext(rs[-1])
+            for a, b in zip(rs[::2], rs[1::2], strict=True):
+                known = [names[k] for q in re.split(r"[、,，]", a.find(A + "t").text.strip("\t：: ")) if (k := _flat(q)) in names]
+                pr, plain = a.find(A + "rPr"), b.find(f"{A}rPr/{A}solidFill")
+                fill = known[0][1] if known and known[0][1] is not None else plain
+                if (old := pr.find(A + "solidFill")) is not None and fill is not None:
+                    pr.replace(old, copy.deepcopy(fill))
+        pp = p.find(A + "pPr")
+        if len(lines) < 2 and not lead and pp is not None:                     # one line is not a list
+            for q in [q for q in pp if q.tag in (A + "buChar", A + "buAutoNum", A + "buBlip")]:
+                pp.remove(q)
+            pp.set("marL", "0")
+            pp.set("indent", "0")
+        body.append(p)
+    return tc
+
+
+def _table_look(d: Hand):
+    """The table of the deck that says most: its frame, a head cell, a cell with the name of a row, a cell with words."""
+    best = max((x for p in d.s.pages for x in p["slots"] if x.kind == "table" and len(x.shape.table.rows) > 1 and len(x.shape.table.columns) > 1),
+               key=lambda x: sum(len(c.text) for r in x.shape.table.rows for c in r.cells), default=None)
+    if best is None:
+        return None
+    trs = [r._tr.findall(A + "tc") for r in best.shape.table.rows]
+    words = max((c for r in trs[1:] for c in r[1:]), key=lambda c: len(_text_of(c)))
+    return best, trs[0][0], trs[1][0], words
+
+
+@tool("A new page in the look of this deck, or a page that goes. do: add | drop. page: the page it follows (add) or the page meant (drop). Use it when the person wants one page more, or the same things in another order: by time (stages one, two, three), by owner, by customer. "
+      "columns: the stages or groups, 2 to 5; when: their dates (then they are drawn as arrows, one after the other). rows: name of the row and one text per column, several lines with \\n, each line best \"name：what\" with the names the deck uses; what runs through all columns is one single text. "
+      "all true: it sorts everything the deck has, then nothing may be missing.",
+      {"page": "int", "do": "str", "title": "str?", "columns": "[{name, when}]?", "rows": "[{name, cells: [str]}]?", "all": "bool?"})
+def page(d: Hand, page, do, title="", columns=None, rows=None, **k):
+    prs, ids = d.s.prs, d.s.prs.slides._sldIdLst
+    if do == "drop":
+        if len(ids) < 2:
+            raise HandError("the last page stays")
+        el = ids[page - 1]
+        prs.part.drop_rel(el.rId)
+        ids.remove(el)
+        return "去掉了这一页" if d.lang == "zh" else "this page is gone"
+    if do != "add":
+        raise HandError("do: add or drop")
+    cols = [{"name": str(c.get("name") or ""), "when": str(c.get("when") or "")} if isinstance(c, dict) else {"name": str(c), "when": ""} for c in columns or []]
+    lines = [(str(r.get("name") or ""), [str(t) for t in r["cells"]] if isinstance(r.get("cells"), list) else [str(r.get("cells") or "")]) for r in rows or [] if isinstance(r, dict)]
+    if not title or not 2 <= len(cols) <= 5 or not lines or not all(c["name"] for c in cols):
+        raise HandError("a new page needs a title, 2 to 5 columns with names, and rows with name and cells")
+    if bad := [n for n, c in lines if len(c) not in (1, len(cols))]:
+        raise HandError(f"row \"{bad[0]}\" needs {len(cols)} texts, one per column, or one text for all")
+    names, said = _names(d), _flat(title + "".join(n + "".join(c) for n, c in lines))
+    if k.get("all") and (lost := [v[0] for q, v in names.items() if q not in said]):
+        raise HandError(f"not on the new page: {', '.join(lost[:12])}. Put them where they belong, or in a row that runs through all columns")
+
+    src, like = d.page(page), _table_look(d)
+    was = prs.slides[page - 1]
+    sl = prs.slides.add_slide(was.slide_layout)
+    el = ids[-1]
+    ids.remove(el)
+    ids.insert(page, el)
+    for x in list(sl.placeholders):
+        x._element.getparent().remove(x._element)
+    tree, back = sl.shapes._spTree, was._element.find(f"{P}cSld/{P}bg")
+    if back is not None and not any("}embed" in q for e in back.iter() for q in e.attrib):
+        tree.addprevious(copy.deepcopy(back))
+    head = next((x for x in src["slots"] if x.id == src["title"]), None)
+    if head is None:
+        raise HandError(f"page {page} has no title to copy the look from: put the new page after another one")
+    t = copy.deepcopy(head.shape._element)
+    x0, y0, w0, h0 = head.rect[:4]
+    _fill(t.find(P + "txBody"), [title])
+    tree.append(t)
+    if _xf(t) is None or _xf(t).find(A + "off") is None:    # its place came from the layout, or from the group it stood in
+        sl.shapes[-1].left, sl.shapes[-1].top, sl.shapes[-1].width, sl.shapes[-1].height = (int(v * EMU) for v in (x0, y0, w0, h0))
+    else:
+        f = _xf(t)
+        f.find(A + "off").set("x", str(int(x0 * EMU)))
+        f.find(A + "off").set("y", str(int(y0 * EMU)))
+
+    from pptx.enum.dml import MSO_THEME_COLOR
+    from pptx.enum.shapes import MSO_SHAPE
+    W, H = d.s.W, d.s.H
+    x, w = (like[0].rect[0], like[0].rect[2]) if like and like[0].rect[2] > W * .7 else (W * .04, W * .92)
+    y, low = max(H * .11, y0 + h0 + H * .01), H * .955
+    first = max(W * .075, min(W * .16, max(width(q, 12) for n, _ in lines for q in n.split("\n")) + 18))
+    each, when = (w - first) / len(cols), any(c["when"] for c in cols)
+    frame = sl.shapes.add_table(len(lines) + 1, len(cols) + 1, *(int(v * EMU) for v in (x, y, w, low - y)))
+    tbl = frame.table
+    if like:
+        old = like[0].shape.table._tbl
+        tbl._tbl.replace(tbl._tbl.tblPr, copy.deepcopy(old.tblPr))
+        heads, name, words = like[1:]
+    else:                                                   # no table in the deck: the colours of its theme
+        for c in (c for r in tbl.rows for c in r.cells):
+            c.text = "x"
+            c.text_frame.paragraphs[0].runs[0].font.size = 12 * EMU
+        heads, name, words = tbl.cell(0, 0)._tc, tbl.cell(1, 0)._tc, tbl.cell(1, 1)._tc
+        name.find(f"{A}txBody/{A}p/{A}r/{A}rPr").set("b", "1")
+    heads, name, words = map(copy.deepcopy, (heads, name, words))
+    for c, v in zip(tbl.columns, [first] + [each] * len(cols), strict=True):
+        c.width = int(v * EMU)
+    paint = heads.find(f"{A}tcPr/{A}solidFill")
+    for i, r in enumerate(tbl.rows):
+        tr, n = r._tr, lines[i - 1] if i else None
+        for tc in tr.findall(A + "tc"):
+            tr.remove(tc)
+        if not i:
+            cells = [_cell(heads, [q for q in (c["name"], c["when"]) if q]) for c in [{"name": "", "when": ""}, *cols]]
+            if when:
+                for tc in cells:
+                    pr = tc.find(A + "tcPr")
+                    pr = pr if pr is not None else tc.makeelement(A + "tcPr", {})
+                    if pr.getparent() is None:
+                        tc.append(pr)
+                    for q in list(pr):
+                        pr.remove(q)
+                    pr.set("anchor", "ctr")
+                    pr.extend([*(pr.makeelement(A + e, {"w": "0"}) for e in ("lnL", "lnR", "lnT", "lnB")), pr.makeelement(A + "noFill", {})])
+                    for q in pr[:4]:
+                        q.append(q.makeelement(A + "noFill", {}))
+        else:
+            said = [[q.strip() for q in t.split("\n") if q.strip()] for t in n[1]]
+            if len(said) == 1 and len(said[0]) > 3 and all(re.match(r".{1,24}?[：:]", q) and width(q, 12) < (w - first) * .46 for q in said[0]):
+                half = -(-len(said[0]) // 2)                # a row through all columns has the width for two things on a line
+                said = [["\t".join(said[0][q::half]) for q in range(half)]]
+            cells = [_cell(name, n[0].split("\n"))] + [_cell(words, t, names) for t in said]
+            if len(n[1]) == 1:
+                for pp in cells[1].iter(A + "pPr"):
+                    for q in pp.findall(A + "tabLst"):
+                        pp.remove(q)
+                    tabs = pp.makeelement(A + "tabLst", {})
+                    tabs.append(tabs.makeelement(A + "tab", {"pos": str(int((w - first) * .5 * EMU)), "algn": "l"}))
+                    k_ = next((q for q, c in enumerate(pp) if c.tag in (A + "defRPr", A + "extLst")), len(pp))
+                    pp.insert(k_, tabs)
+                cells[1].set("gridSpan", str(len(cols)))
+                for _ in cols[1:]:
+                    cells.append(_cell(words, [""], {}))
+                    cells[-1].set("hMerge", "1")
+        for k_, tc in enumerate(cells):
+            tr.insert(k_, tc)
+    held = SimpleNamespace(shape=frame)
+
+    def size(f: float) -> tuple[list[float], bool]:
+        for tr in list(tbl._tbl.iter(A + "tr"))[f > 1:]:    # the head grows for nobody
+            for body in tr.iter(A + "txBody"):
+                _sizes(body, f)
+                for q in body.iter(A + "spcPts"):
+                    q.set("val", str(int(int(q.get("val")) * f)))
+        got = [_need(held, i) for i in range(len(lines) + 1)]
+        got[0] = max(got[0] + 4, H * .07) if when else got[0]
+        return got, sum(got) <= low - y
+    need, fits = size(1)
+    for _ in range(14):                                     # down to SMALL when it has to be
+        if fits:
+            break
+        need, fits = size(.96)
+    top = max((int(r.get("sz")) for tr in list(tbl._tbl.iter(A + "tr"))[1:] for tc in tr.findall(A + "tc")[1:] for r in tc.iter(A + "rPr") if r.get("sz")), default=1200)
+    while fits and top * 1.04 < 1150 and sum(need) < (low - y) * .8:      # up while there is room and no line breaks in two
+        was_ = copy.deepcopy(tbl._tbl)
+        more, ok = size(1.04)
+        if not ok or any(b > a * 1.08 for a, b in zip(need, more, strict=True)):
+            for a, b in zip(tbl._tbl.findall(A + "tr"), was_.findall(A + "tr"), strict=True):
+                tbl._tbl.replace(a, b)
+            break
+        need, top = more, top * 1.04
+    if not fits:
+        raise HandError("too many words for one page: fewer or shorter lines")
+    air = (low - y - sum(need)) / len(lines)
+    air = min(air, H * .045)
+    for i, r in enumerate(tbl.rows):
+        r.height = int((need[i] + (air if i else 0)) * EMU)
+    frame.height = sum(r.height for r in tbl.rows)
+    for i in range(len(cols) if when else 0):               # behind the words of the head, so the table can still be changed like any other
+        a = sl.shapes.add_shape(MSO_SHAPE.PENTAGON if not i else MSO_SHAPE.CHEVRON, *(int(v * EMU) for v in (x + first + i * each - (need[0] * .22 if i else 0), y, each + (need[0] * .22 if i else 0) - 2, need[0] - 3)))
+        a.adjustments[0] = .3
+        a.line.fill.background()
+        a.shadow.inherit = False
+        if paint is not None:
+            sp = a._element.spPr
+            sp.insert(2, copy.deepcopy(paint))
+        else:
+            a.fill.solid()
+            a.fill.fore_color.theme_color = MSO_THEME_COLOR.ACCENT_1
+        frame._element.addprevious(a._element)
+    return f"后面加了一页「{title}」" if d.lang == "zh" else f"a new page after it: \"{title}\""
+
+
 # ------------------------------------------------------------------ one step, measured
 
 NUM = re.compile(r"\d+(?:[.,]\d+)*")
@@ -658,13 +886,13 @@ def call(d: Hand, name: str, args: dict | None) -> str:
     args["page"] = int(args["page"])
     if odd := _new_figures(d, args):
         raise HandError(f"{', '.join(odd[:4])} stands neither in the papers, nor on the pages, nor in what the person said. Leave it out or ask")
-    was, before = d.blob, d.harm()
+    was, before, order = d.blob, d.harm(), [s.slide_id for s in d.s.prs.slides]
     try:
         told = t["run"](d, **args)
         d.save()
         for _ in range(3):                                  # a little smaller first, then it is refused
-            now = d.harm()
-            bad = [k for k in now if now[k][0] > before.get(k, (0, ""))[0] + 2]
+            now, then = d.harm(), [order.index(s.slide_id) + 1 if s.slide_id in order else 0 for s in d.s.prs.slides]
+            bad = [k for k in now if now[k][0] > before.get((then[k[0] - 1], *k[1:]), (0, ""))[0] + 2]      # a page may have moved
             if not bad or not _smaller(d, bad):
                 break
     except HandError:
@@ -705,7 +933,7 @@ Language of words on the page: LANG.
 - First understand the whole: what the deck is for, what each lane and each row answers, what follows from the change elsewhere (a new card also belongs into the lists, sums and the table that name the others).
 - Do all the person asks and nothing else. Never remove a project, a customer or a name they did not ask to remove: it is their work.
 - Name things with the words on the page. Never invent codes or numbers for items.
-- Pick the right size: a new thing is a card or a row, a detail of a thing is a sub line or a row in its group, a new kind of thing is a lane.
+- Pick the right size: a new thing is a card or a row, a detail of a thing is a sub line or a row in its group, a new kind of thing is a lane, another view of the whole (by time, by owner) is a page.
 - Words are short, like the ones beside them. Every figure stands in the papers, on the page or in what the person said.
 - When something only the person knows is missing and a wrong guess would show (a date, a target, which of two), send no calls and ask ONE question with 2 to 4 choices. Do not ask what you can read.
 - A step that does harm is taken back and you are told why: do it another way.
