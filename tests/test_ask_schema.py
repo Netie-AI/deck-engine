@@ -206,5 +206,12 @@ def test_header_map_fills_every_column_when_source_has_data():
     from pptx import Presentation
     table = next(sh.table for sh in Presentation(io.BytesIO(blob)).slides[1].shapes
                  if getattr(sh, "has_table", False) and sh.has_table)
-    filled = [table.cell(1, c).text.strip() for c in range(len(table.columns))]
-    assert all(filled), filled
+    seen = set()
+    filled = []
+    for c in range(len(table.columns)):
+        cell = table.cell(1, c)
+        if cell._tc in seen or cell._tc.get("hMerge") or cell._tc.get("vMerge"):
+            continue
+        seen.add(cell._tc)
+        filled.append(cell.text.strip())
+    assert filled and all(filled), filled

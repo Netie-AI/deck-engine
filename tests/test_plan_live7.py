@@ -96,7 +96,7 @@ def stub_ask(system, prompt, need, images=None):
         if "每周五复盘" in (prompt or "") and not any(r["item"] == "每周五复盘" for r in rows):
             rows.append({"step": "训", "item": "每周五复盘", "action": "每周五复盘", "target": "复盘记录",
                          "due": "每周五", "quarter": "2026年1季度", "status": "未开始", "status_quote": "",
-                         "evidence": "", "evidence_quote": ""})
+                         "evidence": "复盘记录", "evidence_quote": "每周五复盘"})
         return {"actions": rows}
     wording = {i: {"item": "", "action": "", "target": ""} for i in ids}
     return {"title": "三步计划", "people": ["岗位"], "capabilities": ["安全"], "scenarios": ["巡检"],

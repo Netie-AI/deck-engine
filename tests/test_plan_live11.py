@@ -334,15 +334,16 @@ def test_two_stub_models_get_the_same_structural_gate():
     assert bool(hard_a) == bool(hard_b)
 
 
-def test_unmerge_then_contrast_uses_cell_fill():
+def test_template_merges_stay_and_contrast_uses_cell_fill():
     extracted = P.extract_docx(plan_docx())
     plan, _ = P.validate_actions({"actions": [dict(r) for r in PLAN_ROWS]}, extracted)
     plan["request"] = REQUEST
     blob = P._swap_table(_merged_template(), plan, stub_ask)
     table = next(sh.table for sh in Presentation(io.BytesIO(blob)).slides[1].shapes if sh.has_table)
-    assert not table.cell(1, 0)._tc.get("vMerge")
-    assert not table.cell(2, 0)._tc.get("vMerge")
-    luma = P._cell_fill_luma(table.cell(1, 1))
+    assert table.cell(1, 0)._tc.get("rowSpan") or table.cell(2, 0)._tc.get("vMerge")
+    prs = Presentation(io.BytesIO(blob))
+    table = next(sh.table for sh in prs.slides[1].shapes if sh.has_table)
+    luma = P._cell_fill_luma(table.cell(1, 1), P._theme_scheme(prs))
     ink = "222222" if luma >= 0.55 else "FFFFFF"
     runs = table.cell(1, 1).text_frame.paragraphs[0].runs
     assert runs

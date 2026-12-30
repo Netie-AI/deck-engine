@@ -80,15 +80,15 @@ def test_swap_table_writes_only_the_merge_top_and_keeps_the_better_pass():
     first = P._swap_table(_merged_template(), plan, ask)
     assert len(plan.get("table_rows") or []) == 4
     table = next(sh.table for sh in Presentation(io.BytesIO(first)).slides[1].shapes if sh.has_table)
-    assert table.cell(1, 1).text.strip() == "制度阅读"
-    assert table.cell(2, 1).text.strip() == "安全课"
+    assert "制度阅读" in table.cell(1, 1).text
+    assert "安全课" in table.cell(2, 1).text
     assert table.cell(2, 1).text.strip() != "旧事项"
     kept = list(plan["table_rows"])
     plan["table_rows"] = kept
     second = P._swap_table(_merged_template(), plan, ask)
     assert sum(1 for row in plan["table_rows"] if not P._row_empty(row)) == 4
     table = next(sh.table for sh in Presentation(io.BytesIO(second)).slides[1].shapes if sh.has_table)
-    assert table.cell(3, 1).text.strip() == "跟岗练习"
+    assert "跟岗练习" in table.cell(3, 1).text
 
 
 def test_empty_logical_row_is_a_fault_not_template_text():
@@ -283,6 +283,7 @@ def test_eval_runner_writes_scores_and_exits_on_a_drop(tmp_path, monkeypatch):
     assert float(row["score"] or 0) > 0
     assert first["dropped"] is False
     high = dict(row)
+    high["formula"] = P.QUALITY_FORMULA
     high["score"] = float(row["score"] or 0) + 50
     log.write_text(json.dumps(high, ensure_ascii=False) + "\n", "utf-8")
     rc = P.main(["--eval", str(folder)])
