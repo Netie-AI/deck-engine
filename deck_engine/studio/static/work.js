@@ -190,7 +190,7 @@ async function talk(pid, cid) {
   ctx.kind = (runs[([...v.chat.messages].reverse().find((m) => m.run) || {}).run] || {}).kind;
   const list = h("div", {}), scroller = h("div", { class: "thread2" }, list);
   const last = [...v.chat.messages].reverse().find((m) => m.run);
-  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), m.tool ? toMedia(m) : null, sources(m), usedRow(pid, cid, m.used, (x) => W(`/projects/${pid}/chats/${cid}/messages/${m.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })), kept(m, pid, cid), askKeep(m, pid, cid)));
+  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), choices(m, pid, cid, m === v.chat.messages[v.chat.messages.length - 1]), m.tool ? toMedia(m) : null, sources(m), usedRow(pid, cid, m.used, (x) => W(`/projects/${pid}/chats/${cid}/messages/${m.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })), kept(m, pid, cid), askKeep(m, pid, cid)));
   if (v.busy) list.append(liveCard(v.busy));
   const err = S.failed && S.failed.cid === cid ? S.failed : null;
   if (err) list.append(h("div", { class: "note bad" }, tell(err.error)));
@@ -230,6 +230,11 @@ function kept(m, pid) {
   if (!m.kept || !m.kept.length) return null;
   const box = h("div", { class: "kept" }, L("记住了：", "Remembered: "), m.kept.map((k) => { const b = h("span", { class: "badge", title: k.for === "me" ? L("所有项目都用", "Used in every project") : L("只在这个项目用", "Only in this project") }, k.text, h("button", { title: L("不要记", "Forget"), onclick: act(async () => { await W(`/memory/${k.id}${k.for === "me" ? "" : `?project=${pid}`}`, "DELETE"); b.remove(); }) }, "×")); return b; }));
   return box;
+}
+/* one question with its likely answers; typing another answer below works too */
+function choices(m, pid, cid, open) {
+  if (!open || !(m.choices || []).length) return null;
+  return h("div", { class: "choice2", style: "margin-top:8px" }, m.choices.map((t) => h("button", { class: "pill", onclick: act(async () => { await W(`/projects/${pid}/chats/${cid}/say`, "POST", { text: t, files: [] }); await talk(pid, cid); }) }, t)));
 }
 function askKeep(m, pid, cid) {
   const a = m.ask_keep;

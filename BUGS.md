@@ -128,3 +128,5 @@ No security holes, keys or customer data here.
 - [open] 2026-12-29 tests/test_workbook.py | manpower-211 | manpower-review expected 210% and the book now says 211%; the same mismatch stands on claude/one-version fb02994
 - [open] 2026-12-29 tests/test_render.py | linux-golden-fonts | on this Linux VM, goldens retail-board, portfolio-matrix and before-after differ from the approved PNGs; the same diffs fail on origin/main
 - [open] 2026-12-29 tests/test_workbook.py | linux-percent-round | on this Linux VM, manpower-review reports 211% where the saved finding is 210%; the same miss fails on origin/main
+- [fixed: tests/test_same_hand.py::test_a_wish_changes_the_file_and_the_deck_is_not_written_again] 2026-12-30 deck_engine/studio/work/desk.py | rewrite-for-an-edit | "add a row" to a deck in the format of a sample wrote the whole deck again, and right things from the last version were gone
+- [fixed: tests/test_same_hand.py::test_a_card_moves_and_a_lane_left_with_one_card_is_still_a_lane] 2026-12-30 deck_engine/studio/same_map.py | boxes-without-kin | a lane left with one card was no longer read as a lane

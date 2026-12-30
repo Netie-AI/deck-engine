@@ -341,6 +341,8 @@ for. Any file can be the sample (`any_sample.py` rebuilds it as Office first); l
 Every figure names its facts and is proved (`Proof`); what is not proved goes back once and is then left out and listed.
 Nothing of the sample's content may stay: words, chart numbers, notes on charts, source lines on every page, photos, author.
 Independent questions go out side by side (DECK_STUDIO_PARALLEL, 3). Samples and papers are never committed.
+A change to a finished file goes through `same_hand.py`: tools on the file itself (words, line and sub line, row and sub row, card, lane), found by
+the words on the page, measured, taken back when they break it; one question back when only the person knows. Never codes on a page.
 User guide: `python docs/guide/build.py` (zh and en, invented data, pictures in docs/guide/pics).
 
 ## KB toolbox and the App Engine run
