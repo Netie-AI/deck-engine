@@ -84,7 +84,7 @@ def test_page1_needs_each_named_step_in_its_own_region():
     prs = Presentation(io.BytesIO(pptx))
     boxes = [sh for sh in prs.slides[0].shapes if sh.has_text_frame]
     for sh, step in zip(boxes[2:5], STEPS):
-        sh.text_frame.text = step + " 区域"
+        sh.text_frame.text = step
     out = io.BytesIO()
     prs.save(out)
     ok = P._page1_step_regions(out.getvalue(), list(STEPS), plan)
