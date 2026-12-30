@@ -48,8 +48,9 @@ def test_unknown_status_without_quote_is_not_started():
     plan, issues = P.validate_actions({"actions": _replay_rows()}, extracted)
     assert plan and plan["items"]
     unknown = next(r for r in plan["items"] if r["item"] == "安全制度摸底")
-    assert unknown["status"] == "未开始"
+    assert unknown["status"] == "未知"
     assert not unknown["done"]
+    assert any("status is not one of" in x for x in issues)
     done = next(r for r in plan["items"] if r["item"] == "安全考试")
     assert done["done"]
     mile = next(r for r in plan["items"] if r["item"] == "岗位职责核对")
@@ -78,7 +79,7 @@ def test_replay_shaped_extract_does_not_fall_back_to_rules():
     assert len(plan["items"]) >= 19
     assert all(r["status"] != "已完成" or r.get("done") for r in plan["items"])
     unknown = next(r for r in plan["items"] if r["item"] == "安全制度摸底")
-    assert unknown["status"] == "未开始" and not unknown["done"]
+    assert unknown["status"] == "未知" and not unknown["done"]
 
 
 def test_truncated_is_not_reported_as_missing_keys(monkeypatch):

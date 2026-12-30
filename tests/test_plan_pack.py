@@ -210,6 +210,51 @@ def test_good_model_wording_is_kept():
             ]}
         if need == "request":
             return {"named": [], "xlsx_cols": []}
+        if need == "regions":
+            return {"regions": [{"page": 1, "group": "g1", "step": "第一阶段", "order": 1}]}
+        if need == "unname":
+            return {"text": (prompt or "").split("Text:\n", 1)[-1]}
+        if need == "table" or "Fill every cell of this table" in (prompt or ""):
+            import json as _json
+            import re as _re
+            heads = ["编号", "阶段", "事项", "行动", "可衡量目标", "截止日期"]
+            m = _re.search(r"Columns:\n(\[.*?\])\n", prompt or "", _re.S)
+            if m:
+                try:
+                    heads = _json.loads(m.group(1))
+                except ValueError:
+                    pass
+            n = 8
+            nm = _re.search(r"Rows:\n(\[.*?\])\nActions:", prompt or "", _re.S)
+            if nm:
+                try:
+                    n = max(1, len(_json.loads(nm.group(1))))
+                except ValueError:
+                    pass
+            rows = []
+            for i in range(n):
+                src = actions[i % len(actions)]
+                cells = {h: "" for h in heads}
+                for h in heads:
+                    if h in ("编号", "ID"):
+                        cells[h] = f"P{i + 1:02d}"
+                    elif h in ("截止日期", "截止", "季度"):
+                        cells[h] = src.get("due") or src.get("item")
+                    else:
+                        cells[h] = src.get("item") or "事项"
+                rows.append({"category": src.get("step") or src.get("item"), "cells": cells, "id": f"P{i + 1:02d}"})
+            return {"rows": rows}
+        if need == "slots" or "Slot map:" in (prompt or ""):
+            import json as _json
+            import re as _re
+            slots = {}
+            m = _re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", _re.S)
+            specs = _json.loads(m.group(1)) if m else []
+            for spec in specs:
+                part = spec.get("part") or ""
+                text = "林示例计划" if part == "title" else (actions[0]["item"] if actions else "计划")
+                slots[spec.get("id")] = text[: int(spec.get("chars_9pt") or 8)]
+            return {"slots": slots}
         return {
             "title": "现场工程师试用期一页计划",
             "people": ["新人 林示例", "导师 周示例"],

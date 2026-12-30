@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from pathlib import Path
 
 import openpyxl
@@ -169,6 +170,36 @@ def test_header_map_fills_every_column_when_source_has_data():
     plan = P.apply_request(P.apply_wording(plan, P.fallback_wording(plan)), REQUEST)
 
     def ask(system, prompt, need, images=None):
+        if need == "table" or "Fill every cell of this table" in (prompt or ""):
+            heads = ["事项", "截止日期", "编号", "阶段", "行动", "可衡量目标"]
+            m = re.search(r"Columns:\n(\[.*?\])\n", prompt or "", re.S)
+            if m:
+                try:
+                    heads = json.loads(m.group(1))
+                except ValueError:
+                    pass
+            n = 4
+            nm = re.search(r"Rows:\n(\[.*?\])\nActions:", prompt or "", re.S)
+            if nm:
+                try:
+                    n = max(1, len(json.loads(nm.group(1))))
+                except ValueError:
+                    pass
+            rows = []
+            for i in range(n):
+                item = PLAN_ROWS[i]["item"]
+                cells = {h: item for h in heads}
+                rows.append({"category": item, "cells": cells, "id": f"P{i + 1:02d}"})
+            return {"rows": rows}
+        if need == "regions":
+            return {"regions": [{"page": 1, "group": "g1", "step": "摸底", "order": 1}]}
+        if need == "slots" or "Slot map:" in (prompt or ""):
+            slots = {}
+            m = re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", re.S)
+            specs = json.loads(m.group(1)) if m else []
+            for spec in specs:
+                slots[spec.get("id")] = "P01 安全制度摸底"[: int(spec.get("chars_9pt") or 8)]
+            return {"slots": slots}
         return {"columns": [{"header": "事项", "meaning": "item"}]}
 
     blob = P.fill_deck(template_pptx(), plan, ask)

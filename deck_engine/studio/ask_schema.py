@@ -97,6 +97,17 @@ SCHEMAS = {
         "required": ["slots"],
         "properties": {"slots": {"type": "object"}, "cards": {"type": "object"}},
     },
+    "regions": {
+        "type": "object",
+        "required": ["regions"],
+        "properties": {"regions": {"type": "array"}},
+        "item": {"page": 1, "group": "", "step": "", "order": 1},
+    },
+    "unname": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {"text": {"type": "string"}},
+    },
     "pages": {
         "type": "object",
         "required": ["pages"],

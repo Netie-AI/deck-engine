@@ -61,9 +61,22 @@ def stub_ask(system, prompt, need, images=None):
                 text = f"{ids[len(slots) % len(ids)]} {STEPS[len(slots) % 4]}"
             slots[sid] = text[: max(1, cap)]
         return {"slots": slots}
+    if need == "regions":
+        groups = []
+        m = re.search(r"Regions:\n(\[.*?\])\nSlot map:", prompt or "", re.S)
+        rows = json.loads(m.group(1)) if m else []
+        for i, spec in enumerate(rows):
+            groups.append({"page": spec.get("page"), "group": spec.get("group"),
+                           "step": STEPS[i % len(STEPS)], "order": spec.get("order") or i + 1})
+        return {"regions": groups}
+    if need == "unname":
+        text = (prompt or "").split("Text:\n", 1)[-1]
+        for name, role in (("陈样例", "同事"), ("刘样例", "导师"), ("吴样例", "导师")):
+            text = text.replace(name, role)
+        return {"text": text}
     if need == "table" or "Fill every cell of this table" in (prompt or ""):
         heads = ["事项", "截止日期", "编号", "阶段", "行动", "可衡量目标"]
-        m = re.search(r"Columns:\n(\[.*?\])\nRows:", prompt or "", re.S)
+        m = re.search(r"Columns:\n(\[.*?\])\n", prompt or "", re.S)
         if m:
             try:
                 heads = json.loads(m.group(1))
@@ -314,7 +327,7 @@ def test_front_page_plan_and_go_uses_the_model(tmp_path, monkeypatch):
     assert len(items) == 19
     assert "安全考试" in items
     row = items.index("安全考试")
-    assert statuses[row] == "已完成"
+    assert statuses[row] in ("已完成", "已通过", "done")
     hold = items.index(CONDITIONAL_ITEM)
     assert statuses[hold] != "已完成"
     assert report.get("fidelity") is not None

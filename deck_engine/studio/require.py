@@ -137,12 +137,19 @@ def parse(request: str, ask=None) -> dict:
     return out
 
 
+def _pptx_shapes(shapes):
+    for sh in shapes:
+        yield sh
+        if getattr(sh, "shape_type", None) == 6 and hasattr(sh, "shapes"):
+            yield from _pptx_shapes(sh.shapes)
+
+
 def pptx_pages(blob: bytes) -> list[str]:
     from pptx import Presentation
     pages = []
     for sl in Presentation(io.BytesIO(blob)).slides:
         lines = []
-        for sh in sl.shapes:
+        for sh in _pptx_shapes(sl.shapes):
             if getattr(sh, "has_table", False) and sh.has_table:
                 for row in sh.table.rows:
                     lines.append(" ".join(c.text.strip() for c in row.cells if c.text.strip()))

@@ -36,9 +36,22 @@ def stub_ask(system, prompt, need, images=None):
     if need == "headers" or "Map each template table header" in (prompt or ""):
         return {"columns": [{"header": "类别", "meaning": "step"}, {"header": "事项", "meaning": "item"},
                             {"header": "行动", "meaning": "action"}, {"header": "季度", "meaning": "due"}]}
+    if need == "regions":
+        groups = []
+        m = re.search(r"Regions:\n(\[.*?\])\nSlot map:", prompt or "", re.S)
+        rows = json.loads(m.group(1)) if m else []
+        for i, spec in enumerate(rows):
+            groups.append({"page": spec.get("page"), "group": spec.get("group"),
+                           "step": STEPS[i % len(STEPS)], "order": spec.get("order") or i + 1})
+        return {"regions": groups}
+    if need == "unname":
+        text = (prompt or "").split("Text:\n", 1)[-1]
+        for name, role in ((PERSON, "同事"), (CUSTOMER, "客户"), (ORG, "同事"), ("周样例", "导师")):
+            text = text.replace(name, role)
+        return {"text": text}
     if need == "table" or "Fill every cell of this table" in (prompt or ""):
         heads = ["类别", "事项", "行动", "季度"]
-        m = re.search(r"Columns:\n(\[.*?\])\nRows:", prompt or "", re.S)
+        m = re.search(r"Columns:\n(\[.*?\])\n", prompt or "", re.S)
         if m:
             try:
                 heads = json.loads(m.group(1))
