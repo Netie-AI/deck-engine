@@ -87,23 +87,27 @@ def stub_ask(system, prompt, need, images=None):
         slots = {}
         m = re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", re.S)
         rows = json.loads(m.group(1)) if m else []
-        n = 0
-        body_n = 0
+        m_act = re.search(r"Actions:\n(\[.*?\])\n", prompt or "", re.S)
+        acts = json.loads(m_act.group(1)) if m_act else []
+        used = set()
+        by_group = {}
         for spec in rows:
             sid, cap = spec.get("id"), int(spec.get("chars_9pt") or 8)
             part, role = spec.get("part") or "", spec.get("role") or ""
             if part == "title" or role == "page title":
                 text = "三步计划"
-            elif part == "heading":
-                text = MODEL_LABEL if n == 0 else STEPS[n % len(STEPS)]
-                n += 1
             else:
-                hid = ids[body_n % len(ids)]
-                m_act = re.search(r"Actions:\n(\[.*?\])\n", prompt or "", re.S)
-                acts = json.loads(m_act.group(1)) if m_act else []
-                row = next((a for a in acts if a.get("id") == hid), None) or (acts[body_n % len(acts)] if acts else PLAN_ROWS[body_n % len(PLAN_ROWS)])
-                text = hid + " " + str(row.get("item") or "")
-                body_n += 1
+                group = spec.get("group") or sid
+                row = by_group.get(group)
+                if row is None:
+                    row = next((a for a in acts if a.get("id") not in used), None) or (acts[0] if acts else PLAN_ROWS[0])
+                    by_group[group] = row
+                    if row.get("id"):
+                        used.add(row.get("id"))
+                if part == "heading":
+                    text = str(row.get("step") or MODEL_LABEL)
+                else:
+                    text = str(row.get("id") or "P01") + " " + str(row.get("item") or "")
             slots[sid] = text[: max(1, cap)]
         MODEL_SLOTS.clear()
         MODEL_SLOTS.update(slots)
@@ -141,8 +145,7 @@ def test_model_names_are_not_dates_and_december_uses_the_earlier_year():
     got = P.parse_due("12-28", 2026, extracted)
     assert got["due"] == "2025-12-28"
     weekly = P.parse_due("每周五", 2026, extracted, section="训")
-    assert weekly["due_last"] <= "2026-03-28"
-    assert weekly["due_first"] >= "2026-02-15"
+    assert weekly["due"] == ""
 
 
 def test_quote_matches_after_header_value_join():

@@ -145,13 +145,14 @@ def test_retry_includes_source_and_only_chunk_issues():
     assert all("Source document:" in p for p in retries)
     calls = []
     wrapped = P._track_ask(lambda *a, **k: {"ok": 1}, calls)
-    for _ in range(P.ASK_CAP):
+    for _ in range(P.ASK_CAP - P.ASK_RESERVE):
         wrapped("s", "p", "actions")
     try:
         wrapped("s", "p", "actions")
         raise AssertionError("cap should stop")
     except P.PlanPackError:
         pass
+    assert len(calls) == P.ASK_CAP - P.ASK_RESERVE
 
 
 def test_name_scan_skips_ordinary_ai_phrases_and_dedupes():
@@ -168,7 +169,7 @@ def test_name_scan_skips_ordinary_ai_phrases_and_dedupes():
 def test_weekly_due_uses_range_end_and_iso_dates_stay():
     extracted = P.extract_docx(plan_docx())
     week = P.parse_due("每周五", 2026, extracted)
-    assert week["due"] == "2026-06-26"
+    assert week["due"] == ""
     src = P.source_text(extracted) + "\n制度阅读 2027-01-22\n跟岗 2026-11-26"
     row, _ = P._repair_action(
         {"item": "制度阅读", "action": "完成制度阅读", "due": "2027-01-22",

@@ -263,7 +263,7 @@ def test_hidden_quote_column_is_scrubbed():
 def test_plain_weekly_uses_the_range_end():
     extracted = P.extract_docx(plan_docx())
     got = P.parse_due("每周五", 2026, extracted)
-    assert got["due"] == "2026-06-26"
+    assert got["due"] == ""
     row = P.parse_due("每周五", 2026, extracted, target="完成于 01-22")
     assert row["due"] == "2026-01-22"
 

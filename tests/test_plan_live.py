@@ -53,6 +53,7 @@ def stub_ask(system, prompt, need, images=None):
         body_n = 0
         head_n = 0
         used_ids = set()
+        pending = {}
         ordered = [s for s in rows if (s.get("part") or "") in ("title", "heading") or (s.get("role") or "") == "page title"]
         ordered += [s for s in rows if s not in ordered]
         for spec in ordered:
@@ -61,21 +62,32 @@ def stub_ask(system, prompt, need, images=None):
             if part == "title" or role == "page title":
                 text = "站点学员两页计划"
             elif part == "heading":
+                m_act = re.search(r"Actions:\n(\[.*?\])\n", prompt or "", re.S)
+                acts = json.loads(m_act.group(1)) if m_act else []
                 step = STEPS[head_n % 4]
+                row = next((a for a in acts if a.get("step") == step and a.get("id") not in used_ids), None)
+                row = row or next((a for a in acts if a.get("id") not in used_ids), None)
                 text = step if head_n < 4 else f"{step}{head_n}"
+                if row and row.get("id"):
+                    used_ids.add(row.get("id"))
+                    pending[spec.get("group") or sid] = row
                 head_n += 1
             else:
                 m_act = re.search(r"Actions:\n(\[.*?\])\n", prompt or "", re.S)
                 acts = json.loads(m_act.group(1)) if m_act else []
                 group = spec.get("group") or ""
-                mates = [s for s in rows if s.get("group") == group and s.get("part") == "heading"]
-                heading = slots.get(mates[0]["id"]) if mates else ""
-                step = next((s for s in STEPS if s in (heading or "")), "")
-                pool = [a for a in acts if a.get("step") == step and a.get("id") not in used_ids]
-                pool = pool or [a for a in acts if a.get("id") not in used_ids] or acts
-                row = pool[0] if pool else PLAN_ROWS[body_n % len(PLAN_ROWS)]
-                if row.get("id"):
-                    used_ids.add(row.get("id"))
+                row = pending.get(group)
+                if row is None:
+                    mates = [s for s in rows if s.get("group") == group and s.get("part") == "heading"]
+                    heading = slots.get(mates[0]["id"]) if mates else ""
+                    if not heading:
+                        heading = next((slots.get(s["id"]) or "" for s in reversed(rows)
+                                        if s.get("part") == "heading" and slots.get(s["id"])), "")
+                    step = next((s for s in STEPS if s == heading or s in (heading or "")), "")
+                    row = next((a for a in acts if a.get("step") == step and a.get("id") not in used_ids), None)
+                    row = row or next((a for a in acts if a.get("id") not in used_ids), None) or (acts[0] if acts else PLAN_ROWS[0])
+                    if row.get("id"):
+                        used_ids.add(row.get("id"))
                 text = str(row.get("id") or ids[body_n % len(ids)]) + " " + str(row.get("item") or "")
                 body_n += 1
             slots[sid] = text[: max(1, cap)]
