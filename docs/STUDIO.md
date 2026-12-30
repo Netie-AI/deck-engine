@@ -528,7 +528,7 @@ app_studio/                 the App tab
   examples/      fictional inputs, STYLE.md
 ```
 
-The page loads Fraunces and Inter from Google Fonts and falls back to system serif and sans.
+The page loads Inter from this server (`/static/inter.woff2`) and falls back to system serif and sans.
 
 A project folder holds `project.json` (request, understanding, answers, style, photo choice),
 `data/<name>.json`, `refs/<id>/` (source, pages, meta), `notes/<id>/` (text, pictures, meta),

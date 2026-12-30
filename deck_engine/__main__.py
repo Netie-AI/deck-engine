@@ -96,6 +96,9 @@ def main(argv=None):
     v.add_argument("-n", type=int, default=3)
     v.add_argument("-o", "--out")
     v.add_argument("--presets", action="store_true", help="render one contact sheet per primary style preset")
+    v.add_argument("--mode", default="reseed", choices=("reseed", "styles"),
+                   help="reseed: same style, new seeds (default). styles: one pack per deck")
+    v.add_argument("--deal-only", action="store_true", help="write N specs, do not render")
     sub.add_parser("catalog")
     d = sub.add_parser("dms")
     d.add_argument("--space", help="DMS Space id; tables outside its grant are not listed")
@@ -364,13 +367,19 @@ def main(argv=None):
                     res = engine.render(sp, formats=("png",), out_dir=out / pname, base_dir=base)
                     print(f"{pname}: score {res['report'].get('score')} fails={res['report'].get('fails')} -> {out / pname / 'contact.png'}")
                 return 0
-            base_seed = spec.get("style", {}).get("seed", 1)
-            for n in range(a.n):
-                sp = json.loads(json.dumps(spec))
-                sp["style"]["seed"] = f"{base_seed}-v{n}"
+            from .studio.many import deal
+            mode = getattr(a, "mode", "reseed") or "reseed"
+            specs = deal(spec, a.n, mode, spec.get("style", {}).get("seed", 1))
+            if getattr(a, "deal_only", False):
+                out.mkdir(parents=True, exist_ok=True)
+                for n, sp in enumerate(specs):
+                    (out / f"v{n}.json").write_text(json.dumps(sp, ensure_ascii=False, indent=1), encoding="utf-8")
+                    print(f"v{n}: pack {sp['style'].get('pack')} seed {sp['style'].get('seed')} -> {out / f'v{n}.json'}")
+                return 0
+            for n, sp in enumerate(specs):
                 fm = ("png",) if sp.get("kind", "deck") == "deck" else ("png",)
                 res = engine.render(sp, formats=fm, out_dir=out / f"v{n}", base_dir=base)
-                print(f"v{n}: seed {sp['style']['seed']} score {res['report'].get('score')} -> {out / f'v{n}' / 'contact.png'}")
+                print(f"v{n}: pack {sp['style'].get('pack')} seed {sp['style']['seed']} score {res['report'].get('score')} -> {out / f'v{n}' / 'contact.png'}")
             return 0
         if a.best_of and spec.get("kind", "deck") == "deck":
             spec, picks = engine.best_of(spec, k=a.best_of, base_dir=base)
