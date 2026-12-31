@@ -128,7 +128,7 @@ def default_ask():
 
 BOX = (("too long", "字太多"), ("lines, there is room", "字放不下"), ("lines too many", "表格太高"), ("past the page", "表格超出页面"), ("printed over", "字压着字"), (" needs ", "字比框高"), ("pt wide", "字比框宽"),
        ("is a code", "写了编号，没写名字"), ("the request wants quarters", "写了日期，没写季度"), ("is not in the facts", "有个数字在计划里找不到"), ("empty", "有空框"), ("says the same", "和另一张卡片说的一样"),
-       ("same name as card", "两张卡片同名"), ("not about", "内容和标题对不上"), ("does not say so", "没写是哪件事"), ("wants none", "出现了人名"), ("of the sample", "还留着样例的内容"))
+       ("same name as card", "两张卡片同名"), ("not about", "内容和标题对不上"), ("does not say so", "没写是哪件事"), ("wants none", "出现了人名"), ("of the sample", "还留着样例的字"))
 
 
 def plainly(page: int, words: str, why: str, lang: str) -> str:
@@ -175,15 +175,18 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
     whole = "\n".join(x["text"] for x in lines.values()) + "\n" + request
     was = [t for p in s.pages for x in p["slots"] for t in ([c for r in x.was for c in r["c"]] if x.kind == "table" else x.was)]
     theirs = {w for t in was for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9+./-]*[A-Za-z0-9]", t) if len(w) > 2 and w.lower() not in whole.lower() and not re.fullmatch(r"x+|20\d\d", w, re.I)}
+    bare = lambda t: re.sub(r"[\s*]+", "", str(t))      # noqa: E731
+    heads = {q for t in was if len(q := bare(re.split(r"[（(：:，,]", t)[0])) >= (3 if re.search(r"\d", t) else 7) and q not in bare(whole)}      # a general word ("goals") may stay, a heading about their matter may not
 
-    bans = [lambda t: f"{m[0]} is a code: use the name" if (m := CODE.search(t)) and m[0] not in whole else "",
+    bans = [lambda t: next((f"\"{q}\" is a heading of the sample, not of this plan: say what stands here in this plan" for q in heads if q in bare(t)), ""),
+            lambda t: f"{m[0]} is a code: use the name" if (m := CODE.search(t)) and m[0] not in whole else "",
             lambda t: next((f"{w} is a word of the sample, not of this plan" for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9+./-]*[A-Za-z0-9]", t) if w in theirs), "")]
     if need["no_names"]:
         bans.append(lambda t: next((f"{n} is a person's name and the request wants none" for n in people if n in t), ""))
     if need["quarters"]:
         bans.append(lambda t: f"{m[0]} is a day: the request wants quarters, for example 2027 Q1" if (m := RQ.DATE.search(t)) else "")
     shape, lay, blob = G.shape_of(template), None, template
-    if model and (lay := G.lay_out(got, shape, request, ask, lang, log)):
+    if model and (lay := G.lay_out(got, shape, request, ask, lang, log, bans)):
         try:
             blob, lay, shape = G.reshape(template, lay, shape)
         except ValueError as e:

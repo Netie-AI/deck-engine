@@ -520,7 +520,7 @@ def test_the_editor_reads_the_finished_pages_and_changes_one_box():
 
 
 @pytest.mark.parametrize(("call", "why"), [
-    ({"tool": "card", "args": {"page": 1, "do": "set", "name": "现场安全课", "new_name": "上课"}}, None), ({"tool": "line", "args": {"page": 1, "in": "安全考试", "do": "add", "text": "按 P07 走"}}, "code"),
+    ({"tool": "card", "args": {"page": 1, "do": "set", "name": "现场安全课", "new_name": "上课"}}, None), ({"tool": "line", "args": {"page": 1, "in": "安全考试", "do": "add", "text": "按 P18 走"}}, "code"),
     ({"tool": "line", "args": {"page": 1, "in": "安全考试", "do": "add", "text": "成绩 987 分"}}, "987"), ({"tool": "page", "args": {"page": 1, "do": "drop"}}, "no tool page")])
 def test_the_editor_cannot_take_a_name_invent_a_figure_or_drop_a_page(call, why):
     w, got = editor({"calls": [call], "open": [], "done": True})
@@ -530,9 +530,9 @@ def test_the_editor_cannot_take_a_name_invent_a_figure_or_drop_a_page(call, why)
     assert "987" not in words(got["pptx"]) and got["report"]["edited"] == []
 
 
-def test_what_the_editor_could_not_solve_is_told_and_it_stops():
+def test_what_the_editor_could_not_solve_is_told_and_it_stops_when_it_repeats_itself():
     w, got = editor(*[{"calls": [{"tool": "words", "args": {"page": 1, "old": "不在页面上的字", "new": "字"}}], "open": ["第 1 页：看不出先看哪件"], "done": False}] * 9)
-    assert sum(need == "calls" for need, _ in w.asked) == plan_pages.EDITS and "第 1 页：看不出先看哪件" in got["report"]["open"]
+    assert sum(need == "calls" for need, _ in w.asked) == 2 and "第 1 页：看不出先看哪件" in got["report"]["open"]
 
 
 # ---- told by time

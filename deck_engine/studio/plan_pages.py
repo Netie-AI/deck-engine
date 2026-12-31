@@ -55,7 +55,7 @@ Page 1
 - "boxes" (both pages): one for each of these other places: BOXES. "about": a label or heading that is true of what stands there, and what each place says. A label "gap" stands before what is missing, never before the goal. It is what it says that no card and no row says: how the goal is reached, how success is measured, what rhythm the work has. Two places never say the same.
 - "main": the things the reader asks about first, 1 to 6 names: the person's running customer matters and the results that count, as the answers of the person say when there are any.
 Page 2
-- "columns": for each column of the table (HEADS) its head in new words and the one kind of thing it holds in every row: only customers and projects, or only proofs, or only dates, never a mixture.
+- "columns": for each column of the table (HEADS; column WIDE is the widest and holds the lines of the things) its head in new words and the one kind of thing it holds in every row: only customers and projects, or only proofs, or only dates, never a mixture.
 - "table": groups of rows; a row has a "kind" (at most 5 characters) and its "things", 1 to 4 names. Every thing that is not finished stands in exactly one row. At most TABLEROWS rows, and TABLELINES things in all.
 Use the names exactly as given. A thing may stand on both pages, never twice on one."""
 
@@ -102,7 +102,7 @@ def shape_of(blob: bytes) -> dict:
         z = max(9.0, min(table.looks.values(), default=11) * .9)
         rows = min(len(table.was) + 1, 10)
         out["table"] = {"id": table.id, "heads": [c for c in table.was[0]["c"] if c], "rows": rows, "lines": max(len(table.was) - 1, int((table.room - 8 * rows) / (z * DL.LINE)) - 1),
-                        "open": [q["open"] for q in table.was]}
+                        "open": [q["open"] for q in table.was], "wide": 1 + max(range(len(table.shape.table.columns)), key=lambda k: table.shape.table.columns[k].width)}
     return out
 
 
@@ -117,7 +117,7 @@ def _clean(got: dict) -> dict:
             "table": [{"group": said(g.get("group")), "rows": [{"kind": said(r.get("kind")), "things": names(r.get("things"))} for r in dicts(g.get("rows"))]} for g in dicts(got.get("table"))]}
 
 
-def layout_faults(y: dict, shape: dict, things: list[dict]) -> list[str]:
+def layout_faults(y: dict, shape: dict, things: list[dict], bans: list[Callable[[str], str]] | None = None) -> list[str]:
     known, out = {t["name"] for t in things}, []
     cards, rows = [n for q in y["lanes"] for n in q["things"]], [r for g in y["table"] for r in g["rows"]]
     placed = [n for r in rows for n in r["things"]]
@@ -145,12 +145,13 @@ def layout_faults(y: dict, shape: dict, things: list[dict]) -> list[str]:
     gone = [t["name"] for t in things if any(s["status"] != "done" for s in t["steps"]) and t["name"] not in cards + placed]
     if gone:
         out.append(f"{', '.join(gone)}: not finished and on neither page")
+    out += [f"\"{t[:30]}\": {w}" for t in [*(q["name"] for q in y["lanes"]), *(q["label"] for q in y["rows"]), *(q["about"] for q in y["boxes"]), *(q["head"] for q in y["columns"])] for ban in bans or [] if (w := ban(t))]
     if odd := [n for n in y["main"] if n not in known]:
         out.append(f"main: {', '.join(odd)} is no name of the list")
     return out
 
 
-def lay_out(sorted_: dict, shape: dict, request: str, ask, lang: str = "zh", log=lambda t: None) -> dict | None:
+def lay_out(sorted_: dict, shape: dict, request: str, ask, lang: str = "zh", log=lambda t: None, bans: list[Callable[[str], str]] | None = None) -> dict | None:
     """What stands where, or None when the model finds no layout that holds: then the pages are written as the sample is cut."""
     said = STATES if lang == "zh" else STATES_EN
     n, t = len(shape["lanes"]), shape["table"]
@@ -159,7 +160,7 @@ def lay_out(sorted_: dict, shape: dict, request: str, ask, lang: str = "zh", log
                        else f"the page has {shape['cards']} cards and no lanes: give one lane with exactly {min(shape['cards'], len(sorted_['things']))} things.")
               .replace("TABLEROWS", str(t["rows"] if t else 0)).replace("ROWS", f"{len(shape['rows'])} (the sample says: {', '.join(shape['say'].get(i, '') for i in shape['rows'])})" if shape["rows"] else "none, []")
               .replace("BOXES", "; ".join([*(f"{i} (label on the left of a row of {len(k)} places, the sample says: {shape['say'].get(i, '')}: {', '.join(shape['say'].get(q, '')[:12] for q in k)}; say what the row is about and what each place says)" for i, k in shape["bands"].items()), *(f"{i} (page 2, label before {len(k)} place{'s' if len(k) > 1 else ''}, the sample says: {shape['say'].get(i, '')})" for i, k in shape["side"].items()), *(f"{i} (heading over {len(k)} boxes, the sample says: {shape['say'].get(i, '')})" for i, k in shape["boxes"].items())]) or "none, []")
-              .replace("HEADS", " | ".join(t["heads"]) if t else "no table: []").replace("TABLELINES", str(t["lines"] if t else 0)))
+              .replace("HEADS", " | ".join(t["heads"]) if t else "no table: []").replace("WIDE", str(t["wide"] if t else 0)).replace("TABLELINES", str(t["lines"] if t else 0)))
     base = (f"Request of the person:\n{request}\n\nGoal: {sorted_['goal']['text']}\n\nThings:\n"
             + "\n".join(f"- {q['name']} ({q['group']}): " + "; ".join(f"{s['what'][:50]} [{said.get(s['status'], '')}{' ' + when(s) if when(s) else ''}]" for s in q["steps"]) for q in sorted_["things"])
             + "\n\nGaps:\n" + "\n".join(f"- {g['about']}: {g['now']} -> {g['wanted']}" for g in sorted_["gaps"]))
@@ -171,7 +172,7 @@ def lay_out(sorted_: dict, shape: dict, request: str, ask, lang: str = "zh", log
         except Exception as e:                              # no layout is no reason to have no pages
             log(f"no layout: {e}")
             return None
-        bad = layout_faults(y, shape, sorted_["things"])
+        bad = layout_faults(y, shape, sorted_["things"], bans)
         if not bad:
             log("the pages are laid out: " + " / ".join(f"{q['name']} {len(q['things'])}" for q in y["lanes"]))
             return y
@@ -325,6 +326,7 @@ class Pages:
         out += [f"- {q['box']} before {', '.join(self.shape['side'][q['box']])}: {q['about']}" for q in y["boxes"] if q["box"] in here and q["box"] in self.shape["side"]]
         if t and t["id"] in here:
             out += [f"- column {k}: \"{c['head']}\" holds {c['holds']}" for k, c in enumerate(y["columns"], 1)]
+            out.append(f"- in every row: column 1 is the group, column 2 the kind of work, column {t['wide']} has one line for each thing of the row (\"**name**：what will be reached\"), the time column one line for each of these lines")
             start = next((k for k in range(1, len(t["open"]) - 1) if t["open"][k][0] and not t["open"][k + 1][0]), 0)
             alone = next((k for k in range(len(t["open"]) - 1, 0, -1) if t["open"][k][0] and (k + 1 == len(t["open"]) or t["open"][k + 1][0])), start or 1)
             for g in y["table"]:
@@ -540,7 +542,7 @@ def edit(blob: bytes, names: list[str], main: list[str], facts: list[dict], requ
         texts = [q[1] for n in range(1, len(d.s.pages) + 1) for q in d.spots(n)]
         whole = same("\n".join(texts))
         return {("gone", n) for n in names if same(n) not in whole} | {("ban", w) for t in texts for ban in bans if (w := ban(t))}
-    past, tried, open_, r, asked = [], [], [], 0, ""
+    past, tried, open_, r, asked, before_ = [], [], [], 0, "", None
     for r in range(1, EDITS + 1):
         seen, full = look(d.blob) if look else "", spills(d.blob, own)
         q = (f"Request of the person:\n{request}\n\nMain things: {'、'.join(main) or 'not said'}\n\n{H.view(d)}" + (f"\n\nSomebody who saw the pictures of the pages says:\n{seen}" if seen else "")
@@ -555,8 +557,9 @@ def edit(blob: bytes, names: list[str], main: list[str], facts: list[dict], requ
             break
         open_ = [str(x).strip()[:160] for x in got.get("open") or [] if str(x).strip()] if isinstance(got.get("open"), list) else []
         calls = [c for c in got.get("calls") or [] if isinstance(c, dict) and c.get("tool")][:12]
-        if not calls and not full:
+        if not calls and not full or calls and calls == before_:
             break
+        before_ = calls
         if not calls:
             past.append("you sent no calls, and there are still words that do not fit")
             continue
