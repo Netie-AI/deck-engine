@@ -103,6 +103,19 @@ def test_the_figures_of_the_finished_review_deck_are_the_boq():
     assert all(r["p"] == round(r["a"] / total * 100, 1) for r in t["rows"])
 
 
+def test_the_figures_of_the_finished_rollout_deck_are_the_plan():
+    import docx
+    d = DEMOS / "g-rollout"
+    plan = [[c.text for c in r.cells] for r in docx.Document(d / "files/Quillboard_rollout_plan.docx").tables[0].rows][1:]
+    s = json.loads((d / "golden.json").read_text("utf-8"))["slides"]
+    users, live = [int(r[1]) for r in plan], 0
+    assert s[2]["blocks"][0]["categories"] == [r[0] for r in plan] and s[2]["blocks"][0]["series"][0]["values"] == users
+    for r, x in zip(plan, s[2]["blocks"][1]["rows"], strict=True):
+        live += int(r[1])
+        assert (x["o"], str(x["u"]), x["w"], x["g"], x["r"]) == (*r[:4], live)
+    assert [i["value"] for i in s[1]["blocks"][0]["items"]] == [str(len(plan)), str(sum(users)), "240", str(sum(users) - 240)] and s[4]["blocks"][0]["items"][1]["value"] == str((sum(users) - 240) * 14)
+
+
 def test_the_pack_holds_words_papers_and_finished_pages():
     z = zipfile.ZipFile(io.BytesIO(PB.pack()))
     names = z.namelist()
@@ -124,7 +137,7 @@ def web(tmp_path, monkeypatch):
 
 def done(c, r):
     j = r.json()["job"]
-    for _ in range(600):
+    for _ in range(1500):                                         # a check, not a clock: five minutes on a busy computer
         x = c.get(f"/api/work/jobs/{j}").json()
         if x["state"] != "running":
             assert x["state"] == "done", x

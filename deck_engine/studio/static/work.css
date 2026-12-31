@@ -106,7 +106,7 @@
 .vlist button { position: relative; } .viewer.typing { grid-template-columns: 168px minmax(0, 1fr) 460px; } .vlist .no { position: absolute; right: 4px; bottom: 4px; font-size: 11.5px; line-height: 16px; padding: 0 5px; border-radius: 8px; background: rgba(0, 0, 0, .55); color: #fff; } .vlist button.over { outline: 3px solid var(--accent); outline-offset: 1px; }
 .gridbox { overflow-x: auto; margin-top: 6px; } .grid { border-collapse: collapse; width: 100%; font-size: 12.5px; } .grid th { text-align: left; font-weight: 500; color: var(--muted, #777); padding: 2px 4px; white-space: nowrap; } .grid td { padding: 2px; white-space: nowrap; } .grid .field { min-width: 72px; padding: 4px 6px; font-size: 13px; }
 .lines { display: grid; gap: 8px; } .line { display: grid; gap: 2px; } .line .field { font-size: 13px; } .savebar { position: sticky; top: -16px; z-index: 1; background: var(--bg); padding: 8px 0; display: flex; gap: 8px; }
-@media (max-width: 900px) { .cards3 { grid-template-columns: minmax(0, 1fr); } .thumbs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .viewer { grid-template-columns: 1fr; grid-template-rows: 54px auto minmax(0, 1fr) auto; } .vlist { display: none; } .kv { grid-template-columns: 1fr; } .head2 { padding: 8px 14px 8px 54px; } .work .app > .main { padding-top: 0; } .wrap { padding: 56px 16px 40px; } .thread2 > div { padding: 18px 16px; } .dock2 { padding: 0 12px 12px; } .viewer .head2 { padding-left: 14px; } }
+@media (max-width: 900px) { .cards3 { grid-template-columns: minmax(0, 1fr); } .thumbs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .viewer { grid-template-columns: 1fr; grid-template-rows: auto auto minmax(0, 1fr) auto; } .vlist { display: none; } .kv { grid-template-columns: 1fr; } .head2 { padding: 8px 14px 8px 54px; } .work .app > .main { padding-top: 0; } .wrap { padding: 56px 16px 40px; } .thread2 > div { padding: 18px 16px; } .dock2 { padding: 0 12px 12px; } .viewer .head2 { padding-left: 14px; flex-wrap: wrap; } .viewer .head2 h1 { flex: 1 0 60%; } .viewer .head2 .sp { display: none; } }
 .work [hidden] { display: none !important; }
 
 /* the playbook */
@@ -142,3 +142,4 @@
 .more2 { margin-top: 20px; } .more2 > summary { font-weight: 500; }
 @media (max-width: 520px) { .ck-job { grid-template-columns: minmax(0, 1fr); } .ck-go .btn { width: 100%; } }
 @media (max-width: 700px) { .ck-keys { grid-template-columns: minmax(0, 1fr); } .ck-say { min-height: 0; } }
+@media (max-width: 720px) { .tabs2 { overflow-x: auto; scrollbar-width: none; } .tabs2 button { flex: none; white-space: nowrap; } .sect2 { flex-wrap: wrap; } .sect2 h2 { white-space: nowrap; } .sect2 > .muted.small { order: 9; flex-basis: 100%; } }

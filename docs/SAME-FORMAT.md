@@ -49,6 +49,8 @@ A wish about a finished file is done in the file. Nothing is written again, so w
 | Tool | Does |
 |---|---|
 | `words` | other words in one place, the look stays |
+| `lines` | many whole lines at once: another language, shorter, another tone |
+| `look` | bold, colour, size, the colour behind a line, a box, a row or a column; the words stay |
 | `line` | a line or a smaller sub line in a box, a card or a cell: add, set, drop |
 | `row` | a table row: add, set, drop; a new row joins the merged group it follows, or starts a group of its own |
 | `card` | a card in a lane: add, set, drop, move; the cards share the width again |

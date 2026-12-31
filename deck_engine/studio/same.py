@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import any_sample, crunch, deck_like, pace, sheet_like, spend
@@ -132,8 +132,9 @@ def _key(p: dict, skip=()) -> str:
     return hashlib.sha1(json.dumps([p.get("about"), [f["sha"] for f in _papers(p, skip)]], ensure_ascii=False).encode()).hexdigest()
 
 
-def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
-    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already."""
+def add_file(store: Path, pid: str, name: str, path: Path, think: bool = True) -> dict:
+    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already.
+    think=False: the index is made by rules, no model is asked (the papers of an example have to be there at once)."""
     d = _dir(store, "projects", pid)
     if Path(name).suffix.lower() in crunch.TABLES and (path.stat().st_size > MAX_PAPER or crunch.big(path := _named(path, name))):
         parts, bad = [(name, None)], []
@@ -164,7 +165,7 @@ def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
     try:
         from .project_space import index_same
         with spend.inside(f"papers-{secrets.token_hex(6)}", "chat papers", pid):        # an upload is no job of a lane, and reading it asks the model
-            index_same(d)
+            index_same(d, think)
     except Exception:
         pass
     return {"added": added, "skipped": bad}
@@ -405,8 +406,9 @@ def _texts(d: Path, p: dict) -> list[tuple[str, str]]:
     return [x for x in out if x[1].strip()]
 
 
-def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None, *, skip=()) -> dict:
-    """known: lines of memory for the writer. more: kept in run.json with the run. skip: file ids left out of this make."""
+def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None, *, skip=(), how: dict | None = None) -> dict:
+    """known: lines of memory for the writer. more: kept in run.json with the run. skip: file ids left out of this make.
+    how: what the knowledge shelf gives to this request (know/use.py), its facts beside those of the papers."""
     d, sd = _dir(store, "projects", pid), _dir(store, "samples", x.sample)
     s, t0, record = _read(sd / "sample.json", {}), time.time(), []
     p = _read(d / "project.json", {})
@@ -418,12 +420,21 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     if PP.fits(blob, papers, x.request, s.get("kind") or ""):
         return PP.into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more)
     ask = _asker(record, log)
-    facts = read_facts(store, pid, log, record, skip=skip)
+    from .know import use as KU
+    try:
+        facts = read_facts(store, pid, log, record, skip=skip)
+    except SameError:
+        if not how:
+            raise
+        facts = []                                  # the process alone is the content
     files = _texts(d, p)
+    if how:
+        facts = facts + how["facts"]
+        files = files + [KU.text(how)] if s["kind"] == "doc" else files
     from . import same_form as SF
     from . import same_learn as L
     x = x.model_copy(update={"lang": SF.lang_of("\n".join(t for _, t in files), x.request)})
-    want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
+    want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + (f"\n{KU.RULE[x.lang]}" if how else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
     mine = pics = []
     if s["kind"] != "sheet":
         mine = [q for q in p["pictures"] if q["use"] and not any(f["id"] == q["file"] and f.get("role") == "sample" for f in p["files"])][:40]

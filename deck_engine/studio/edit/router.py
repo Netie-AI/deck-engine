@@ -10,10 +10,11 @@ from urllib.parse import quote
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from . import EditError, go, open_file, path, recent, state, step, view
+from . import KINDS, EditError, go, open_file, path, recent, state, step, view
 
 log = logging.getLogger("deck-studio")
-MIME = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+MIME = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}
 MOST = 120 * 1024 * 1024
 
@@ -45,7 +46,6 @@ def build(store: Callable[[], Path], static: Path) -> APIRouter:
 
     @r.get("/api/edit")
     def files():
-        from . import KINDS
         return {"files": recent(store()), "kinds": {k.name: list(k.exts) for k in KINDS.values()}}
 
     @r.post("/api/edit")
@@ -89,8 +89,9 @@ def build(store: Callable[[], Path], static: Path) -> APIRouter:
     @r.get("/api/edit/{eid}/file")
     def download(eid: str):
         f, m = say(lambda: path(store(), eid))
-        return Response(f.read_bytes(), media_type=MIME.get(m["ext"], f"image/{m['ext'].replace('jpg', 'jpeg')}"),
-                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(m['name'])}", "Cache-Control": "no-store"})
+        k = KINDS[m["kind"]]
+        blob, name, mime = say(lambda: k.out(f, m)) if k.out else (f.read_bytes(), m["name"], MIME.get(m["ext"], "application/octet-stream"))
+        return Response(blob, media_type=mime, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}", "Cache-Control": "no-store"})
 
     for add in more:
         add(r, store, say)

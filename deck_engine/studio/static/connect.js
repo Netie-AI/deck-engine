@@ -113,9 +113,9 @@ function keyCard(prov, o = {}) {
     if (!r.ok) (BOX.map((s) => (wrong[s] ? cells[s].box : null)).find(Boolean) || btn).focus();
   }
   const start = () => { if (busy) return; const keys = Object.fromEntries(BOX.map((s) => [s, cells[s].box.value.trim()]).filter(([, v]) => v)); if (Object.keys(keys).length) run({ keys, paste: spare.join(" ") }); else if (x.key_set) run({}); else cells.free.box.focus(); };
-  const steps = h("details", { open: !x.key_set }, h("summary", {}, L("没有 key？三步拿到", "No key yet? Three steps")), steps3());
+  const steps = h("details", { open: !x.key_set && !o.home }, h("summary", {}, L("没有 key？三步拿到", "No key yet? Three steps")), steps3());
   card.append(h("div", { class: "rh" }, h("b", {}, L("连接昇腾模型", "Connect the Ascend models")), badge), lead,
-    h("form", { onsubmit: (e) => { e.preventDefault(); start(); } }, h("div", { class: "ck-keys" }, BOX.map((s) => cells[s].el), cells.key.el), h("div", { class: "ck-go" }, btn)), out, found, steps,
+    h("form", { "data-guide": "key", onsubmit: (e) => { e.preventDefault(); start(); } }, h("div", { class: "ck-keys" }, BOX.map((s) => cells[s].el), cells.key.el), h("div", { class: "ck-go" }, btn)), out, found, steps,
     h("p", { class: "small muted" }, L("key 只存在这台电脑上，不会显示，也不会发给别人。公司内容只发给昇腾模型。", "Keys stay on this computer and are never shown. Company content goes to the Ascend models only."), o.home && !S.home.ai.ready ? [" ", L("没有 key 也能先做海报、短片、现成应用和看成品。", "Without a key, posters, films, ready-made apps and finished examples work already.")] : null));
   show();
   return card;
