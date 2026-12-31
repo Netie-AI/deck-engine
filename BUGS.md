@@ -141,3 +141,4 @@ No security holes, keys or customer data here.
 - [fixed: tests/test_plan_sort.py::test_a_head_in_new_words_is_not_a_lost_row] 2026-12-31 deck_engine/studio/deck_like.py | head-counted-as-row | a table whose head got new words always failed with "table dropped rows"
 - [open] 2026-12-31 deck_engine/studio/same_fidelity.py | score-is-look-only | the fidelity score says how like the sample a page looks; an unusable page and one a person accepted differ by two points, so no loop should steer by it alone
 - [open] 2026-12-31 deck_engine/studio/plan_pack.py | dead-model-path | the old path that let the model fill slots by number is only reached by tests/test_plan_live*.py since plan_sort; delete both together
+- [open] 2026-12-31 deck_engine/studio/same.py:995 | openapi-500 | GET /openapi.json answers 500: the request model Vary is a class inside a function, so pydantic cannot find it by name. Pages do not use it

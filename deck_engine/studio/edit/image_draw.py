@@ -363,7 +363,7 @@ def _tile(im, tile, m, ss=1):
 def _write(rows, w, h, font, bold, size, halo=0.0, level=True):
     """Letters [(letter, x, y of the line it stands on)] as masks of w x h: (edge or None, letters, how much finer they are than w x h).
     Pillow sets a letter on whole pixels, the browser on parts of one: so they are written large and brought down."""
-    ss = 4 if w * h < 1.5e6 else 2 if w * h < 8e6 else 1
+    ss = 1 if size > 150 or w * h > 8e6 else 2 if size > 70 or w * h > 1.5e6 else 4             # a large letter loses nothing on a whole pixel
     fill, line = Image.new("L", (w * ss, h * ss)), Image.new("L", (w * ss, h * ss)) if halo else None
     df, dl = ImageDraw.Draw(fill), ImageDraw.Draw(line) if halo else None
     for c, x, y in rows:

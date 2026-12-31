@@ -339,7 +339,7 @@ def test_light_for_a_part_leaves_the_rest_alone(tmp_path):
 
 
 def test_lines_break_as_a_reader_expects():
-    q = {"kind": "text", "size": 20, "font": "hei", "bold": False, "align": "left", "w": 20 * 6.7, "text": "机房门口，请不要放东西。Cable tray extraordinarily"}
+    q = {"kind": "text", "size": 20, "font": "hei", "bold": False, "align": "left", "w": 20 * 6.7, "text": "机房门口请看，不要放东西。Cable tray extraordinarily"}
     rows = D.lay(q)["rows"]
     assert not any(r[0] in "，。" for r in rows) and "".join(rows).replace(" ", "") == q["text"].replace(" ", "")
     assert "Cable" in " ".join(rows) and max(len(D.lay({**q, "w": 0, "text": r})["rows"]) for r in rows) == 1
@@ -356,6 +356,15 @@ def test_the_slide_has_shapes_of_powerpoint(tmp_path):
     assert "机房现场，请看右边的门：Door 3" in [s.text_frame.text for s in sh if s.has_text_frame]
     box, k = sh[2], 6858000 / 1000
     assert abs(box.left - ((12192000 - 1600 * k) / 2 + 1600 * .77 * k)) < 3 and abs(box.width - 1600 * .16 * k) < 3
+
+
+def test_on_a_slide_and_on_in_the_slide_editor_when_there_is_one(web, monkeypatch):
+    i = web.post("/api/edit?filename=a.png", content=P.blob(P.room(300, 200)[0])).json()["id"]
+    monkeypatch.delitem(edit.KINDS, "slides", raising=False)
+    assert web.post(f"/api/edit/{i}/image/slide").json() == {"id": None}
+    monkeypatch.setitem(edit.KINDS, "slides", edit.Kind("slides", ("pptx",), lambda p, q: {}, None))
+    j = web.post(f"/api/edit/{i}/image/slide").json()["id"]
+    assert web.get(f"/api/edit/{j}").json()["name"] == "a.pptx" and web.get(f"/api/edit/{j}/file").content[:2] == b"PK"
 
 
 def test_the_download_says_its_name_and_kind(web):
