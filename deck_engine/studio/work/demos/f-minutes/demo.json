@@ -7,5 +7,8 @@
  "answers": [],
  "then": [
   "待办再做一张 Excel 表"
- ]
+ ],
+ "title_en": "Recording text to minutes",
+ "say_en": "write the minutes",
+ "about_en": "A meeting transcript becomes minutes with decisions, owners and dates"
 }

@@ -8,5 +8,8 @@
  "then": [
   "这个项目最大的风险是什么？",
   "把风险和责任人做成 Excel 台账"
- ]
+ ],
+ "title_en": "Project papers to a review deck",
+ "say_en": "make a dtrb review deck",
+ "about_en": "Contract, lists, SOW, survey, minutes and risks in one drop; a delivery review deck comes out"
 }

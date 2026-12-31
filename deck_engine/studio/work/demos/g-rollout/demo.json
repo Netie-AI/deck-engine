@@ -4,7 +4,15 @@
  "make": "deck",
  "about": "A plan, a tracker and a mail thread become a short deck that ends with the decisions to take",
  "project": "Quillboard rollout",
- "answers": ["Show both dates as open"],
- "then": ["another look", "write a one page Word note with the three decisions"],
- "lang": "en"
+ "answers": [
+  "Show both dates as open"
+ ],
+ "then": [
+  "another look",
+  "write a one page Word note with the three decisions"
+ ],
+ "lang": "en",
+ "title_zh": "上线进度给赞助人",
+ "say_zh": "给 Tobias 做几页胶片，讲 Quillboard 上线、6 个办公室，现在到哪、要他定什么。写短一点",
+ "about_zh": "一份计划、一张进度表和一串邮件，变成一份短胶片，最后列出要定的事"
 }

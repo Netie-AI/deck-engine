@@ -6,5 +6,8 @@
  "answers": [],
  "then": [
   "只看外包"
- ]
+ ],
+ "title_en": "A list of hours to a workbook and dashboard",
+ "say_en": "analyse this year's hours by team, where they grew, as a workbook",
+ "about_en": "A timesheet becomes Excel with live formulas and a dashboard; every figure matches the SQL"
 }

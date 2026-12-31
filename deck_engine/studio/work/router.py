@@ -414,7 +414,11 @@ def build(store, pool, render) -> APIRouter:
         out = []
         for d in sorted(DEMOS.glob("*/demo.json")):
             x = json.loads(d.read_text("utf-8"))
-            out.append({"id": d.parent.name, **{k: x.get(k) for k in ("title", "say", "make", "about", "answers", "then", "project")}, "lang": x.get("lang") or "zh", "title_en": IN_ENGLISH.get(d.parent.name) or x["title"], "files": [f.name for f in sorted((d.parent / "files").glob("*"))], "finished": (d.parent / "golden.json").is_file()})
+            lang = x.get("lang") or "zh"
+            out.append({"id": d.parent.name, **{k: x.get(k) for k in ("title", "say", "make", "about", "answers", "then", "project")}, "lang": lang,
+                        "title_en": x.get("title_en") or IN_ENGLISH.get(d.parent.name) or x["title"], "say_en": x.get("say_en") or x["say"], "about_en": x.get("about_en") or x.get("about") or "",
+                        "title_zh": x.get("title_zh") or x["title"], "say_zh": x.get("say_zh") or x["say"], "about_zh": x.get("about_zh") or x.get("about") or "",
+                        "files": [f.name for f in sorted((d.parent / "files").glob("*"))], "finished": (d.parent / "golden.json").is_file()})
         return out
 
     @r.post("/api/work/demos/{did}")
@@ -435,7 +439,7 @@ def build(store, pool, render) -> APIRouter:
                 ids += [a["id"] for a in run(same.add_file, c["pid"], f.name, q)["added"]]
             finally:
                 q.unlink(missing_ok=True)
-        return {**c, "say": x["say"], "files": ids}
+        return {**c, "say": x["say"], "say_en": x.get("say_en") or x["say"], "say_zh": x.get("say_zh") or x["say"], "files": ids}
 
     # ---- the playbook: every case with its words, papers and finished file (playbook/cases.json is the one source)
     def cases() -> dict:

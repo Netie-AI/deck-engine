@@ -37,7 +37,13 @@ function foundView(x, open, change) {
 
 /** The card. o.home: on the front page, where it goes once the person moves on. prov: the answer of /api/providers. */
 function keyCard(prov, o = {}) {
-  const one = (p) => p.providers.find((q) => q.kind === "ascend"), card = h("section", { class: "res ck", "aria-label": L("连接昇腾模型", "Connect the Ascend models") }), out = h("div", { "aria-live": "polite" }), found = h("div");
+  const one = (p) => p.providers.find((q) => q.kind === "ascend");
+  if (o.home && o.compact && !o.open && one(prov) && one(prov).key_set && one(prov).checked) {
+    const chip = h("button", { class: "key-chip", type: "button", "data-guide": "key-link" }, h("span", { class: "dot ok" }), L("模型已连上", "Model connected"), h("span", { class: "muted small" }, L("点开改 key", "Press to change keys")));
+    chip.onclick = () => { const n = chip.parentNode; if (n) n.replaceChildren(keyCard(prov, { home: true, compact: true, open: true })); };
+    return chip;
+  }
+  const card = h("section", { class: "res ck" + (o.compact ? " ck-home" : ""), "aria-label": L("连接昇腾模型", "Connect the Ascend models") }), out = h("div", { "aria-live": "polite" }), found = h("div");
   let x = one(prov), other = !!prov.active && prov.active !== "ascend", busy = false, spare = [], tried = x.tried || [], wrong = {};      // wrong: box -> what is the matter with the key that stands in it
   const btn = h("button", { class: "btn", type: "submit" }), badge = h("span", { class: "badge", role: "status" }), lead = h("p", { class: "ck-lead" });
   const BOX = ["free", "def", "max"], saved = (s) => !!(x.slots && x.slots[s]), cells = {};

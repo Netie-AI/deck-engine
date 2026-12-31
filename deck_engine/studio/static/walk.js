@@ -11,7 +11,12 @@
   };
   const named = (t) => String(t || "").split(/(\[\[.+?\]\])/).map((x) => (x.startsWith("[[") ? h("b", { class: "ctl" }, x.slice(2, -2)) : x));
   const shown = (n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
-  const find = (name) => [...document.querySelectorAll(`[data-guide="${name.split("@")[0]}"]`)].filter(shown).pop() || null;
+  const find = (name) => {
+    const all = [...document.querySelectorAll(`[data-guide="${name.split("@")[0]}"]`)];
+    const hit = all.filter((x) => shown(x) || x.closest("#side") || x.closest(".side")).pop() || null;
+    if (hit && hit.closest(".sh-more-list") && hit.closest(".sh-more-list").hidden && window.dsShell && window.dsShell.openMore) window.dsShell.openMore();
+    return hit && (shown(hit) || hit.closest(".sh-more-list")) ? hit : all.filter(shown).pop() || hit;
+  };
   let G = null, state = null, cur = null, painted = "";
   const page = () => (location.pathname.startsWith("/edit") ? "edit" : location.pathname.startsWith("/knowledge") ? "know" : "");
   async function mark(x) { try { state = await (await fetch("/api/work/guide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(x) })).json(); } catch (e) { /* the light still works */ } }

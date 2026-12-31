@@ -26,7 +26,7 @@
      "zh": "改好了。想整份换一种设计，点 [[换个样子]]，字和数字不变。", "en": "Changed. For another design of the whole deck press [[Another look]]. Words and figures stay.",
      "wait": {"zh": "正在换，大约半分钟。", "en": "Changing the design, about half a minute."}}]},
   {"id": "take", "zh": "核对、带走、给同事", "en": "Check it, take it, pass it on",
-   "end": {"zh": "做好的文件都在这台电脑上，随时在 [[成果和模板]] 里找。", "en": "Your files stay on this computer. Find them under [[Results and templates]]."},
+   "end": {"zh": "做好的文件都在这台电脑上，随时在 [[成果]] 里找。", "en": "Your files stay on this computer. Find them under [[Results]]."},
    "steps": [
     {"page": "deck", "light": ["used"], "done": {"click": "used"},
      "zh": "先核对。用了哪些资料都列在这里，点 [[打开]] 看原文。", "en": "Check first. The papers it used are listed here. Press [[Open]] to read one."},
@@ -36,7 +36,7 @@
      "zh": "下个月还要做一份？点 [[存成做法]]。", "en": "The same again next month? Press [[Save as a recipe]].",
      "say": {"recipe-save": {"zh": "名字可以改。点 [[存]]。", "en": "Change the name if you like. Press [[Save]]."}}},
     {"light": ["export", "nav-library"], "done": {"click": "export"},
-     "zh": "点 [[成果和模板]]，文件和做法都在里面。", "en": "Press [[Results and templates]]. Files and recipes are in there.",
+     "zh": "点 [[成果]]，文件和做法都在里面。", "en": "Press [[Results]]. Files and recipes are in there.",
      "say": {"export": {"zh": "点 [[导出给同事]]。只带做法，不带你的内容。", "en": "Press [[Export]] and give it to a colleague. It holds the way of working, none of your content."}}}]},
   {"id": "project", "zh": "用项目，不用重复交代", "en": "Projects: explain it once",
    "end": {"zh": "下次开会前，在项目里说一句「出这周的」就行。", "en": "Before the next meeting, say \"this week's report\" inside the project."},
@@ -93,9 +93,9 @@
      "zh": "点 [[用量]]，再点 [[比一比我的 key]]。", "en": "Press [[Usage]], then [[Compare my keys]].",
      "bare": {"zh": "连上模型后，在 [[用量]] 里点 [[比一比我的 key]]。", "en": "Once a model is connected, press [[Compare my keys]] under [[Usage]]."},
      "expect": {"zh": "测试价目上配额应为 0。", "en": "Quota on the test price list is 0."}},
-    {"page": "know", "light": ["know-example", "know-drop", "nav-knowledge"], "done": {"click": "know-example"}, "model": true,
+    {"page": "know", "light": ["know-example", "know-drop"], "done": {"click": "know-example"}, "model": true,
      "zh": "点 [[用虚构的示例试一下]]，再问一句。", "en": "Press [[Try the invented example]], then ask one question.",
-     "bare": {"zh": "连上模型后，打开 [[知识]]，点 [[用虚构的示例试一下]]。", "en": "Once a model is connected, open [[Knowledge]] and press [[Try the invented example]]."},
+     "bare": {"zh": "连上模型后，在项目里打开 [[知识]]，点 [[用虚构的示例试一下]]。", "en": "Once a model is connected, open [[Knowledge]] in Projects and press [[Try the invented example]]."},
      "expect": {"zh": "问「交付评审要哪些资料」。须有勘察报告、备件清单、吊装许可。", "en": "Ask which papers a delivery review needs. Survey, spare-parts list, lift permit."}}]}
  ],
  "hints": {
