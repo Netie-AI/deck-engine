@@ -4,11 +4,15 @@ import base64
 import io
 import json
 import math
+import os
 import random
 import re
 import shutil
+import socket
+import threading
 import time
 import zipfile
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -506,3 +510,140 @@ def test_sixty_slides_open_in_time(tmp_path):
     v = S.view(tmp_path / "big.pptx", {})
     S.view(tmp_path / "big.pptx", {"s": ",".join(str(s["id"]) for s in v["slides"][:8])})
     assert len(v["slides"]) == 60 and time.time() - t < 3
+
+
+# ------------------------------------------------------------------ in a real browser
+
+def _chrome(p):
+    for c in ("chrome", "msedge", None):
+        try:
+            return p.chromium.launch(channel=c, args=["--no-sandbox"])
+        except Exception:                                   # the next one
+            continue
+    if os.environ.get("CI"):
+        pytest.fail("no browser on CI")
+    pytest.skip("no Chrome or Edge on this computer")
+
+
+@pytest.fixture
+def page(tmp_path):
+    import uvicorn
+    from fastapi.staticfiles import StaticFiles
+    from playwright.sync_api import sync_playwright
+    static = Path(D.__file__).parents[1] / "static"
+    app = FastAPI()
+    app.include_router(router.build(lambda: tmp_path, static))
+    app.mount("/static", StaticFiles(directory=static))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(.05)
+    eid = edit.open_file(tmp_path, "搬迁.pptx", deck(tmp_path / "v.pptx").read_bytes())["id"]
+    try:
+        with sync_playwright() as p:
+            b = _chrome(p)
+            g = b.new_context(viewport={"width": 1366, "height": 768}, locale="zh-CN").new_page()
+            g.wrong = []
+            g.on("pageerror", lambda e: g.wrong.append(str(e)))
+            g.goto(f"http://127.0.0.1:{port}/edit/#/{eid}")
+            g.locator(".se-live .sl").wait_for()
+            g.idle = lambda: (g.wait_for_timeout(60), g.wait_for_function("!ed.busy && !SX.loading && !SX.nudge.es && !SX.follow"))
+            g.prs = lambda: (g.idle(), Presentation(edit.path(tmp_path, eid)[0]))[1]
+            yield g
+            assert not g.wrong, g.wrong
+            b.close()
+    finally:
+        server.should_exit = True
+
+
+def spot_(g, x, y):
+    b = g.locator(".se-sheet").bounding_box()
+    return b["x"] + x * b["width"] / 1280, b["y"] + y * b["height"] / 720
+
+
+def drag(g, a, b, drop=True):
+    g.mouse.move(*spot_(g, *a))
+    g.mouse.down()
+    g.mouse.move(*spot_(g, *b), steps=8)
+    if drop:
+        g.mouse.up()
+
+
+def by_name(prs, n, name):
+    return next(x for x in prs.slides[n].shapes if x.name == name)
+
+
+def test_in_the_browser_move_type_chinese_table_and_slides(page):
+    g = page
+    drag(g, (150, 425), (147, 520), drop=False)
+    assert g.locator(".gd i").count() >= 1, "a guide is shown where it snaps"
+    g.mouse.up()
+    s = by_name(g.prs(), 0, "from")
+    assert (s.left, s.top) == (100 * PX, 495 * PX), "3 units off the edge of the box above: it takes the edge"
+    # typing, half a word on the way
+    g.mouse.dblclick(*spot_(g, 250, 165))
+    g.wait_for_function("!!SX.typing")
+    g.keyboard.press("End")
+    ime = g.context.new_cdp_session(g)
+    ime.send("Input.imeSetComposition", {"text": "ni hao", "selectionStart": 6, "selectionEnd": 6})
+    g.keyboard.press("Escape")                              # leaves the word, not the box
+    n = g.evaluate("ed.m.now")
+    ime.send("Input.imeSetComposition", {"text": "ni hao", "selectionStart": 6, "selectionEnd": 6})
+    ime.send("Input.insertText", {"text": "你好"})
+    assert g.evaluate("ed.m.now") == n, "nothing is saved while a word is half written"
+    g.keyboard.press("Escape")
+    got = runs(by_name(g.prs(), 0, "words"))
+    assert "".join(r[0] for r in got).endswith("台设备你好") and got[0] == ("第一阶段：", True, 16, "C00000", "30") and got[-1][1:] == (False, 16, "333333", "30")
+    g.keyboard.press("Control+z")
+    assert by_name(g.prs(), 0, "words").text_frame.text == "第一阶段：准备 3 台设备"
+    # everything marked and typed over keeps the look
+    g.mouse.dblclick(*spot_(g, 250, 165))
+    g.wait_for_function("!!SX.typing")
+    g.keyboard.press("Control+a")
+    g.keyboard.type("new")
+    g.keyboard.press("Escape")
+    assert runs(by_name(g.prs(), 0, "words")) == [("new", True, 16, "C00000", "30")]
+    # a cell, Tab, a row
+    g.locator(".th").nth(1).click()
+    g.idle()
+    g.mouse.click(*spot_(g, 400, 120))
+    g.wait_for_timeout(500)
+    g.mouse.click(*spot_(g, 400, 120))
+    g.wait_for_function("!!SX.typing")
+    g.keyboard.type("改了")
+    g.keyboard.press("Tab")
+    g.keyboard.type("下一格")
+    g.keyboard.press("Escape")
+    g.idle()
+    g.locator(".tb", has_text="行列").click()
+    g.locator(".mi", has_text="下面加一行").click()
+    t = next(x for x in g.prs().slides[1].shapes if x.has_table).table
+    assert [c.text for c in t.rows[0].cells] == ["r0c0", "r0c1改了", "r0c2下一格"] or [c.text for c in t.rows[0].cells] == ["r0c0", "改了", "下一格"]
+    assert len(t.rows) == 5
+    # slides by hand
+    ids = [s.slide_id for s in g.prs().slides]
+    a, b = (g.locator(".th").nth(i).bounding_box() for i in (0, 2))
+    g.mouse.move(a["x"] + 60, a["y"] + 30)
+    g.mouse.down()
+    g.mouse.move(b["x"] + 60, b["y"] + b["height"] - 6, steps=8)
+    g.mouse.up()
+    assert [s.slide_id for s in g.prs().slides] == [ids[1], ids[2], ids[0], ids[3]]
+    g.keyboard.press("Control+z")
+    assert [s.slide_id for s in g.prs().slides] == ids
+
+
+def test_in_the_browser_a_shape_in_a_turned_group_stays_under_the_mouse(page):
+    g = page
+    g.mouse.click(*spot_(g, 720, 260))
+    g.wait_for_timeout(500)
+    g.mouse.click(*spot_(g, 720, 260))
+    assert g.evaluate("[SX.into !== null, SX.sel.length]") == [True, 1], "the first click takes the group, the second what is in it"
+    hull = lambda: g.evaluate("SX.hull(SX.chosen()[0])")      # noqa: E731
+    was = hull()
+    drag(g, (720, 260), (800, 300))
+    g.idle()
+    now = hull()
+    assert [round(now[k] - was[k]) for k in "xyrb"] == [80, 40, 80, 40], "drawn again from the file it stands where it was let go"

@@ -18,6 +18,9 @@ SX.type = (e, td, ev) => {
   SP.all(".p", tx).forEach((p) => SP.all("[data-r]", p).forEach((r) => { if (!r.dataset.o) r.dataset.o = `${p.dataset.p}.${r.dataset.r}`; }));
   const k = e.dataset.k; SX.typing = { e, k, tx, td: td || null, r: td ? +td.dataset.r : null, c: td ? +td.dataset.c : null, slide: SX.cur, fs: +(tx.closest(".t") && tx.closest(".t").dataset.fs || 1), size: [tx.offsetWidth, tx.offsetHeight], ime: false };
   SX.sel = [k]; SX.cell = td ? { k, r0: SX.typing.r, c0: SX.typing.c, r1: SX.typing.r, c1: SX.typing.c } : null;
+  // When everything is marked and typed over, the browser drops the runs: the bare words then look like the first run, and are saved as it
+  const lead = SP.q("[data-o],[data-end]", tx), firsts = {}; SP.all("[data-o]", tx).forEach((n) => { n.style.fontWeight = n.style.fontWeight || "400"; n.style.fontStyle = n.style.fontStyle || "normal"; const q = n.dataset.o.split("."); firsts[q[0]] = firsts[q[0]] || q.map(Number); }); SX.typing.firsts = firsts; SX.typing.base = Object.values(firsts)[0] || null;
+  if (lead) [tx, ...SP.all(".p", tx)].forEach((n) => { const own = n !== tx && SP.q("[data-o],[data-end]", n) || lead; ["fontSize", "fontFamily", "color", "fontWeight", "fontStyle"].forEach((k) => { if (own.style[k]) n.style[k] = own.style[k]; }); });
   tx.contentEditable = "true"; tx.spellcheck = false; tx.setAttribute("role", "textbox"); tx.setAttribute("aria-label", sl("正在写", "Typing")); tx.classList.add("typing"); e.classList.add("typing"); tx.focus({ preventScroll: true });
   SX.typing.was = JSON.stringify(readText(tx));
   tx.oncompositionstart = () => { if (SX.typing) SX.typing.ime = true; }; tx.oncompositionend = () => { if (SX.typing) SX.typing.ime = false; };
@@ -30,8 +33,8 @@ SX.type = (e, td, ev) => {
 /** The words as they stand, with where each piece came from. */
 function readText(tx) {
   const out = [], loose = [], num = (n) => { const o = n && n.dataset.o; return o ? o.split(".").map(Number) : null; };
-  const para = (nodes, p) => {
-    const runs = []; let last = null;
+  const T = SX.typing || SX.typed || {}, para = (nodes, p) => {
+    const runs = []; let last = p && (T.firsts || {})[p.dataset.p] || T.base || null;
     const walk = (n, run, set) => {
       if (n.nodeType === 3) { const t = n.nodeValue; if (t.replace(/\u200b/g, "")) runs.push({ r: num(run) || last, t: t.replace(/\u200b/g, ""), ...(set ? { set } : {}), ...(run && run.dataset.fld !== undefined && t === run.dataset.was ? { fld: true } : {}) }); return; }
       if (n.nodeType !== 1) return;
@@ -49,7 +52,7 @@ SX.readText = readText;
 
 /** Save what was typed. Nothing typed: nothing saved. */
 SX.commit = () => {
-  const t = SX.typing; if (!t) return null; SX.typing = null; const { tx, e } = t; tx.contentEditable = "false"; tx.classList.remove("typing"); e.classList.remove("typing"); tx.onpaste = tx.oninput = null; if (tx.contains(document.activeElement)) SX.main.focus({ preventScroll: true }); getSelection().removeAllRanges();
+  const t = SX.typing; if (!t) return null; SX.typed = t; SX.typing = null; const { tx, e } = t; tx.contentEditable = "false"; tx.classList.remove("typing"); e.classList.remove("typing"); tx.onpaste = tx.oninput = null; if (tx.contains(document.activeElement)) SX.main.focus({ preventScroll: true }); getSelection().removeAllRanges();
   const paras = readText(tx), empty = !tx.textContent.replace(/\u200b/g, "").trim(), fresh = SX.freshBox === t.k; SX.freshBox = null; SX.over_(); SX.bar();
   if (fresh && empty) { SX.sel = []; return SX.act({ do: "delete", ks: [t.k], slide: t.slide }, { typed: true }); }
   if (JSON.stringify(paras) === t.was) { if (SX.late) { SX.late = false; SX.refresh(null); } return null; }
@@ -127,9 +130,9 @@ SX.toggle = (k) => { const n = SX.lookNow(); return SX.format({ [k]: !(n && n[k]
 SX.harm = () => {
   const z = SX.z, bad = [], ink = [];
   SP.all(".s[data-k]", SX.slide).forEach((e) => {
-    const t = e.querySelector(":scope > .t"), tx = t && SP.q(".tx", t); if (!tx || !tx.textContent.trim()) return; const b = SX.box(e), c = getComputedStyle(t), vert = c.writingMode.startsWith("vertical"), px = parseFloat(getComputedStyle(SP.q(".p", tx)).fontSize), high = b.h - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom), wide = b.w - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight), over = vert ? tx.offsetWidth - wide : tx.offsetHeight - high, filled = e.dataset.open === undefined;
+    const t = e.querySelector(":scope > .t"), tx = t && SP.q(".tx", t); if (!tx || !tx.textContent.trim()) return; const b = SX.box(e), c = getComputedStyle(t), vert = c.writingMode.startsWith("vertical"), px = parseFloat(getComputedStyle(SP.q(".p", tx)).fontSize), high = b.h - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom), wide = b.w - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight), over = (vert ? tx.offsetWidth - wide : tx.offsetHeight - high) - px * .3, filled = e.dataset.open === undefined;
     const words = tx.textContent.trim().slice(0, 14), out = SX.hull(e);
-    if (over > Math.max(5, px * .45) && (filled || t.dataset.fit === "norm") || t.classList.contains("nw") && !vert && filled && tx.offsetWidth - wide > px * .6 || !vert && out.y + b.h / 2 + tx.offsetHeight / 2 > SX.doc.h + 4 && !b.rot && high > 0) bad.push({ k: e.dataset.k, kind: "tall", say: sl(`「${words}」放不下`, `"${words}" does not fit`) });
+    if (over > Math.max(5, px * .45) && (filled || t.dataset.fit === "norm") || t.classList.contains("nw") && !vert && !b.rot && (filled ? tx.offsetWidth - wide > px * .6 : out.x + tx.offsetWidth > SX.doc.w + px) || !vert && out.y + b.h / 2 + tx.offsetHeight / 2 > SX.doc.h + 4 && !b.rot && high > 0) bad.push({ k: e.dataset.k, kind: "tall", say: sl(`「${words}」放不下`, `"${words}" does not fit`) });
     if (!b.rot && !vert) { const r = document.createRange(); r.selectNodeContents(tx); const q = [...r.getClientRects()].filter((x) => x.width > 1); if (q.length) ink.push({ k: e.dataset.k, px: px * z, words, x: Math.min(...q.map((a) => a.left)), r: Math.max(...q.map((a) => a.right)), y: Math.min(...q.map((a) => a.top)), b: Math.max(...q.map((a) => a.bottom)) }); }
   });
   SP.all('.s[data-t="table"]', SX.slide).forEach((e) => { const t = SP.q("table", e), low = SX.hull(e).y + t.offsetHeight; if (low > SX.doc.h + 2) bad.push({ k: e.dataset.k, kind: "tab", say: sl("表格超出了页面底部", "The table runs past the bottom of the slide") }); });

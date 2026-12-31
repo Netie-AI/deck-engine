@@ -12,7 +12,7 @@ import io
 import re
 import shutil
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from pathlib import Path
 
 from fastapi import Body
@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, Response
 from . import EditError, kind, path, slides_chart, slides_draw as D, slides_more as M, slides_wish as W
 from .slides_draw import order, size, stamp
 from .slides_steps import Deck
-from .slides_zip import TYPES, P, Pack
+from .slides_zip import TYPES, P, Pack, known
 
 HTML: OrderedDict[str, str] = OrderedDict()                 # drawn slides; the key changes with everything they are drawn from
 TRUE = threading.Lock()                                     # one Office at a time
@@ -42,11 +42,14 @@ def drawn(pack: Pack, part: str, main: str, page: int, key: str) -> str:
 
 def fonts_of(pack: Pack, slides: list[dict]) -> list[str]:
     """The faces the file uses, the usual one first."""
-    n: dict[str, int] = {}
+    n: Counter = Counter()
     for s in slides[:80]:
-        for f in re.findall(rb'typeface="([^"+]{1,60})"', pack.read(s["part"])):
-            n[f.decode("utf-8", "replace")] = n.get(f.decode("utf-8", "replace"), 0) + 1
-    return sorted((k for k in n if k not in ("Arial Unicode MS", "Wingdings", "Symbol")), key=lambda k: -n[k])[:14]
+        n.update(known(("fonts", pack.crc(s["part"])), lambda s=s: Counter(f.decode("utf-8", "replace") for f in re.findall(rb'typeface="([^"+]{1,60})"', pack.read(s["part"])))))
+    return [k for k, _ in n.most_common(20) if k not in ("Arial Unicode MS", "Wingdings", "Symbol")][:14]
+
+
+def hidden(pack: Pack, part: str) -> bool:
+    return known(("hidden", pack.crc(part)), lambda: pack.xml(part).get("show") in ("0", "false"))
 
 
 def view(f: Path, q: dict) -> dict:
@@ -68,7 +71,7 @@ def view(f: Path, q: dict) -> dict:
         n = next((n for n, s in enumerate(slides) if str(s["id"]) == q["cur"]), 0)
     sheet = D.Sheet(pack, slides[0]["part"], main) if slides else None
     front = {"cur": {"id": slides[n]["id"], "html": drawn(pack, slides[n]["part"], main, n + first, marks[slides[n]["id"]]), "notes": M.notes_text(pack, slides[n]["part"])}} if q.get("cur") and slides else {}
-    return {**front, "w": w, "h": h, "slides": [{"id": s["id"], "h": marks[s["id"]], "hidden": pack.xml(s["part"]).get("show") in ("0", "false")} for s in slides],
+    return {**front, "w": w, "h": h, "slides": [{"id": s["id"], "h": marks[s["id"]], "hidden": hidden(pack, s["part"])} for s in slides],
             "layouts": M.layouts(Deck(pack)), "colors": {k: "#" + sheet.theme.scheme(k) for k in ("bg1", "tx1", "bg2", "tx2", *(f"accent{i}" for i in range(1, 7)))} if sheet else {},
             "fonts": fonts_of(pack, slides), "theme": [sheet.theme.font("+mn-ea"), sheet.theme.font("+mn-lt")] if sheet else [], "office": W.can_see()}
 

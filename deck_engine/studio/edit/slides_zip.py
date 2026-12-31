@@ -27,6 +27,17 @@ TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "
          "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 
+KNOWN: dict[tuple, object] = {}                             # what was read from a part, by its checksum: 60 slides are not read again for a step on one
+
+
+def known(key: tuple, make):
+    if key not in KNOWN:
+        if len(KNOWN) > 6000:
+            KNOWN.clear()
+        KNOWN[key] = make()
+    return KNOWN[key]
+
+
 def parse(b: bytes):
     return etree.fromstring(b, PARSE)
 
@@ -91,13 +102,16 @@ class Pack:
     def rels(self, part: str) -> dict[str, tuple[str, str, bool]]:
         """{rId: (kind, part name or address, outside the file)}; kind is the last word of the type."""
         name = self.rels_name(part)
+        d = posixpath.dirname(part)
+
+        def make():
+            out = {}
+            for r in self.xml(name).iter(REL + "Relationship"):
+                t, ext = r.get("Target") or "", r.get("TargetMode") == "External"
+                out[r.get("Id")] = ((r.get("Type") or "").rsplit("/", 1)[-1], t if ext else t.lstrip("/") if t.startswith("/") else posixpath.normpath(posixpath.join(d, t)), ext)
+            return out
         if part not in self._rels:
-            out, d = {}, posixpath.dirname(part)
-            if self.has(name):
-                for r in self.xml(name).iter(REL + "Relationship"):
-                    t, ext = r.get("Target") or "", r.get("TargetMode") == "External"
-                    out[r.get("Id")] = ((r.get("Type") or "").rsplit("/", 1)[-1], t if ext else t.lstrip("/") if t.startswith("/") else posixpath.normpath(posixpath.join(d, t)), ext)
-            self._rels[part] = out
+            self._rels[part] = {} if not self.has(name) else dict(known(("rels", part, self.crc(name)), make)) if name in self.info and name not in self.new and name not in self.dirty else make()
         return self._rels[part]
 
     def to(self, part: str, kind: str) -> str | None:

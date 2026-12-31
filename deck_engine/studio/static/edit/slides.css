@@ -1,5 +1,5 @@
 /* The sheet: one unit is 1/96 inch, drawn by slides_draw.py. Everything of the file has fixed colours; the page around it follows the theme. */
-.sl{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff;color:#000;overflow:hidden;font-size:24px;line-height:normal;text-align:left;letter-spacing:0;-webkit-font-smoothing:auto;font-kerning:none}
+.sl{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff;color:#000;overflow:clip;font-size:24px;line-height:normal;text-align:left;letter-spacing:0;-webkit-font-smoothing:auto;font-kerning:none}
 .sl .bg,.sl .im,.sl .g,.sl .t{position:absolute;inset:0}
 .sl .g{width:100%;height:100%;min-width:1px;min-height:1px;overflow:visible;pointer-events:none}
 .sl .im{overflow:hidden}
@@ -15,7 +15,7 @@
 .sl .p[data-bu]:not([data-dry])::before{content:attr(data-bu);display:inline-block;text-indent:0;box-sizing:border-box;min-width:var(--bw);color:var(--bc);font-size:var(--bs);white-space:pre}
 .sl .p .tab{display:inline-block;text-indent:0;white-space:pre;min-width:4px}
 .sl .tbl{border-collapse:collapse;table-layout:fixed;position:absolute;left:0;top:0;line-height:normal}
-.sl .tbl td{box-sizing:border-box;overflow:hidden}
+.sl .tbl td{box-sizing:border-box;overflow:clip}
 .sl .ch text{white-space:pre}
 .sl .hit{fill:none;stroke:transparent;stroke-width:10}
 .sl .nop{position:absolute;inset:0;background:repeating-linear-gradient(45deg,#eee 0 8px,#f8f8f8 8px 16px)}
@@ -68,7 +68,7 @@
 .se-mid{min-width:0;min-height:0;position:relative;outline:none}
 .se-stage{position:absolute;inset:0;overflow:auto;display:grid;place-items:center;padding:16px;box-sizing:border-box}
 .se-sheet{position:relative;touch-action:pan-x pan-y pinch-zoom;box-shadow:var(--shadow-lg);background:#fff;user-select:none;-webkit-user-select:none}
-.se-live{position:absolute;inset:0;overflow:hidden}
+.se-live{position:absolute;inset:0;overflow:clip}
 .se-over{position:absolute;inset:0;pointer-events:none;z-index:2}
 .se-true{position:absolute;inset:0;z-index:4;background:#fff}
 .se-true img{width:100%;height:100%;display:block}
@@ -107,7 +107,7 @@
 .zb:hover,.harm:hover{background:var(--sunk)}
 .zb:disabled{opacity:.6;cursor:default}
 .harm{color:var(--ink-3)}.harm.fresh{color:var(--warn);background:var(--warn-soft)}
-.cnt{font-variant-numeric:tabular-nums;padding-right:6px}
+.cnt{white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:6px}
 
 /* panels */
 .se-pop{position:fixed;z-index:70;min-width:180px;max-width:min(340px,94vw);max-height:80vh;overflow:auto;background:var(--panel);border:1px solid var(--line-2);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:6px}
@@ -155,7 +155,9 @@
 .pl-e{position:absolute;inset:0;display:grid;place-items:center;background:#000;color:#fff;font:500 20px/28px var(--font)}
 
 @media (max-width:1180px){.se{grid-template-columns:150px minmax(0,1fr)}.tb.opt{display:none}}
+.se-go svg{width:12px;height:12px}
 @media (max-width:720px){
+  .se-go span{display:none}.se-go svg{width:16px;height:16px}.se-go{min-width:44px;height:44px;padding:0}
   .se{grid-template:minmax(0,1fr) auto auto auto auto/minmax(0,1fr)}
   .se-mid{grid-row:1;grid-column:1}.se-foot{grid-row:2;grid-column:1;padding:3px 8px}.se-left{grid-row:3;flex-direction:row;border:0;border-top:1px solid var(--line)}.se-notes{grid-row:4;grid-column:1}.se-bar{grid-row:5;border:0;border-top:1px solid var(--line);padding:4px 6px}
   .se-rail{flex-direction:row;padding:8px;gap:8px}.th{flex-direction:column;gap:2px}.th b{width:auto;line-height:12px}.th .bx{flex:none;width:104px}
@@ -164,7 +166,7 @@
   .se-stage{padding:8px}.se-bar .say{display:none}
   .tb,.zb{min-width:44px;height:44px}.tb.nar{min-width:36px}.se-bar .fo,.se-bar .sz{height:40px}
   .se-notes{display:none}.nonotes .se-notes{display:block}
-  .hd{width:14px;height:14px;margin:-8px 0 0 -8px}
+  .hd{width:12px;height:12px;margin:-7.5px 0 0 -7.5px}
   .fms{grid-template-columns:repeat(6,44px)}.mi{padding:11px 10px}
 }
 @media (prefers-reduced-motion:reduce){.wait i{animation:none;width:100%;opacity:.4}}

@@ -101,10 +101,11 @@ SX.over_ = () => {
   const one = es.length === 1 && es[0], typing = SX.typing;
   es.forEach((e) => { const f = frame(e, (typing ? "typing " : "") + (e.dataset.t === "line" ? "line" : "")); f.dataset.for = e.dataset.k; out.push(f); });
   if (one && !typing) {
+    const thumb = matchMedia("(pointer: coarse)").matches, least = thumb ? 76 : 26, off = thumb ? 9 : 0;      // for a finger the handles stand a little outside, so the shape can still be touched
     const b = SX.box(one), f = out[out.length - 1], hd = (x, y, cur, name, cls) => sh("i", { class: "hd " + (cls || ""), "data-h": name, style: `left:${x}px;top:${y}px;cursor:${cur}` });
     if (SX.crop) f.classList.add("cropping");
     if (one.dataset.t === "line" && !SX.crop) f.append(hd(b.fh ? b.w * z : 0, b.fv ? b.h * z : 0, "crosshair", "a"), hd(b.fh ? 0 : b.w * z, b.fv ? 0 : b.h * z, "crosshair", "b"));
-    else { HD.forEach(([x, y, c]) => { if ((x || b.w * z > 26) && (y || b.h * z > 26) || x && y) f.append(hd((x + 1) / 2 * b.w * z, (y + 1) / 2 * b.h * z, c + "-resize", x + "," + y)); }); if (one.dataset.t !== "table" && !SX.crop) f.append(hd(b.w * z / 2, -26, "grab", "rot", "rot")); }
+    else { HD.forEach(([x, y, c]) => { if (x && y || (x ? b.h : b.w) * z > least) f.append(hd((x + 1) / 2 * b.w * z + x * off, (y + 1) / 2 * b.h * z + y * off, c + "-resize", x + "," + y)); }); if (one.dataset.t !== "table" && !SX.crop) f.append(hd(b.w * z / 2, -26 - off, "grab", "rot", "rot")); }
     if (one.dataset.t === "table") SX.grips(one, f);
   } else if (es.length > 1) {
     const q = SX.hullAll(es), f = sh("div", { class: "fr many", style: `width:${(q.r - q.x) * z}px;height:${(q.b - q.y) * z}px;transform:translate(${q.x * z}px,${q.y * z}px)` });
