@@ -107,15 +107,14 @@ def test_rules_fallback_fails_the_run_when_a_model_was_asked():
     def ask(system, prompt, need, images=None):
         return {"title": "计划"}
 
-    got = P.run(pack_docx(), pack_pptx(), "整理这份试用期计划", ask=ask)
-    assert got["report"]["ok"] is False
-    assert any("规则回退" in f for f in got["report"]["fails"])
-    assert (got["report"].get("extract") or {}).get("extract") == "rules-fallback"
+    with pytest.raises(P.PlanPackError, match="no usable answer"):      # no file at all: words of the rules were taken for the model's
+        P.run(pack_docx(), pack_pptx(), "整理这份试用期计划", ask=ask)
 
 
 def test_no_model_rules_path_still_ok():
     got = P.run(pack_docx(), pack_pptx(), "整理这份试用期计划", ask=None)
     assert got["report"]["ok"], got["report"]["fails"]
+    assert not re.search(r"(?<![A-Za-z0-9])P\d{2}(?!\d)", P._pptx_all_text(got["pptx"]))      # names on the pages, no codes
 
 
 def test_xlsx_reads_cutoff_and_proof_headers():
