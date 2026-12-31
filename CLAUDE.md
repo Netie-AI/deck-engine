@@ -334,6 +334,12 @@ SQLite lives under the user data dir, never in git.
 Studio chats stay in `same/projects/`. Memory is only `deck_engine.memory.open(store)`; do not build a second store here.
 `python -m deck_engine project demo -o out/project-demo`.
 
+## Editors (docs/EDITORS.md is the contract)
+
+`studio/edit/` and `static/edit/`, page `/edit/`: open a finished .xlsx, .docx, .pptx or picture and change it by hand. A step is applied to the file
+itself (never export a model of the page), the original stays, every step is a version. An AI change is steps too. After a change: tests/test_edit*.py,
+then open the result in Office or LibreOffice and look.
+
 ## Same format (docs/SAME-FORMAT.md is the contract)
 
 `studio/same.py`, used by the front page: a project holds the papers, a sample holds the format, one request says who it is

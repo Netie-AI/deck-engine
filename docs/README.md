@@ -29,6 +29,7 @@ With `--templates SEED` the kit holds company pages and is for colleagues only.
 | Slides: whole-deck designs, recipes, forms that grow, tools for a model | `/` | [WORK.md](WORK.md), CLAUDE.md | `studio/suite.py`, `recipe.py`, `fit.py`, `agent.py`, `dense_mode.py` |
 | Slide editor | `/deck/` | [STUDIO.md](STUDIO.md) | `deck_engine/studio/` |
 | Same format as a sample | `/` | [SAME-FORMAT.md](SAME-FORMAT.md) | `studio/same.py` |
+| [EDITORS.md](EDITORS.md) | Change a finished file by hand: one shell for workbooks, documents, slides and pictures |
 | Project spaces: papers, ontology, cited answers | `/` | [PROJECT-SPACE.md](PROJECT-SPACE.md) | `deck_engine/project/` |
 | Documents, product catalog | `/doc/` | [CATALOG.md](CATALOG.md) | `doc_studio/` |
 | Workbooks and dashboards | `/doc/workbook/` | [WORKBOOK.md](WORKBOOK.md) | `doc_studio/workbook/` |

@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import any_sample, deck_like, look_up, pagewise, same, skillbook
+from .. import any_sample, deck_like, edit, look_up, pagewise, same, skillbook
 from .. import agent as AG
 from .. import recipe as RC
 from .. import suite as SU
@@ -88,7 +88,7 @@ def home(store: Path) -> dict:
         p.update(files=len(q.get("files") or []), chats=sum(t["pid"] == p["id"] for t in talks), runs=len(list((store / "same" / "projects" / p["id"] / "runs").glob("*"))), last=max([t["at"] for t in talks if t["pid"] == p["id"]] + [p.get("at") or 0]))
     from .. import same_learn as L
     return {"projects": sorted(projects, key=lambda p: -p["last"]), "chats": sorted(talks, key=lambda t: -t["at"])[:200], "samples": same.samples(store), "ai": {"ready": ok, "why": why},
-            "kinds": L.kinds(store), "topics": L.topics(store), "recipes": [RC.card(x) for x in RC.every(store)]}
+            "kinds": L.kinds(store), "topics": L.topics(store), "recipes": [RC.card(x) for x in RC.every(store)], "edits": [e for k in edit.KINDS.values() for e in k.exts]}
 
 
 def new_project(store: Path, name: str, about: str = "", loose: bool = False) -> str:

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deck Studio</title>
+<script>try { const t = localStorage.getItem("ds-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/static/studio.css">
+<link rel="stylesheet" href="/static/shell.css">
+<link rel="stylesheet" href="/static/edit/edit.css">
+</head>
+<body class="edit">
+<header class="e-top" id="top"></header>
+<main class="e-main" id="main" tabindex="-1"></main>
+<aside class="e-side" id="side" hidden></aside>
+<input type="file" id="pick" hidden>
+<script src="/static/shell.js"></script>
+<script src="/static/edit/edit.js"></script>
+</body>
+</html>

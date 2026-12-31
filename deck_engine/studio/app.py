@@ -1207,6 +1207,8 @@ def create_app() -> FastAPI:
     app.include_router(annotate_router(RENDER, STATIC))
     from .work.router import build as work_router
     app.include_router(work_router(lambda: STORE, POOL, RENDER))
+    from .edit.router import build as edit_router           # change a finished file by hand (docs/EDITORS.md)
+    app.include_router(edit_router(lambda: STORE, STATIC))
     from .memory_page import build as memory_router
     app.include_router(memory_router(lambda: STORE, STATIC))
 
