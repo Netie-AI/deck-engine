@@ -340,7 +340,7 @@ def test_copy_from_another_file(web, tmp_path):
     v = web.get(f"/api/edit/{a}/view").json()["slides"]
     html = web.get(f"/api/edit/{a}/view", params={"s": v[2]["id"]}).json()["slides"][str(v[2]["id"])]["html"]
     ks = re.findall(r'data-k="(\d+)" data-t="(?:chart|pic)"', html)
-    assert web.post(f"/api/edit/{a}/clip", json={"token": "abcdef12"}).json() == {"ok": True}
+    assert web.post(f"/api/edit/{a}/slides/clip", json={"token": "abcdef12"}).json() == {"ok": True}
     r = web.post(f"/api/edit/{b}/step", json={"step": {"do": "paste", "slide": v[3]["id"], "from": {"eid": a, "token": "abcdef12", "slide": v[2]["id"], "ks": ks}}, "at": 0})
     assert r.status_code == 200, r.text
     r = web.post(f"/api/edit/{b}/step", json={"step": {"do": "paste", "slide": v[3]["id"], "after": v[3]["id"], "from": {"eid": a, "token": "abcdef12", "slides": [v[0]["id"], v[2]["id"]]}}, "at": 1})
@@ -367,10 +367,16 @@ def _open(web, at):
 def test_pictures_are_served_and_nothing_else(web, tmp_path):
     i = _open(web, tmp_path / "a.pptx")
     n = next(q for q in zipfile.ZipFile(tmp_path / "a.pptx").namelist() if "media" in q)
-    r = web.get(f"/api/edit/{i}/media", params={"n": n})
+    r = web.get(f"/api/edit/{i}/slides/media", params={"n": n})
     assert r.status_code == 200 and r.headers["content-type"] == "image/png" and "sandbox" in r.headers["content-security-policy"]
     for bad in ("ppt/slides/slide1.xml", "../meta.json", "docProps/app.xml", "docProps/thumbnail.jpeg", "ppt/media/none.png"):
-        assert web.get(f"/api/edit/{i}/media", params={"n": bad}).status_code == 404
+        assert web.get(f"/api/edit/{i}/slides/media", params={"n": bad}).status_code == 404
+
+
+def test_no_two_editors_answer_on_one_path(web):
+    """The first one would answer for the other: pictures of a slide were asked from the workbook."""
+    seen = [(m, r.path) for r in web.app.routes if hasattr(r, "methods") for m in r.methods]
+    assert len(seen) == len(set(seen))
 
 
 def test_words_of_the_file_cannot_become_markup(d):
@@ -393,9 +399,9 @@ def test_a_wish_is_shown_first_and_kept_as_one_step(web, tmp_path, monkeypatch):
     monkeypatch.setattr(W, "ask", model)
 
     def wish(**x):
-        w = web.post(f"/api/edit/{i}/wish", json={"slide": v[1]["id"], "scope": "slide", **x}).json()["id"]
+        w = web.post(f"/api/edit/{i}/slides/wish", json={"slide": v[1]["id"], "scope": "slide", **x}).json()["id"]
         for _ in range(200):
-            s = web.get(f"/api/edit/{i}/wish/{w}").json()
+            s = web.get(f"/api/edit/{i}/slides/wish/{w}").json()
             if s["state"] != "running":
                 return w, s
             time.sleep(.05)
@@ -456,8 +462,8 @@ def test_a_wish_for_the_whole_deck_adds_a_page_in_its_look(web, tmp_path, monkey
     page = {"tool": "page", "args": {"page": 1, "do": "add", "title": "搬迁按时间看", "columns": [{"name": "准备"}, {"name": "搬迁"}], "rows": [{"name": "做什么", "cells": ["准备 3 台设备", "先说结论"]}]}}
     monkeypatch.setattr(W, "ready", lambda: (True, "x"))
     monkeypatch.setattr(W, "ask", lambda system, prompt, need: {"calls": [] if "What happened" in prompt else [page], "say": "加了一页", "done": True})
-    w = web.post(f"/api/edit/{i}/wish", json={"slide": v[0]["id"], "scope": "deck", "text": "加一页按时间看"}).json()["id"]
-    while (s := web.get(f"/api/edit/{i}/wish/{w}").json())["state"] == "running":
+    w = web.post(f"/api/edit/{i}/slides/wish", json={"slide": v[0]["id"], "scope": "deck", "text": "加一页按时间看"}).json()["id"]
+    while (s := web.get(f"/api/edit/{i}/slides/wish/{w}").json())["state"] == "running":
         time.sleep(.05)
     assert s["state"] == "done" and [q["n"] for q in s["result"]["slides"]] == [2] and "搬迁按时间看" in s["result"]["slides"][0]["html"], s
     web.post(f"/api/edit/{i}/step", json={"step": {"do": "take", "wish": w}, "at": 0, "by": "model"})

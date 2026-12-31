@@ -146,7 +146,7 @@ def one_slide(f: Path, sid: int) -> bytes:
 
 
 def routes(r, store, say) -> None:
-    @r.get("/api/edit/{eid}/media")
+    @r.get("/api/edit/{eid}/slides/media")
     def media(eid: str, n: str, v: str = ""):
         def do():
             f, m = path(store(), eid)
@@ -167,7 +167,7 @@ def routes(r, store, say) -> None:
             return FileResponse(keep, media_type="image/png", headers=head)
         return say(do)
 
-    @r.get("/api/edit/{eid}/true/{sid}")
+    @r.get("/api/edit/{eid}/slides/true/{sid}")
     def true_picture(eid: str, sid: int):
         """The slide as PowerPoint (or LibreOffice) draws it. Seconds, so only when somebody asks."""
         def do():
@@ -184,7 +184,7 @@ def routes(r, store, say) -> None:
             return FileResponse(keep, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
         return say(do)
 
-    @r.post("/api/edit/{eid}/clip")
+    @r.post("/api/edit/{eid}/slides/clip")
     def copied(eid: str, x: dict = Body(...)):
         """Remember the file as it is now under the number the page put on the clipboard."""
         def do():
@@ -197,15 +197,15 @@ def routes(r, store, say) -> None:
             return {"ok": True}
         return say(do)
 
-    @r.post("/api/edit/{eid}/wish")
+    @r.post("/api/edit/{eid}/slides/wish")
     def wish(eid: str, x: dict = Body(...)):
         return say(lambda: W.start(*path(store(), eid), x))
 
-    @r.get("/api/edit/{eid}/wish/{wid}")
+    @r.get("/api/edit/{eid}/slides/wish/{wid}")
     def wished(eid: str, wid: str):
         return say(lambda: W.state(path(store(), eid)[0], wid))
 
-    @r.delete("/api/edit/{eid}/wish/{wid}")
+    @r.delete("/api/edit/{eid}/slides/wish/{wid}")
     def unwish(eid: str, wid: str):
         return say(lambda: W.stop(path(store(), eid)[0], wid))
 

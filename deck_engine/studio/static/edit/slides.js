@@ -15,7 +15,7 @@ const HINTS = { title: ["单击此处添加标题", "Click to add a title"], sub
 const FACES = {};
 SX.mount = (box, html, live) => {
   const s = sh("div", { class: "sl", style: `width:${SX.doc.w}px;height:${SX.doc.h}px` });
-  s.innerHTML = html.replaceAll("\ue0fe", `${++SX.n}_`).replaceAll("\ue0fd", `/api/edit/${ed.id}/media`);
+  s.innerHTML = html.replaceAll("\ue0fe", `${++SX.n}_`).replaceAll("\ue0fd", `/api/edit/${ed.id}/slides/media`);
   box.replaceChildren(s);
   SP.all(".lab", s).forEach((n) => { const w = WHAT[n.dataset.what] || WHAT.other; n.dataset.say = sl(...w); });
   if (live) SP.all("[data-hint]", s).forEach((n) => { n.dataset.say = sl(...(HINTS[n.dataset.hint] || HINTS.body)); });
@@ -336,7 +336,7 @@ function copy(e, cut) {
   const g = !rail && SX.grid(); if (g) { e.clipboardData.setData("text/plain", g.map((l) => l.map((v) => v.replace(/[\t\n]/g, " ")).join("\t")).join("\n")); e.clipboardData.setData("text/html", `<table>${g.map((l) => `<tr>${l.map((v) => `<td>${plain(v).replace(/\n/g, "<br>")}</td>`).join("")}</tr>`).join("")}</table>`); if (cut) SX.act({ do: "table", k: SX.cell.k, op: "clear", at: SX.at() }); return; }
   const token = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join(""), from = { eid: ed.id, token, ...(rail ? { slides: SX.doc.slides.map((s) => s.id).filter((i) => SX.picked.has(i)) } : { slide: SX.cur, ks: [...ks] }) };
   const t = rail ? "" : SX.chosen().map((n) => SP.all(".p", n).map((p) => p.textContent).join("\n")).join("\n"); e.clipboardData.setData("text/plain", t || sl("幻灯片内容", "Slide content")); e.clipboardData.setData("text/html", `<div data-ds-slides="${plain(JSON.stringify(from))}">${plain(t).replace(/\n/g, "<br>")}</div>`);
-  SX.nudge.flush(); SX.clip = { from, n: 0, ready: ed.line.then(() => ed.api(`/api/edit/${ed.id}/clip`, "POST", { token })) }; SX.clip.ready.catch((x) => ed.toast(x.message, true));
+  SX.nudge.flush(); SX.clip = { from, n: 0, ready: ed.line.then(() => ed.api(`/api/edit/${ed.id}/slides/clip`, "POST", { token })) }; SX.clip.ready.catch((x) => ed.toast(x.message, true));
   if (cut) SX.clip.ready.then(() => (rail ? SX.slides("delete") : SX.act({ do: "delete", ks: from.ks }))).catch(() => {}); else ed.toast(rail ? sl("复制了幻灯片", "Slides copied") : sl("复制了", "Copied"));
 }
 SX.pasteOwn = async (from) => { const mine = SX.clip && SX.clip.from.token === from.token; if (mine) { try { await SX.clip.ready; } catch (e) { return; } } if (from.slides) { SX.expect = "slide"; return SX.act({ do: "paste", from, after: SX.cur }); } const n = from.slide === SX.cur && from.eid === ed.id ? (mine ? ++SX.clip.n : 1) : 0; SX.expect = "new"; return SX.act({ do: "paste", from, dx: 16 * n, dy: 16 * n }); };
