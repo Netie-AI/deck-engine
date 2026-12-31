@@ -423,6 +423,12 @@ def _hex_dist(a: str, b: str) -> float:
     return ((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2) ** 0.5
 
 
+def _printed_over(texts: list[dict]) -> bool:
+    from . import same_see as S
+    box = lambda t: t.get("box") or [0, 0, 0, 0]      # noqa: E731
+    return any(S._over(box(a), box(b)) > 0.35 for k, a in enumerate(texts) for b in texts[k + 1:])
+
+
 def layout_faults(sample: dict, render: dict) -> list[str]:
     """Empty title region, a sample region that lost its words, or overlapping text on the rebuild."""
     out = []
@@ -453,14 +459,8 @@ def layout_faults(sample: dict, render: dict) -> list[str]:
         if had and not now:
             out.append("empty_region")
             break
-    for i, a in enumerate(rt):
-        ab = a.get("box") or [0, 0, 0, 0]
-        for b in rt[i + 1:]:
-            if S._over(ab, b.get("box") or [0, 0, 0, 0]) > 0.35:
-                out.append("overlap")
-                break
-        if "overlap" in out:
-            break
+    if _printed_over(rt) and not _printed_over(st):         # a reading that finds the same in the sample itself says nothing about the new page
+        out.append("overlap")
     return list(dict.fromkeys(out + style_faults(sample, render)))
 
 

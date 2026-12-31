@@ -4857,23 +4857,23 @@ def default_ask():
     return ask
 
 
-def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "zh", log=lambda t: None) -> dict:
+def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "zh", log=lambda t: None, known: str = "") -> dict:
     """With a model: plan_sort (the model sorts and words, the code measures and proves). Without one: the rules' wording, and the report says so."""
     extracted = extract_docx(docx)
     if not looks_like_plan(extracted):
         raise PlanPackError("this document does not look like a scattered plan")
     if slide_count(template) != 2:
         raise PlanPackError("the template needs 2 slides")
-    return _by_model(docx, template, request, ask, lang, log) if ask is not None else _by_rules(extracted, template, request, lang, log)
+    return _by_model(docx, template, request, ask, lang, log, known) if ask is not None else _by_rules(extracted, template, request, lang, log)
 
 
-def _by_model(docx: bytes, template: bytes, request: str, ask, lang: str, log) -> dict:
+def _by_model(docx: bytes, template: bytes, request: str, ask, lang: str, log, known: str = "") -> dict:
     """A model that fails is a run that fails: nothing the rules wrote is ever handed over as its work."""
     from . import plan_sort
     from . import same_fidelity as F
     calls: list[dict] = []
     try:
-        got = plan_sort.run(docx, template, request, _track_ask(ask, calls), lang, log)
+        got = plan_sort.run(docx, template, request, _track_ask(ask, calls), lang, log, known)
     except PlanPackError:
         raise
     except (RuntimeError, ValueError) as e:
@@ -5004,7 +5004,8 @@ def into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more) ->
         raise S.SameError("计划整理需要一份 Word 计划")
     ask = default_ask()
     lang = getattr(x, "lang", "zh") or "zh"
-    got = run(docs[0][1], blob, x.request, ask, lang, log)
+    rules = "\n".join(f"- {r}" for r in s.get("rules") or [])      # what the person wants in every file of this format
+    got = run(docs[0][1], blob, x.request, ask, lang, log, "\n".join(q for q in (known, rules) if q.strip()))
     rd = d / "runs" / __import__("secrets").token_hex(6)
     rd.mkdir(parents=True)
     (rd / "out.pptx").write_bytes(got["pptx"])
@@ -5026,6 +5027,7 @@ def into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more) ->
         "fails": got["report"].get("fails") or [],
         "model": got["report"].get("model"),
         "items": got["report"].get("items"),
+        "things": got["report"].get("things") or 0,
         "fidelity": got["report"].get("fidelity") or {},
         "score": got["report"].get("score"),
         "hard": got["report"].get("hard") or [],
@@ -5052,12 +5054,9 @@ def into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more) ->
     s["requests"] = [x.request, *[q for q in s.get("requests") or [] if q != x.request]][:5]
     s["used"] = time.time()
     S._write(sd / "sample.json", s)
-    if not report["ok"]:
-        why = _group_faults(report["fails"])
-        if any("规则回退" in str(f) for f in report["fails"]):
-            raise S.SameError("规则回退：模型没有抽出行动清单。" + why)
-        raise S.SameError("计划整理未通过检查：" + why)
-    return {**run_meta, "id": rd.name}
+    if any("still there" in str(f) for f in report["fails"]):       # a name the person did not want in it: this file is not handed over
+        raise S.SameError("计划整理未通过检查：" + _group_faults(report["fails"]))
+    return {**run_meta, "id": rd.name}      # any other fault: the file is there, "ok" is false and the answer says what to look at
 
 
 def demo_files(folder: Path) -> tuple[Path, Path]:

@@ -274,6 +274,7 @@ class Sample:
             sid = f"{'g' if getattr(s, 'has_table', False) else 't'}{len(self.slots) + 1}"
             if getattr(s, "has_table", False) and s.has_table:
                 slot = Slot(sid, "table", s, r, was=[self._row(row) for row in s.table.rows], room=max(r[3], min(r[3] + _free(r, [o for o in rects if o is not r], self.H), (self.H * .87 if self.W > self.H else self.H * .97) - r[1])))
+                slot.room = max(slot.room * .8, min(slot.room, self.H * .98 - r[1]))      # a sample that runs to the very edge is no reason to do the same
                 slot.airs = {i: max([_air(p, c.text_frame)[0] for c in row.cells for p in c.text_frame.paragraphs] or [1]) for i, row in enumerate(s.table.rows)}
                 slot.looks = {i: round(min([_size(p, c.text_frame, 12) for p in c.text_frame.paragraphs] or [12]), 1) for i, row in enumerate(s.table.rows) for c in list(row.cells)[:1]}
             elif s.has_text_frame and s.text_frame.text.strip():
@@ -1421,11 +1422,12 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 rows = [r for r in rows if r.get("keep")] + _rows_from_src(pr, srcs or (job or {}).get("facts") or [], x)
             fix += [f"{x.id}: \"{o['text'][:60]}\" {o['why']}" for o in pr.off[n0:]]
             if x.shape is not None:
-                over = table_height(x, rows) / max(1, x.room)
+                z = float(min(x.looks.values(), default=11))
+                over = table_height(x, rows, max(min(9.0, z), z * .9)) / max(1, x.room)      # a step smaller is allowed, as in a box
                 if over > 1.02:
-                    fix.append(f"{x.id}: the table is {over:.1f} times as tall as its room: shorter cells or fewer rows")
+                    fix.append(f"{x.id}: the table is {over:.1f} times as tall as its room, about {max(1, round((over - 1) * x.room / (z * LINE)))} lines too many: shorter cells or fewer lines in the tallest rows")
             data = [r for r in rows if not r.get("keep") and r.get("like") and any(str(c or "").strip() for c in _cells(r.get("c")))]
-            wanted = [y for y in _table_items(v, cols) if y.get("c") and any(str(c or "").strip() for c in _cells(y.get("c")))]
+            wanted = [y for y in _table_items(v, cols) if y.get("like") != 0 and y.get("c") and any(str(c or "").strip() for c in _cells(y.get("c")))]      # a head in new words is not a row of data
             if wanted and len(data) < len(wanted):
                 fix.append(f"{x.id}: table dropped rows the notes still hold")
             vals[x.id] = rows if (data or any(r.get("keep") for r in rows)) else {"drop": True}
@@ -2014,12 +2016,10 @@ def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
                 pr.set("indent", "0")
             for p in f.paragraphs[1:]:
                 f._txBody.remove(p._p)
-            for n, ln in enumerate(v.split("\n")):
-                p = first if not n else f.add_paragraph()
-                if n:
-                    pr = first._p.find(A + "pPr")
-                    if pr is not None:
-                        p._p.insert(0, copy.deepcopy(pr))
+            look = copy.deepcopy(first._p)
+            for _ in v.split("\n")[1:]:                     # every line of a cell has the look of the first, letters and all
+                f._txBody.append(copy.deepcopy(look))
+            for p, ln in zip(f.paragraphs, v.split("\n")):
                 _set_par(p, ln)
                 for run in p.runs:
                     run.font.size = Pt(base)

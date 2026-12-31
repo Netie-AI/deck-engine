@@ -223,6 +223,7 @@ def sort_plan(lines: dict[str, dict], request: str, ask, room: float = 6, cards:
         log(f"sorted part {n} of {len(parts)}: {len(got['things'])} things")
     if not got["things"]:
         raise SortError("the model sorted nothing out of this plan")
+    asked = ""
     for _ in range(2):
         bad = {t["name"]: f for t in got["things"] if (f := thing_faults(t, lines, span, room, groups))}
         free = _unused(got, lines)
@@ -236,6 +237,9 @@ def sort_plan(lines: dict[str, dict], request: str, ask, room: float = 6, cards:
         near = [i for i in lines if i in want or lines[i]["head"] in {lines[k]["head"] for k in want if k in lines}]
         q += "\n\nAll things: " + json.dumps([{"name": t["name"], "group": t["group"]} for t in got["things"]], ensure_ascii=False)
         q += "\n\nLines:\n" + "\n".join(f"{i} {lines[i]['text']}" for i in near) + "\n\n" + ask_schema.prompt_of("sort")
+        if q == asked:                                      # the same question gets the same answer
+            break
+        asked = q
         log(f"asking again for {len(bad)} things and {len(free)} rows")
         try:
             new = _read(ask(head, q, "sort"))
@@ -320,8 +324,9 @@ How these two pages tell it:
 - A fact that opens with 【name】 is one thing. Write its name exactly so, without the brackets, on both pages and in the table: the reader follows it by its name into a workbook. Never write H1, L1 or any other number or code for a thing.
 - Page 1, cards: one card is one thing, its name is the name of the thing. Every customer and every project has a card. When there are more things than cards, the rest is named in the longer boxes. The lines of a card: what, how much, by when, in 2 to 4 short lines that each make sense alone.
 - What is ahead matters more than what is done. A thing that is done is said once, in the box for what is there already.
-- The boxes on the left and the headings are new words for this plan, unless the sample's word is true for it.
-- Page 2, table: a row is one ability or kind of work; its cell may hold two or three things, a line each, "**name**：what will be reached". The time column has a line for each of these lines, in the same order. No cell stays empty: what it is for, or who it serves, stands in the plan.
+- The boxes on the left name what the request wants to see, row by row, and every box of a row answers its label. Headings are new words for this plan, unless the sample's word is true for it.
+- A box about gaps says the gaps themselves, from the facts marked [open]: what is there and what is missing, two or three lines, the largest first. Never write that something stands in the table below or elsewhere.
+- Page 2, table: a row is one ability or kind of work; its cell may hold two or three things, a line each, "**name**：what will be reached". The time column has a line for each of these lines, in the same order. A column about projects or customers names customers and projects of the plan, or in a row that has none the result it leaves. No cell stays empty.
 - Say a thing as somebody who did it would tell a colleague. A state is the state the facts give."""
 
 
@@ -346,6 +351,7 @@ class Pages:
         every = [f["id"] for f in facts]
         title = sorted_["title"]
         self.plan = {"story": STORY.replace("REQUEST", request), "pages": [{"like": p["n"], "title": title, "point": sorted_["goal"]["text"] if p["n"] == 1 else "", "facts": every} for p in self.s.pages]}
+        self.left_out: dict[str, str] = {}                 # things the writer keeps off the pages on purpose, with its reason
         self.raw: list[dict] = [{} for _ in self.s.pages]
         self.val: list[dict] = [{} for _ in self.s.pages]
         self.own = {(n, u, k) for n, u, k, _ in self._spots(blob, lambda n, x: "\n".join(x.was) if x.kind == "text" else "")}      # what the sample does to itself is not a fault of the new words
@@ -385,10 +391,12 @@ class Pages:
         """(page, box, kind of harm, in words) for everything measured in a finished file. said: the words of a slot in that file."""
         from .same_hand import Hand
         out = []
-        for key, (_, why) in Hand(blob).harm().items():
+        for key, (pts, why) in Hand(blob).harm().items():
             n = key[0] - 1
             for x in self.s.pages[n]["slots"] if n < len(self.s.pages) else []:
                 t = re.sub(r"\*\*|==", "", said(n, x)).strip()
+                if key[1] == "tall" and x.kind == "text" and x.rect[3] + pts <= x.room * 1.02:
+                    continue                                # taller than its own frame, still inside the panel it stands on
                 if x.kind == "table" and key[1] == "table" or x.kind == "text" and t and t.split("\n")[0][:16] in key[2:]:
                     out.append((n, self.unit(n, x.id), key[1], why))
         return out
@@ -409,14 +417,20 @@ class Pages:
         sy, base = DL.brief(self.s, self.pr, self.plan, self.plan["pages"], n + 1, self.lang, "")
         for x in self.s.pages[n]["slots"]:
             if x.kind == "table":                           # a writer that knows the room does not have to be sent back
-                z = max(9.0, min(x.looks.values(), default=11))
+                z = max(9.0, min(x.looks.values(), default=11) * .9)
+                rows = len(x.was)
                 at = [round((c.width / DL.EMU - 15) / z) for c in x.shape.table.columns]
-                base += (f"\n\n{x.id} has room for {int(x.room / (z * 1.35 + 1))} lines of text in all, its head included; a row is as tall as its fullest cell. "
+                base += (f"\n\n{x.id}: with {rows} rows there is room for {int((x.room - 8 * rows) / (z * DL.LINE))} lines of text, its head included; a row counts as many lines as its fullest cell. "
                          f"One line holds about {' | '.join(map(str, at))} characters, column by column.")
         return sy, base
 
     def first(self, n: int) -> None:
         sy, base = self.brief(n)
+        if self._table(n) and any(self.raw):                # the page with the table is written last and knows what stands on the others
+            said = same("\n".join(_said(raw_items(self.s.slots[i], v)) for q in self.raw for i, v in q.items()))
+            here = [t for t in self.names if same(t) in said]
+            base += (f"\n\nOn the other page stand already: {'、'.join(here) or 'none'}. Not there yet, so each of these needs a line in the table: "
+                     f"{'、'.join(t for t in self.names if t not in here) or 'none'}.")
         got = self.ask(sy, base, "slots")
         self.raw[n] = dict(DL._shape(same_map.spread(self.s.pages[n], got)).get("slots") or {})
         self.log(f"wrote page {n + 1}")
@@ -430,6 +444,11 @@ class Pages:
              + "\n".join(f"{u}\n  now: {json.dumps(now[u], ensure_ascii=False)}\n" + "\n".join(f"  - {f}" for f in fs) for u, fs in faults.items()) + extra
              + "\n\nNames that stand in the other cards already: " + "、".join(_said(raw_items(self.s.slots[a], self.raw[n].get(a))) for a, b in (self.s.pages[n].get("map") or {}).get("cards") or [] if f"{a}+{b}" not in faults))
         got = self.ask(sy, q, "slots")
+        out = got.get("left_out") if isinstance(got, dict) else None
+        for x in out if isinstance(out, list) else []:
+            name = str(x.get("name") if isinstance(x, dict) else x).strip()
+            if name in self.names:
+                self.left_out[name] = str(x.get("why") or "").strip()[:80] if isinstance(x, dict) else ""
         new = DL._shape(same_map.spread(self.s.pages[n], got)).get("slots") or {}
         return {i: v for i, v in new.items() if i in self.s.slots and self.unit(n, i) in faults}
 
@@ -439,22 +458,33 @@ class Pages:
         return [t for t in self.names if same(t) not in said]
 
     def write(self) -> tuple[bytes, dict[tuple[int, str], list[str]]]:
+        """(the file, the faults that are left). New words for a box are taken only when the pages are better with them."""
         count = range(len(self.s.pages))
-        DL.together(self.first, list(count))
+        DL.together(self.first, [n for n in count if not self._table(n)])
+        DL.together(self.first, [n for n in count if self._table(n)])
         fix: list[dict] = [{} for _ in count]
         for n in count:
             self.val[n], fix[n] = self._page(n, self.raw[n])
         hard = lambda fs: sum(not SOFT.search(f) for f in fs)      # noqa: E731
+        homeless = lambda: [t for t in self.missing() if t not in self.left_out]      # noqa: E731
+
+        def cost(f: list[dict], h: dict) -> tuple[int, int]:
+            said = [fs for q in f for fs in q.values()]
+            return sum(map(hard, said)) + sum(map(len, h.values())) + len(homeless()), sum(map(len, said))
         blob = self.build()
         hurt = self.printed(blob)
+        table = next(((n, x.id) for n in reversed(count) for x in self.s.pages[n]["slots"] if x.kind == "table"), None)
+        asked: set[str] = set()
         for r in range(ROUNDS):
             todo = {n: {u: [*fix[n].get(u, []), *hurt.get((n, u), [])] for u in dict.fromkeys([*fix[n], *(u for m, u in hurt if m == n)])} for n in count}
             todo = {n: {u: fs for u, fs in q.items() if hard(fs) or not r and fs} for n, q in todo.items()}
-            gone = self.missing()
-            last = len(self.s.pages) - 1
-            table = next((x.id for x in self.s.pages[last]["slots"] if x.kind == "table"), None)
-            if gone and r < 2 and table:
-                todo[last].setdefault(table, []).append(f"these things of the plan stand on neither page: {'、'.join(gone)}. Give each a line in the row it belongs to")
+            if r < 2 and table and (gone := homeless()):
+                todo[table[0]].setdefault(table[1], []).append(
+                    f"these things of the plan stand on neither page: {'、'.join(gone)}. Give each a line in the row it belongs to, or, when two pages are better without it, "
+                    'name it beside "slots" in "left_out": [{"name": "", "why": ""}]')
+            for n, q in todo.items():                       # a box that came back no better is not asked the same thing again
+                for u in [u for u, fs in q.items() if (k := json.dumps([n, u, fs, [self.raw[n].get(i) for i in u.split("+")]], ensure_ascii=False, default=str)) in asked or asked.add(k)]:
+                    del q[u]
             work = [n for n in count if todo[n]]
             if not work:
                 break
@@ -466,19 +496,16 @@ class Pages:
                     part = {i: v for i, v in answers[n].items() if self.unit(n, i) == u}
                     if not part:
                         continue
-                    old_raw, old_val, old_fix, old_gone = self.raw[n], self.val[n], fix[n], len(self.missing())
-                    raw = {**old_raw, **part}
-                    val, f = self._page(n, raw)
-                    self.raw[n], self.val[n] = raw, val
-                    if hard(f.get(u, [])) > hard(old_fix.get(u, [])) or sum(map(hard, f.values())) > sum(map(hard, old_fix.values())) or len(self.missing()) > old_gone:
-                        self.raw[n], self.val[n] = old_raw, old_val      # a step back: the new words are worse
-                        continue
-                    new_blob = self.build()
-                    new_hurt = self.printed(new_blob)
-                    if sum(map(len, new_hurt.values())) > sum(map(len, hurt.values())):
-                        self.raw[n], self.val[n] = old_raw, old_val
-                        continue
-                    fix[n], blob, hurt, took = f, new_blob, new_hurt, True
+                    was, had = (self.raw[n], self.val[n]), cost(fix, hurt)
+                    self.raw[n] = {**was[0], **part}
+                    self.val[n], f = self._page(n, self.raw[n])
+                    new = self.build()
+                    pain = self.printed(new)
+                    now = [f if k == n else q for k, q in enumerate(fix)]
+                    if cost(now, pain) < had:
+                        fix, blob, hurt, took = now, new, pain, True
+                    else:                                   # a step back
+                        self.raw[n], self.val[n] = was
             if not took:
                 break
         left = {(n, u): fs for n in count for u, q in fix[n].items() if (fs := [f for f in q if not SOFT.search(f)])}
@@ -492,6 +519,9 @@ class Pages:
         except Exception as e:                              # the page as it was stands
             self.log(f"no second answer for page {n + 1}: {e}")
             return {}
+
+    def _table(self, n: int) -> bool:
+        return any(x.kind == "table" for x in self.s.pages[n]["slots"])
 
     def _page(self, n: int, raw: dict) -> tuple[dict, dict[str, list[str]]]:
         val, f = self._prove(n, raw)
@@ -541,11 +571,25 @@ def raw_items(x, v) -> list[dict]:
 
 # ------------------------------------------------------------------ one run
 
-def run(docx: bytes, sample: bytes, request: str, ask, lang: str = "zh", log=lambda t: None) -> dict:
-    """{"pptx", "xlsx", "plan", "report"}"""
+BOX = (("too long", "字太多"), ("lines too many", "表格太高"), ("past the page", "表格超出页面"), ("printed over", "字压着字"), (" needs ", "字比框高"), ("pt wide", "字比框宽"), ("is a code", "写了编号，没写名字"),
+       ("the request wants quarters", "写了日期，没写季度"), ("is not in the facts", "有个数字在计划里找不到"), ("empty", "有空框"), ("says the same", "和另一张卡片说的一样"),
+       ("same name as card", "两张卡片同名"), ("not about", "内容和标题对不上"), ("does not say so", "没写是哪件事"), ("wants none", "出现了人名"))
+
+
+def plainly(n: int, name: str, why: str, lang: str) -> str:
+    """A fault in the words of the person who opens the file: which page, which box, what is wrong."""
+    at = f"第 {n} 页「{name}」" if lang == "zh" else f"page {n}, \"{name}\""
+    return f"{at}：{next((zh for key, zh in BOX if key in why), why)}" if lang == "zh" else f"{at}: {why}"
+
+
+def run(docx: bytes, sample: bytes, request: str, ask, lang: str = "zh", log=lambda t: None, known: str = "") -> dict:
+    """{"pptx", "xlsx", "plan", "report"}. known: what the project and the person's memory say; the request goes before it."""
     from . import plan_book
     from . import require as RQ
     lines, need = lines_of(docx), RQ._parse_rules(request)
+    need["quarters"] = need["quarters"] or bool(re.search(r"(?:用|按|写|写成|改成)季度|\buse quarters\b", known, re.I))
+    if known.strip():
+        request = f"{request}\n\nKnown about the person and the project (the request goes first):\n{known.strip()}"
     s = DL.Sample(sample)
     caps = [x.cap for p in s.pages if p.get("map") for a, _ in p["map"]["cards"] for x in [s.slots[a]]]
     room = max(4, sorted(caps)[len(caps) // 2]) if caps else 12
@@ -561,11 +605,16 @@ def run(docx: bytes, sample: bytes, request: str, ask, lang: str = "zh", log=lam
     spots = {t["name"]: pages.where(t["name"]) for t in got["things"]}
     off = [n for n, w in spots.items() if not any(w)]
     hide = people if need["no_names"] else []
+    only = "只在 Excel 里" if lang == "zh" else "in the workbook only"      # what a reader of the pages does not see is said in the answer, thing by thing
+    out_ = [f"{n}（{only}{'：' + pages.left_out[n] if pages.left_out.get(n) else ''}）" for n in off]
+    out_ += [f"{lines[i]['text'].lstrip('| ')[:50]}{'（' + q['why'] + '）' if q['why'] else ''}" for q in got["skip"] for i in q["src"] if i in lines]
     xlsx = plan_book.build(got, spots, lines, lang, need["xlsx_cols"], need["quarters"], hide)
     was = [t for p in s.pages for x in p["slots"] for t in ([c for r in x.was for c in r["c"]] if x.kind == "table" else x.was)]
     kept = [t for p in pages.val for i, v in p["slots"].items() if v == {"keep": True} for t in s.slots[i].was] + [c for p in pages.val for i, v in p["slots"].items() if isinstance(v, list) for r in v if r.get("keep") for c in s.slots[i].was[r["like"]]["c"]]
     end = DL.check(was, kept, pages.val, pptx, {i: x["text"] for i, x in lines.items()}, list(s.frame.values()))
-    fails = [f"page {n + 1} {u}: {f}" for (n, u), fs in left.items() for f in fs]
+    head = lambda n, u: ("表格" if lang == "zh" else "table") if s.slots[u.split("+")[0]].kind == "table" else DL._plain(_said(pages.val[n]["slots"].get(u.split("+")[0]))).split("\n")[0][:12]      # noqa: E731
+    raw = [f"page {n + 1} {u}: {f}" for (n, u), fs in left.items() for f in fs]
+    fails = list(dict.fromkeys(plainly(n + 1, head(n, u), f, lang) for (n, u), fs in left.items() for f in fs))
     fails += [f"sample words left: {t[:40]}" for t in end["left"]] + [f"words lost: {t[:40]}" for t in end["lost"]] + plan_book.check(xlsx, got)
     if need["no_names"]:
         text = RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx)
@@ -573,5 +622,5 @@ def run(docx: bytes, sample: bytes, request: str, ask, lang: str = "zh", log=lam
     text = RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx)
     fails += [f"step {n} missing" for n in need["named"] if n not in text] + [f"column {c} missing" for c in need["xlsx_cols"] if c not in text]
     return {"pptx": pptx, "xlsx": xlsx, "plan": got, "spots": spots,
-            "report": {"ok": not fails, "fails": fails, "open": open_, "off_pages": off, "skipped": [{"line": lines[i]["text"], "why": q["why"]} for q in got["skip"] for i in q["src"] if i in lines],
+            "report": {"ok": not fails, "fails": fails, "faults": raw, "open": open_, "off_pages": off, "skipped": out_,
                        "items": sum(len(t["steps"]) for t in got["things"]), "things": len(got["things"])}}

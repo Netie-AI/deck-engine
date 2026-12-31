@@ -628,6 +628,12 @@ def _done(r: dict) -> str:
         n += f"，版式和样例 {R['like']}% 一致"
     if (R.get("kb") or {}).get("pages"):
         n += f"，其中 {R['kb']['pages']} 页用了资料库版式"
+    if R.get("kind") == "plan-pack":
+        off = [x if isinstance(x, str) else x.get("name", "") for x in R.get("off_pages") or []]
+        tail = (f"没上胶片的 {len(off)} 件：{'、'.join(off[:8])}，都在 Excel 里。" if off else "计划里的每件事，胶片和 Excel 都有。") if R.get("things") else ""
+        if not R.get("ok"):
+            return f"文件做出来了，还有 {len(R.get('fails') or [])} 处没通过检查，请先看这里：" + "；".join(map(str, (R.get("fails") or [])[:5])) + "。" + tail + miss
+        return f"做好了：2 页胶片和 1 份 Excel，用了 {r['seconds']} 秒。" + tail + miss
     if not R.get("ok"):
         return "没有做成：" + ("；".join(_faults(R)) or "检查未通过") + "。" + miss
     extra = ""

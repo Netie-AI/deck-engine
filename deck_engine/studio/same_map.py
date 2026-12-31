@@ -66,7 +66,8 @@ def kin(slots: list, inset) -> dict | None:
                 on = [i for i in cols if x.rect[1] - 4 <= by[i].rect[1] + by[i].rect[3] / 2 <= x.rect[1] + x.rect[3] + 4]
                 if (mine or on) and not (mine and on):      # a label over all rows names the page part, not a row
                     rows.append((x.id, mine or ["the cards"]))
-    return {"cards": sorted(cards, key=lambda c: (round(by[c[0]].rect[1] / 20), by[c[0]].rect[0])), "columns": cols, "rows": rows}
+    heads = {i: [k.id for k in sorted(ks, key=lambda k: (k.rect[1], k.rect[0]))] for i, ks in kids.items() if i not in cols and i not in named}
+    return {"heads": heads, "cards": sorted(cards, key=lambda c: (round(by[c[0]].rect[1] / 20), by[c[0]].rect[0])), "columns": cols, "rows": rows}
 
 
 def ask(page: dict) -> tuple[set[str], list[dict], str]:
@@ -85,6 +86,7 @@ def ask(page: dict) -> tuple[set[str], list[dict], str]:
     for h, c in m["columns"].items():
         pair = dict(m["cards"])
         say.append(f"- column {h}: " + ", ".join(f"{i}+{pair[i]}" for i in c["cards"]) + (f"; below it {', '.join(c['under'])}" if c["under"] else "") + f". All of it is about what {h} names")
+    say += [f"- {i} is the heading over {', '.join(ks)}: it says what they have in common, and they are about it" for i, ks in m.get("heads", {}).items()]
     say += [f"- {r} names the row of {', '.join(i)}: every one of them answers it in the same way" for r, i in m["rows"]]
     say.append('Cards are answered in "cards", not in "slots": {"' + out[0]["card"] + '": {"name": "", "lines": ["", ""], "src": ["H1"]}, ...}, every card once. One card is one thing: the lines say what is done, how much and by when for '
                "exactly the thing in its name, from the facts in its src. Give no two cards the same thing and leave none empty. Short words: the limits are measured.")

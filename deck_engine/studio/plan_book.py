@@ -28,6 +28,7 @@ def build(got: dict, spots: dict[str, list[str]], lines: dict, lang: str = "zh",
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter as L
     from openpyxl.worksheet.datavalidation import DataValidation
+    from openpyxl.worksheet.hyperlink import Hyperlink
 
     from .plan_sort import when
     w = WORDS["en" if lang == "en" else "zh"]
@@ -107,7 +108,7 @@ def build(got: dict, spots: dict[str, list[str]], lines: dict, lang: str = "zh",
     real = f'(COUNTIF({st},"?*")-{count("ongoing")})'
     a["A3"] = w["head"].format(d=count("done"), n=real, k=count("ongoing"), l=late)
     a["A1"].font, a["A2"].font, a["A3"].font = font(18, True, BLUE), font(11, True), font(11)
-    heads(a, 4, names + more, [14, 17, 40, 14, 10, 12, 40, *[16] * pages, 30, *[12] * len(more)])
+    heads(a, 4, names + more, [14, 17, 40, 14, 10, 12, 40, *[20] * pages, 30, *[12] * len(more)])
     for r, x in enumerate(things, 5):
         key = f"{name},$B{r}"
         ok, on = (f'COUNTIFS({key},{st},"{state[k]}")' for k in ("done", "ongoing"))
@@ -117,7 +118,7 @@ def build(got: dict, spots: dict[str, list[str]], lines: dict, lang: str = "zh",
         fine = max(x["steps"], key=lambda s: s["date"]) if days else x["steps"][-1]
         vals = [None, x["name"], x["steps"][-1]["what"], when(fine, True, lang) if quarters else day(max(days)) if days else fine["due"] or None,
                 f'=IF({tot}=0,"{w["keep"]}",{ok}/{tot})',
-                f'=IF({behind}>0,"{w["late"]}",IF({tot}=0,"{state["ongoing"]}",IF({ok}={tot},"{state["done"]}",IF({ok}+{going}>0,"{state["doing"]}","{state["todo"]}"))))',
+                f'=IF({behind}>0,"{w["late"]}",IF({tot}=0,"{state["ongoing"]}",IF({ok}={tot},IF({on}>0,"{state["ongoing"]}","{state["done"]}"),IF({ok}+{going}>0,"{state["doing"]}","{state["todo"]}"))))',
                 f'=IFERROR(INDEX({what},MATCH(1,INDEX(({name}=$B{r})*({st}<>"{state["done"]}"),0),0)),"{w["all"]}")',
                 *(q or "" for q in spots.get(x["name"], [""] * pages)), "；".join(dict.fromkeys(s["proof"] for s in x["steps"] if s["proof"])) or None]
         if pages and not any(spots.get(x["name"], [])):
@@ -127,10 +128,10 @@ def build(got: dict, spots: dict[str, list[str]], lines: dict, lang: str = "zh",
             c = a.cell(r, i, v)
             c.font, c.border, c.alignment = font(10.5, i <= 2), box, mid("left" if i in (3, 7, len(names)) else "center")
         a.cell(r, 1).value = x["group"]
-        a.cell(r, 2).hyperlink = f"#'{t.title}'!B{first[x['name']]}"
+        a.cell(r, 2).hyperlink = Hyperlink(ref=f"B{r}", location=f"'{t.title}'!B{first[x['name']]}")
         a.cell(r, 2).font = font(10.5, True, BLUE, underline="single")
         a.cell(r, 4).number_format, a.cell(r, 5).number_format = "yyyy-mm-dd", "0%"
-        a.row_dimensions[r].height = tall([(vals[2], 40), (vals[len(names) - 1], 30), (max((s["what"] for s in x["steps"]), key=len), 40)])
+        a.row_dimensions[r].height = tall([(vals[2], 40), (vals[len(names) - 1], 30), (max((s["what"] for s in x["steps"]), key=len), 40), *((q, 20) for q in spots.get(x["name"], []))])
     low = 4 + len(things)
     _merge_same(a, [(r, r, x["group"]) for r, x in enumerate(things, 5)], 1)
     for ws, top in ((a, 5), (t, 4)):
