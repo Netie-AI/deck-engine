@@ -11,7 +11,7 @@ from lxml import etree
 
 from . import EditError
 from .sheet_book import MAX_C, MAX_R, R, Book, Cell, Err, addr, area, col, dump, place, q, ref_of, totext
-from .sheet_calc import Broken, Engine, Form, format_for, tables, tree
+from .sheet_calc import Broken, Engine, Formula, format_for, tables, tree
 from .sheet_formula import moved, split, stored
 from .sheet_fun import order_key, wild
 from .sheet_show import editable, is_date, plain, serial, show, typed
@@ -131,9 +131,9 @@ class Work:
                 if lifted:
                     cm = self.dynamic()
                     fa = {"t": "array", "ref": addr(r, c)}
-                    form = Form(f, arr=True, area=(r, c, r, c), dyn=bool(cm))
+                    form = Formula(f, arr=True, area=(r, c, r, c), dyn=bool(cm))
                 else:
-                    form = Form(f)
+                    form = Formula(f)
             cell = None if v is None and f is None and not s else make(self.b, s, v, f, fa, cm)
             by.setdefault(r, {})[c] = cell
             touched.append(((i, r, c), v, form))
@@ -192,7 +192,7 @@ class Work:
         for t in tables(self.b):
             if t["si"] != i or not t["head"] or not any(r == t["r1"] and t["c1"] <= c <= t["c2"] for r, c in new):
                 continue
-            root, seen = self.b.xml(t["part"]), set()
+            root, seen, other = self.b.xml(t["part"]), set(), {}
             for j, e in enumerate(root.find(q("tableColumns"))):
                 c = t["c1"] + j
                 x = sh.cell(t["r1"], c)
@@ -204,10 +204,26 @@ class Work:
                 if x is None or x.v != name:
                     sh.put_cells(t["r1"], {c: make(self.b, self.style(sh, t["r1"], c), name)})
                     self.e.assign((i, t["r1"], c), name)
+                if t["cols"][j].lower() != name.lower():
+                    other[t["cols"][j].lower()] = name
                 e.set("name", name.replace("\n", "_x000a_"))
             self.b.write(t["part"], dump(root))
             self.b.memo.pop("tables", None)
             self.wild.append(i)
+            if other:
+                self.columns(t["name"], other)
+
+    def columns(self, table: str, other: dict[str, str]):
+        """Formulas that name a column of a table follow its new name, as in Excel."""
+        from .sheet_formula import tokens
+        from .sheet_shift import formulas
+
+        def fn(f, s):
+            if table.lower() + "[" not in f.lower():
+                return f
+            return "".join(re.sub(r"\[([^\[\]#@]+)\]", lambda m: "[" + re.sub(r"([\[\]#'])", r"'\1", other.get(m[1].lower(), m[1])) + "]", t)
+                           if k == "tab" and t.lower().startswith(table.lower() + "[") else t for k, t in tokens(f))
+        formulas(self, fn)
 
     def looks(self, sh, a: A1, fn):
         """fn(look, row, col) -> the new look, for every cell of the area. Whole columns and rows get it as their own look."""
@@ -791,7 +807,7 @@ def found(b: Book, sh, find: str, case=False, whole=False, a: A1 | None = None):
 
 @do("autosum")
 def autosum(w: Work, x: dict) -> str:
-    """{ref}: below the numbers that are selected, or for one empty cell the numbers above it (else left of it). kind: SUM, AVERAGE, COUNT, MAX, MIN."""
+    """{ref}: in the first free row below the numbers that are selected, or for one empty cell the numbers above it (else left of it). kind: SUM, AVERAGE, COUNT, MAX, MIN."""
     i, sh = w.sheet(x)
     a, kind = clip(sh, area(x["ref"])), str(x.get("kind") or "SUM").upper()
     if kind not in ("SUM", "AVERAGE", "COUNT", "MAX", "MIN"):
@@ -827,12 +843,13 @@ def autosum(w: Work, x: dict) -> str:
         new[(a[0], a[3])] = f"{kind}({ref_of((a[0], a[1], a[0], a[3] - 1))})"
     else:
         if any(filled(a[2], c) for c in range(a[1], a[3] + 1)):
-            a = (a[0], a[1], a[2] + 1, a[3])
-            if any(filled(a[2], c) for c in range(a[1], a[3] + 1)):
-                raise EditError("下面那一行不是空的，请先插入一行 | The row below is not empty: insert a row first")
+            low = next(r for r in range(a[2] + 1, a[2] + MANY) if not any(filled(r, c) for c in range(a[1], a[3] + 1)))
+            end = a[2]
+        else:
+            low, end = a[2], a[2] - 1
         for c in range(a[1], a[3] + 1):
-            if any(number(r, c) for r in range(a[0], a[2])):
-                new[(a[2], c)] = f"{kind}({ref_of((a[0], c, a[2] - 1, c))})"
+            if any(number(r, c) for r in range(a[0], end + 1)):
+                new[(low, c)] = f"{kind}({ref_of((a[0], c, end, c))})"
         if not new:
             raise EditError("选中的格子里没有数字 | There are no numbers in the selection")
     w.guard(i, sh, (*min(new), *max(new)))

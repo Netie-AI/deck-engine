@@ -189,7 +189,9 @@ def ask(f: Path, x: dict, model=None) -> dict:
     for _ in range(TRIES):
         try:
             o = model(RULES, prompt + (f"\n\nYour last steps could not be done: {bad}\nAnswer again with steps that work." if bad else ""))
-        except RuntimeError:
+        except RuntimeError as err:
+            if not re.search(r"JSON|no 'steps'", str(err).partition(":")[2]):
+                raise EditError("AI 现在用不了，请到首页看看它的连接；其他功能不受影响 | AI does not answer now: look at its connection on the home page. Everything else works") from None
             raise EditError("AI 这次没有给出能用的回答，请换个说法再试 | AI gave no answer that can be used. Say it another way and try again") from None
         steps = [s for s in o.get("steps") or [] if isinstance(s, dict)][:60]
         q = o.get("ask")

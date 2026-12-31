@@ -20,7 +20,7 @@ NEW = set("""CONCAT TEXTJOIN IFS SWITCH MAXIFS MINIFS IFNA XOR DAYS ISOWEEKNUM N
     PERCENTRANK.INC PERCENTRANK.EXC NORM.DIST NORM.INV NORM.S.DIST NORM.S.INV COVARIANCE.P COVARIANCE.S T.TEST SHEET SHEETS ARABIC BASE DECIMAL SEC CSC COT
     PDURATION RRI BYROW BYCOL MAP REDUCE SCAN MAKEARRAY ISOMITTED GROUPBY PIVOTBY""".split())
 WS = {"FILTER", "SORT"}                                    # _xlfn._xlws. in the file
-WIDE = str.maketrans("（），：；＝＋－＊／＜＞％＆＂“”！", "(),:;=+-*/<>%&\"\"\"!")
+WIDE = str.maketrans("（），：；＝＋－＊／＜＞％＆＂\u201c\u201d！", "(),:;=+-*/<>%&\"\"\"!")
 
 
 @lru_cache(20000)

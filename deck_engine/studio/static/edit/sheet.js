@@ -20,14 +20,14 @@ edKind("sheet", async (ed, main) => {
   // ---------- the page
   const nameBox = h("input", { "aria-label": L("位置", "Place"), spellcheck: "false", autocomplete: "off", onkeydown: nameKey, onfocus: (e) => e.target.select() });
   const fx = h("textarea", { "aria-label": L("这一格的内容或公式", "Content or formula of this cell"), rows: "1", spellcheck: "false", onfocus: () => { if (!S.edit) begin("edit", null, true); }, oninput: () => { input.value = fx.value; grow(); hint(); } });
-  const input = h("textarea", { class: "sh-in off", rows: "1", spellcheck: "false", autocomplete: "off", autocapitalize: "off", oninput: typedIn, oncompositionstart: () => { if (!S.edit) { input.value = ""; begin("enter", ""); } }, oncopy: (e) => copyOut(e, false), oncut: (e) => copyOut(e, true), onpaste: pasteIn });
-  const view = h("div", { class: "sh-view" }), size = h("div", { class: "sh-size" }, view), scroll = h("div", { class: "sh-scroll", tabindex: "-1", onscroll: () => draw() }, size);
-  const body = h("div", { class: "sh-body" }, scroll), live = h("div", { class: "sh-live", "aria-live": "polite" }), tabsBox = h("div", { class: "sh-tabs", role: "tablist", "aria-label": L("工作表", "Sheets") }), sums = h("div", { class: "sh-sum", role: "status" });
-  const foot = h("div", { class: "sh-foot" }), bar = h("div", { class: "sh-bar", role: "toolbar", "aria-label": L("格式和工具", "Format and tools") });
-  const P = {}; for (const k of ["m", "t", "l", "x"]) { P[k] = h("div", { class: "sh-p" }, h("div", {})); view.append(P[k]); }
-  const H = { c: h("div", { class: "sh-p" }, h("div", {})), cf: h("div", { class: "sh-p" }, h("div", {})), r: h("div", { class: "sh-p" }, h("div", {})), rf: h("div", { class: "sh-p" }, h("div", {})), all: h("div", { class: "sh-h", title: L("全选", "Select all") }) };
+  const input = h("textarea", { class: "xs-in off", rows: "1", spellcheck: "false", autocomplete: "off", autocapitalize: "off", oninput: typedIn, oncompositionstart: () => { if (!S.edit) { input.value = ""; begin("enter", "", true); } }, oncopy: (e) => copyOut(e, false), oncut: (e) => copyOut(e, true), onpaste: pasteIn });
+  const view = h("div", { class: "xs-view" }), size = h("div", { class: "xs-size" }, view), scroll = h("div", { class: "xs-scroll", tabindex: "-1", onscroll: () => draw() }, size);
+  const body = h("div", { class: "xs-body" }, scroll), live = h("div", { class: "xs-live", "aria-live": "polite" }), tabsBox = h("div", { class: "xs-tabs", role: "tablist", "aria-label": L("工作表", "Sheets") }), sums = h("div", { class: "xs-sum", role: "status" });
+  const foot = h("div", { class: "xs-foot" }), bar = h("div", { class: "xs-bar", role: "toolbar", "aria-label": L("格式和工具", "Format and tools") });
+  const P = {}; for (const k of ["m", "t", "l", "x"]) { P[k] = h("div", { class: "xs-p" }, h("div", {})); view.append(P[k]); }
+  const H = { c: h("div", { class: "xs-p" }, h("div", {})), cf: h("div", { class: "xs-p" }, h("div", {})), r: h("div", { class: "xs-p" }, h("div", {})), rf: h("div", { class: "xs-p" }, h("div", {})), all: h("div", { class: "xs-h", title: L("全选", "Select all") }) };
   view.append(H.c, H.cf, H.r, H.rf, H.all, input);
-  main.replaceChildren(h("div", { class: "sh" }, bar, h("div", { class: "sh-fx" }, nameBox, h("span", { "aria-hidden": "true" }, "fx"), fx), body, foot, live));
+  main.replaceChildren(h("div", { class: "xs" }, bar, h("div", { class: "xs-fx" }, nameBox, h("span", { "aria-hidden": "true" }, "fx"), fx), body, foot, live));
   const box = new ResizeObserver(() => draw()); box.observe(body);
 
   // ---------- sizes. X[c], Y[r]: where column c and row r start, at zoom 1
@@ -75,10 +75,10 @@ edKind("sheet", async (ed, main) => {
     const z = S.z, bx = [], tx = [], done = new Set();
     if (S.lay.grid) {
       const x1 = X[c1] * z, x2 = X[c2 + 1] * z, y1 = Y[r1] * z, y2 = Y[r2 + 1] * z;
-      for (let c = c1; c <= c2; c++) bx.push(`<div class="sh-g" style="left:${X[c + 1] * z - 1}px;top:${y1}px;width:1px;height:${y2 - y1}px"></div>`);
-      for (let r = r1; r <= r2; r++) if (Y[r + 1] > Y[r]) bx.push(`<div class="sh-g" style="left:${x1}px;top:${Y[r + 1] * z - 1}px;width:${x2 - x1}px;height:1px"></div>`);
+      for (let c = c1; c <= c2; c++) bx.push(`<div class="xs-g" style="left:${X[c + 1] * z - 1}px;top:${y1}px;width:1px;height:${y2 - y1}px"></div>`);
+      for (let r = r1; r <= r2; r++) if (Y[r + 1] > Y[r]) bx.push(`<div class="xs-g" style="left:${x1}px;top:${Y[r + 1] * z - 1}px;width:${x2 - x1}px;height:1px"></div>`);
     }
-    for (const [a, b, , s] of S.lay.colw) { const k = S.styles[s]; if (k && k.bg) for (let c = Math.max(a, c1); c <= Math.min(b, c2); c++) bx.push(`<div class="sh-c" style="${cssBox(place([r1, c, r2, c]))};background:${k.bg}"></div>`); }
+    for (const [a, b, , s] of S.lay.colw) { const k = S.styles[s]; if (k && k.bg) for (let c = Math.max(a, c1); c <= Math.min(b, c2); c++) bx.push(`<div class="xs-c" style="${cssBox(place([r1, c, r2, c]))};background:${k.bg}"></div>`); }
     const one = (r, c, m) => {
       const k = cell(r, c), a = m || [r, c, r, c], q = place(a);
       if (!q.w || !q.h) return;
@@ -89,10 +89,10 @@ edKind("sheet", async (ed, main) => {
         let v = s[e]; if (!v && m && (e === "br" || e === "bb")) { const o = cell(e === "bb" ? a[2] : r, e === "br" ? a[3] : c); v = o && (S.styles[o.s] || {})[e]; }
         if (v) st += `border-${side}:${LINE[v[0]] || "1px solid"} ${v[1]};`; 
       }
-      if (st) bx.push(`<div class="sh-c" style="left:${q.x * z - 1}px;top:${q.y * z - 1}px;width:${q.w * z + 1}px;height:${q.h * z + 1}px;${st}"></div>`);
+      if (st) bx.push(`<div class="xs-c" style="left:${q.x * z - 1}px;top:${q.y * z - 1}px;width:${q.w * z + 1}px;height:${q.h * z + 1}px;${st}"></div>`);
       const cf = k && k.m.c;
-      if (cf && cf.bar) bx.push(`<div class="sh-c" style="left:${(q.x + 2 + (q.w - 5) * cf.bar[0] / 100) * z}px;top:${(q.y + 2) * z}px;width:${(q.w - 5) * cf.bar[1] / 100 * z}px;height:${(q.h - 5) * z}px;background:linear-gradient(90deg,${cf.bar[2]},${tint(cf.bar[2], .45)})"></div>`);
-      if (mark) tx.push(`<div class="sh-t" style="${cssBox(q)}"><i class="sh-ask" title="${esc(k.m.u === 2 ? L("公式算到了自己", "This formula refers to itself") : L("这一格要在 Excel 里才算得出来，这里是上次的结果", "Excel will work this out; here is the last result"))}"></i></div>`);
+      if (cf && cf.bar) bx.push(`<div class="xs-c" style="left:${(q.x + 2 + (q.w - 5) * cf.bar[0] / 100) * z}px;top:${(q.y + 2) * z}px;width:${(q.w - 5) * cf.bar[1] / 100 * z}px;height:${(q.h - 5) * z}px;background:linear-gradient(90deg,${cf.bar[2]},${tint(cf.bar[2], .45)})"></div>`);
+      if (mark) tx.push(`<div class="xs-t" style="${cssBox(q)}"><i class="xs-ask" title="${esc(k.m.u === 2 ? L("公式算到了自己", "This formula refers to itself") : L("这一格要在 Excel 里才算得出来，这里是上次的结果", "Excel will work this out; here is the last result"))}"></i></div>`);
       if (!k || (k.t === "" && !(cf && cf.ic)) || (S.edit && S.edit.r === r && S.edit.c === c && S.edit.i === S.cur)) return;
       const kind = k.m.k, fs = (s.fs || S.lay.size) * 4 / 3 * z, H_ = s.h && s.h !== "general" ? s.h : kind === "n" ? "right" : kind === "b" || kind === "e" ? "center" : "left";
       const font = `${s.i ? "italic " : ""}${s.b ? "700 " : ""}${fs}px ${FF(s.ff)}`;
@@ -121,7 +121,7 @@ edKind("sheet", async (ed, main) => {
       let turn = "";
       if (s.rot === 255) turn = "writing-mode:vertical-rl;text-orientation:upright"; else if (s.rot) turn = `transform:rotate(${s.rot <= 90 ? -s.rot : s.rot - 90}deg);transform-origin:center`;
       const icon = cf && cf.ic ? `<b style="margin-right:auto;align-self:center;flex:none">${ico(cf.ic, 12 * z)}</b>` : "";
-      tx.push(`<div class="sh-t${wrap ? " w" : ""}" style="${cssBox(box)};${cs}">${icon}<span${turn ? ` style="${turn}"` : ""}${link && !s.u ? ' style="text-decoration:underline"' : ""}>${inner}</span></div>`);
+      tx.push(`<div class="xs-t${wrap ? " w" : ""}" style="${cssBox(box)};${cs}">${icon}<span${turn ? ` style="${turn}"` : ""}${link && !s.u ? ' style="text-decoration:underline"' : ""}>${inner}</span></div>`);
     };
     for (const m of S.lay.merges) if (meets(m, [r1, c1, r2, c2])) { one(m[0], m[1], m); done.add(m); }
     const covered = done.size ? (r, c) => { for (const m of done) if (inside(m, r, c)) return true; return false; } : () => false;
@@ -132,25 +132,26 @@ edKind("sheet", async (ed, main) => {
       if (S.lay.tables.length) for (const t of S.lay.tables) if (r >= t.a[0] && r <= t.a[2]) for (let c = Math.max(c1, t.a[1]); c <= Math.min(c2, t.a[3]); c++) if (!row || !row[c]) one(r, c);
     }
     const o = [];
-    for (const n of S.lay.notes) if (inside([r1, c1, r2, c2], n[0], n[1])) { const q = place([n[0], n[1], n[0], n[1]]); o.push(`<div class="sh-note" style="left:${(q.x + q.w) * z - 9}px;top:${q.y * z}px"></div>`); }
-    for (const v of S.lay.pivots) if (meets(v.a, [r1, c1, r2, c2])) o.push(`<div class="sh-ref" style="${cssBox(place(v.a))};border:1px dashed #7A7268" title="${esc(L("数据透视表 ", "Pivot table ") + v.name)}"></div>`);
+    for (const n of S.lay.notes) if (inside([r1, c1, r2, c2], n[0], n[1])) { const q = place([n[0], n[1], n[0], n[1]]); o.push(`<div class="xs-note" style="left:${(q.x + q.w) * z - 9}px;top:${q.y * z}px"></div>`); }
+    for (const v of S.lay.pivots) if (meets(v.a, [r1, c1, r2, c2])) o.push(`<div class="xs-ref" style="${cssBox(place(v.a))};border:1px dashed #7A7268" title="${esc(L("数据透视表 ", "Pivot table ") + v.name)}"></div>`);
     S.lay.draws.forEach((d, i) => { const q = drawBox(d); if (q.x < X[c2 + 1] && q.x + q.w > X[c1] && q.y < Y[r2 + 1] && q.y + q.h > Y[r1]) o.push(drawing(d, i, q)); });
-    if (S.news && S.news.i === S.cur) for (const a of S.news.areas) if (meets(a, [r1, c1, r2, c2])) o.push(`<div class="sh-new" style="${cssBox(place(a))}"></div>`);
-    if (S.clip && S.clip.i === S.cur && S.clip.on) o.push(`<div class="sh-ants" style="${cssBox(place(S.clip.a))}"></div>`);
-    for (const f of S.lay.filters) for (let c = Math.max(f.a[1], c1); c <= Math.min(f.a[3], c2); c++) if (f.a[0] >= r1 && f.a[0] <= r2 && X[c + 1] - X[c] > 20) o.push(`<button type="button" class="sh-dd${f.on.includes(c - f.a[1]) ? " on" : ""}" data-f="${f.a[0]},${c}" aria-label="${esc(L("筛选 ", "Filter ") + colName(c))}" title="${esc(L("筛选", "Filter"))}" tabindex="-1" style="left:${X[c + 1] * z - 20}px;top:${Y[f.a[0] + 1] * z - 20}px">${svg('<path d="M4 6l4 4 4-4"/>')}</button>`);
+    if (S.news && S.news.i === S.cur) for (const a of S.news.areas) if (meets(a, [r1, c1, r2, c2])) o.push(`<div class="xs-new" style="${cssBox(place(a))}"></div>`);
+    if (S.news && S.news.i === S.cur) for (const n of S.news.now) if (inside([r1, c1, r2, c2], n.a[0], n.a[1])) o.push(`<div class="xs-new t" style="${cssBox(place(n.a))}">${esc(n.t)}</div>`);
+    if (S.clip && S.clip.i === S.cur && S.clip.on) o.push(`<div class="xs-ants" style="${cssBox(place(S.clip.a))}"></div>`);
+    for (const f of S.lay.filters) for (let c = Math.max(f.a[1], c1); c <= Math.min(f.a[3], c2); c++) if (f.a[0] >= r1 && f.a[0] <= r2 && X[c + 1] - X[c] > 20) o.push(`<button type="button" class="xs-dd${f.on.includes(c - f.a[1]) ? " on" : ""}" data-f="${f.a[0]},${c}" aria-label="${esc(L("筛选 ", "Filter ") + colName(c))}" title="${esc(L("筛选", "Filter"))}" tabindex="-1" style="left:${X[c + 1] * z - 20}px;top:${Y[f.a[0] + 1] * z - 20}px">${svg('<path d="M4 6l4 4 4-4"/>')}</button>`);
     // selection
     const act = mergeAt(S.r, S.c) || [S.r, S.c, S.r, S.c];
-    for (const a of [...S.more, S.a]) if (refOf(a) !== refOf(act) || S.more.length) o.push(`<div class="sh-sel" style="${cssBox(place(a))}"></div>`);
-    if (!S.edit) o.push(`<div class="sh-act" style="${cssBox(grown(place(act)))}"></div>`);
-    if (S.fillTo) o.push(`<div class="sh-ants" style="${cssBox(place(S.fillTo))}"></div>`);
-    for (const f of S.edit && S.edit.i === S.cur ? refsIn(input.value) : []) o.push(`<div class="sh-ref" style="${cssBox(place(f.a))};border-color:${f.c};background:${f.c}18"></div>`);
+    for (const a of [...S.more, S.a]) if (refOf(a) !== refOf(act) || S.more.length) o.push(`<div class="xs-sel" style="${cssBox(place(a))}"></div>`);
+    if (!S.edit) o.push(`<div class="xs-act" style="${cssBox(grown(place(act)))}"></div>`);
+    if (S.fillTo) o.push(`<div class="xs-ants" style="${cssBox(place(S.fillTo))}"></div>`);
+    for (const f of S.edit && S.edit.i === S.cur ? refsIn(input.value) : []) o.push(`<div class="xs-ref" style="${cssBox(place(f.a))};border-color:${f.c};background:${f.c}18"></div>`);
     if (!S.edit && !S.more.length && S.a[2] < MAXR && S.a[3] < MAXC) {
       const q = place(S.a);
       const here = (r, c) => inside([r1, c1, r2, c2], r, c), end = here(S.a[2], S.a[3]);
-      if (!touch) end && o.push(`<div class="sh-fill" data-fill="1" title="${esc(L("拖动来填充", "Drag to fill"))}" style="left:${(q.x + q.w) * z - 6}px;top:${(q.y + q.h) * z - 6}px"></div>`);
-      else o.push(!here(S.a[0], S.a[1]) ? "" : `<div class="sh-grab" data-grab="0" style="left:${q.x * z}px;top:${q.y * z}px"></div>`, !end ? "" : `<div class="sh-grab" data-grab="1" style="left:${(q.x + q.w) * z}px;top:${(q.y + q.h) * z}px"></div>`);
+      if (!touch) end && o.push(`<div class="xs-fill" data-fill="1" title="${esc(L("拖动来填充", "Drag to fill"))}" style="left:${(q.x + q.w) * z - 6}px;top:${(q.y + q.h) * z - 6}px"></div>`);
+      else o.push(!here(S.a[0], S.a[1]) ? "" : `<div class="xs-grab" data-grab="0" style="left:${q.x * z}px;top:${q.y * z}px"></div>`, !end ? "" : `<div class="xs-grab" data-grab="1" style="left:${(q.x + q.w) * z}px;top:${(q.y + q.h) * z}px"></div>`);
       const l = end && S.lay.lists.find((d) => d.list && d.a.some((a) => inside(a, S.r, S.c)));
-      if (l) o.push(`<button type="button" class="sh-dd" data-list="1" tabindex="-1" aria-label="${esc(L("从列表里选", "Choose from the list"))}" style="left:${(q.x + q.w) * z + 2}px;top:${(q.y + q.h) * z - 19}px">${svg('<path d="M4 6l4 4 4-4"/>')}</button>`);
+      if (l) o.push(`<button type="button" class="xs-dd" data-list="1" tabindex="-1" aria-label="${esc(L("从列表里选", "Choose from the list"))}" style="left:${(q.x + q.w) * z + 2}px;top:${(q.y + q.h) * z - 19}px">${svg('<path d="M4 6l4 4 4-4"/>')}</button>`);
     }
     p.firstChild.innerHTML = bx.join("") + tx.join("") + o.join("");
   }
@@ -164,6 +165,7 @@ edKind("sheet", async (ed, main) => {
     if (frame) { cancelAnimationFrame(frame); frame = 0; }
     const W = scroll.clientWidth, V = scroll.clientHeight, z = S.z, [fr, fc] = fz();
     if (!W || !V) return;
+    if (S.news && !document.querySelector(".xs-chg")) S.news = null;          // the panel that asked is closed
     view.style.width = W + "px"; view.style.height = V + "px";
     const sx = scroll.scrollLeft / z, sy = scroll.scrollTop / z, fw = X[fc + 1], fh = Y[fr + 1];
     const c1 = Math.max(find(X, S.nc, fw + sx), fc + 1), c2 = Math.min(find(X, S.nc, sx + (W - HW) / z), S.nc), r1 = Math.max(find(Y, S.nr, fh + sy), fr + 1), r2 = Math.min(find(Y, S.nr, sy + (V - HH) / z), S.nr);
@@ -177,7 +179,7 @@ edKind("sheet", async (ed, main) => {
     if (fc) pane(P.l, r1, r2, 1, fc); else P.l.firstChild.innerHTML = "";
     if (fr && fc) pane(P.x, 1, fr, 1, fc); else P.x.firstChild.innerHTML = "";
     P.t.style.borderBottom = P.x.style.borderBottom = fr ? "1px solid #A39B90" : ""; P.l.style.borderRight = P.x.style.borderRight = fc ? "1px solid #A39B90" : "";
-    const heads = (p, a, b, isCol) => { const A = isCol ? X : Y, on = (i) => [S.a, ...S.more].some((s) => (isCol ? i >= s[1] && i <= s[3] : i >= s[0] && i <= s[2])), full = (i) => [S.a, ...S.more].some((s) => (isCol ? i >= s[1] && i <= s[3] && s[0] === 1 && s[2] >= MAXR : i >= s[0] && i <= s[2] && s[1] === 1 && s[3] >= MAXC)); let t = ""; for (let i = a; i <= b; i++) { const w = A[i + 1] - A[i]; if (w) t += `<div class="sh-h${full(i) ? " all" : on(i) ? " on" : ""}" style="${isCol ? `left:${A[i] * z}px;top:0;width:${w * z}px;height:${HH}px` : `top:${A[i] * z}px;left:0;height:${w * z}px;width:${HW}px`}">${isCol ? colName(i) : i}</div>`; } p.firstChild.innerHTML = t; };
+    const heads = (p, a, b, isCol) => { const A = isCol ? X : Y, on = (i) => [S.a, ...S.more].some((s) => (isCol ? i >= s[1] && i <= s[3] : i >= s[0] && i <= s[2])), full = (i) => [S.a, ...S.more].some((s) => (isCol ? i >= s[1] && i <= s[3] && s[0] === 1 && s[2] >= MAXR : i >= s[0] && i <= s[2] && s[1] === 1 && s[3] >= MAXC)); let t = ""; for (let i = a; i <= b; i++) { const w = A[i + 1] - A[i]; if (w) t += `<div class="xs-h${full(i) ? " all" : on(i) ? " on" : ""}" style="${isCol ? `left:${A[i] * z}px;top:0;width:${w * z}px;height:${HH}px` : `top:${A[i] * z}px;left:0;height:${w * z}px;width:${HW}px`}">${isCol ? colName(i) : i}</div>`; } p.firstChild.innerHTML = t; };
     put(H.c, lx, 0, W - lx, HH, (fw + sx) * z, 0); heads(H.c, c1, c2, true); put(H.cf, HW, 0, fw * z, HH, 0, 0); heads(H.cf, 1, fc, true);
     put(H.r, 0, ty, HW, V - ty, 0, (fh + sy) * z); heads(H.r, r1, r2, false); put(H.rf, 0, HH, HW, fh * z, 0, 0); heads(H.rf, 1, fr, false);
     H.all.style.cssText = `left:0;top:0;width:${HW}px;height:${HH}px`;
@@ -195,12 +197,12 @@ edKind("sheet", async (ed, main) => {
   }
   function grow() { if (!S.edit) return; const lines = input.value.split("\n"), font = input.style.font || getComputedStyle(input).font, w = Math.max(...lines.map((t) => wide(t, font))) + 16, room = scroll.clientWidth - parseFloat(input.style.left) - 8; input.style.width = Math.min(Math.max(w, parseFloat(input.style.minWidth)), Math.max(room, 60)) + "px"; input.style.height = "auto"; input.style.height = Math.max(input.scrollHeight + 3, 20) + "px"; }
   function tip() {
-    const old = view.querySelector(".sh-tip"); if (old) old.remove();
+    const old = view.querySelector(".xs-tip"); if (old) old.remove();
     if (S.edit || S.drag) return;
     const n = S.lay.notes.find((x) => x[0] === S.r && x[1] === S.c), d = S.lay.lists.find((x) => x.say && x.a.some((a) => inside(a, S.r, S.c))), k = cell(S.r, S.c);
     const t = [n ? (n[3] ? n[3] + ":\n" : "") + n[2].replace(new RegExp("^" + n[3].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":\\n?"), "") : "", d ? (d.title ? d.title + "\n" : "") + d.say : "", k && k.m.u ? (k.m.u === 2 ? L("公式算到了自己（循环引用）。", "This formula refers to itself.") : L("Excel 会算：这条公式这里还不会，看到的是上次的结果。", "Excel will work it out: this formula is not known here, you see the last result.")) : ""].filter(Boolean).join("\n\n");
     if (!t) return;
-    const q = place([S.r, S.c, S.r, S.c]), [fr, fc] = fz(), b = h("div", { class: "sh-tip", role: "note" }, t);
+    const q = place([S.r, S.c, S.r, S.c]), [fr, fc] = fz(), b = h("div", { class: "xs-tip", role: "note" }, t);
     b.style.left = Math.min(HW + (S.c <= fc ? q.x + q.w : q.x + q.w - scroll.scrollLeft / S.z) * S.z + 10, scroll.clientWidth - 200) + "px"; b.style.top = Math.max(HH + (S.r <= fr ? q.y : q.y - scroll.scrollTop / S.z) * S.z, HH) + "px";
     view.append(b);
   }
@@ -214,10 +216,10 @@ edKind("sheet", async (ed, main) => {
   }
   function drawing(d, i, q) {
     const on = S.drawn === i ? " on" : "", st = `style="${cssBox(q)}" data-d="${i}"`;
-    if (d.k === "pic") return `<div class="sh-d pic${on}" ${st}><img alt="${esc(d.name)}" src="/api/edit/${ed.id}/media?part=${encodeURIComponent(d.part)}" draggable="false"></div>`;
-    if (d.k === "chart" && d.chart) return `<div class="sh-d${on}" ${st} role="img" aria-label="${esc(L("图表 ", "Chart ") + (d.chart.title || d.name))}">${chart(d.chart, q.w * S.z, q.h * S.z)}</div>`;
-    if (d.k === "shape") return `<div class="sh-d shape${on}" ${st}><div style="background:${d.bg || "transparent"}">${esc(d.text)}</div></div>`;
-    return `<div class="sh-d box${on}" ${st}><span>${esc(d.k === "chart" ? L("图表", "Chart") : L("图形或控件", "Shape or control"))}<br><b>${esc(d.name)}</b><br>${esc(L("留在文件里，在 Excel 里看", "Kept in the file, seen in Excel"))}</span></div>`;
+    if (d.k === "pic") return `<div class="xs-d pic${on}" ${st}><img alt="${esc(d.name)}" src="/api/edit/${ed.id}/media?part=${encodeURIComponent(d.part)}" draggable="false"></div>`;
+    if (d.k === "chart" && d.chart) return `<div class="xs-d${on}" ${st} role="img" aria-label="${esc(L("图表 ", "Chart ") + (d.chart.title || d.name))}">${chart(d.chart, q.w * S.z, q.h * S.z)}</div>`;
+    if (d.k === "shape") return `<div class="xs-d shape${on}" ${st}><div style="background:${d.bg || "transparent"}">${esc(d.text)}</div></div>`;
+    return `<div class="xs-d box${on}" ${st}><span>${esc(d.k === "chart" ? L("图表", "Chart") : L("图形或控件", "Shape or control"))}<br><b>${esc(d.name)}</b><br>${esc(L("留在文件里，在 Excel 里看", "Kept in the file, seen in Excel"))}</span></div>`;
   }
   const nice = (v) => { const e = 10 ** Math.floor(Math.log10(v)), n = v / e; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * e; };
   const short = (v) => (Math.abs(v) >= 1e8 ? (v / 1e8).toFixed(1).replace(/\.0$/, "") + L("亿", "00M") : Math.abs(v) >= 1e4 ? (L(1, 0) ? (v / 1e4).toFixed(1).replace(/\.0$/, "") + "万" : (v / 1e3).toFixed(0) + "k") : String(+v.toPrecision(4)));
@@ -291,12 +293,12 @@ edKind("sheet", async (ed, main) => {
     if (S.fresh) { S.fresh = false; S.r = lay.at ? lay.at[0] : 1; S.c = lay.at ? lay.at[1] : 1; S.a = [S.r, S.c, S.r, S.c]; }
     footer();
     if (lay.kind !== "sheet") { other(lay); return; }
-    scroll.style.display = ""; const x = body.querySelector(".sh-other"); if (x) x.remove();
+    scroll.style.display = ""; const x = body.querySelector(".xs-other"); if (x) x.remove();
     S.nr = moved ? 0 : S.nr; S.nc = moved ? 0 : S.nc; measure();
     if (moved) { const p = S.seen[S.name]; scroll.scrollTop = p ? p.t : 0; scroll.scrollLeft = p ? p.l : 0; if (!p) show(S.r, S.c, true); }
     paint(); said(); tools(); stats(); focus();
   }
-  function other(lay) { scroll.style.display = "none"; const o = body.querySelector(".sh-other"); if (o) o.remove(); const w = Math.min(body.clientWidth - 40, 900), t = Math.min(body.clientHeight - 60, 520); body.append(h("div", { class: "sh-other", style: "padding:20px;overflow:auto;height:100%;box-sizing:border-box;color:#1F1C18" }, lay.chart ? h("div", { class: "sh-d", style: `position:static;width:${w}px;height:${t}px`, html: chart(lay.chart, w, t) }) : null, h("p", {}, lay.kind === "chart" ? L("这一页是一张图表。这里只能看，要改请用 Excel。", "This tab is a chart. It can only be seen here; change it in Excel.") : L("这一页是 Excel 的特殊页，这里看不到，但会留在文件里。", "This tab is a special sheet of Excel. It cannot be seen here but stays in the file.")))); tools(); sums.replaceChildren(); }
+  function other(lay) { scroll.style.display = "none"; const o = body.querySelector(".xs-other"); if (o) o.remove(); const w = Math.min(body.clientWidth - 40, 900), t = Math.min(body.clientHeight - 60, 520); body.append(h("div", { class: "xs-other", style: "padding:20px;overflow:auto;height:100%;box-sizing:border-box;color:#1F1C18" }, lay.chart ? h("div", { class: "xs-d", style: `position:static;width:${w}px;height:${t}px`, html: chart(lay.chart, w, t) }) : null, h("p", {}, lay.kind === "chart" ? L("这一页是一张图表。这里只能看，要改请用 Excel。", "This tab is a chart. It can only be seen here; change it in Excel.") : L("这一页是 Excel 的特殊页，这里看不到，但会留在文件里。", "This tab is a special sheet of Excel. It cannot be seen here but stays in the file.")))); tools(); sums.replaceChildren(); }
   const keep = () => { if (S.name != null) S.seen[S.name] = { r: S.r, c: S.c, a: S.a, t: scroll.scrollTop, l: scroll.scrollLeft }; };
   function recall() { const p = S.seen[S.name]; S.more = []; S.drawn = null; S.at = null; if (p) { S.r = p.r; S.c = p.c; S.a = p.a; } else { S.r = S.c = 1; S.a = [1, 1, 1, 1]; S.fresh = true; } }
   async function goTab(i) { if (i === S.cur && S.lay) return; keep(); S.next = S.tabs[i].name; S.news = null; await refresh(null).catch(fail); }
@@ -329,7 +331,7 @@ edKind("sheet", async (ed, main) => {
     clearTimeout(sumT); const one = S.a[0] === S.a[2] && S.a[1] === S.a[3] && !S.more.length, n = ++sumN; if (one) { sums.replaceChildren(); return; }
     sumT = setTimeout(async () => { try { const j = await ed.view({ sheet: S.cur, sum: selAll() }); if (n !== sumN) return; const it = (a, b) => h("span", {}, a + " ", h("b", {}, b)); sums.replaceChildren(...(j.nums ? [it(L("求和", "Sum"), j.sum), it(L("平均", "Average"), j.avg), it(L("最小", "Min"), j.min), it(L("最大", "Max"), j.max)] : []), ...(j.count ? [it(L("计数", "Count"), j.count)] : [])); } catch (e) { sums.replaceChildren(); } }, 160);
   }
-  const focus = () => { if (!document.contains(input) || S.edit && document.activeElement === fx) return; const a = document.activeElement; if (a && a !== input && (a.closest(".e-side") || a.closest(".sh-menu") || a === nameBox)) return; input.focus({ preventScroll: true }); };
+  const focus = () => { if (!document.contains(input) || S.edit && document.activeElement === fx) return; const a = document.activeElement; if (a && a !== input && (a.closest(".e-side") || a.closest(".xs-menu") || a === nameBox)) return; input.focus({ preventScroll: true }); };
   const back = () => { input.focus({ preventScroll: true }); };
 
   // ---------- editing a cell
@@ -395,7 +397,7 @@ edKind("sheet", async (ed, main) => {
   // ---------- keys
   function key(e) {
     if (e.isComposing || e.keyCode === 229) return false;
-    const t = e.target, mine = t === input || t === fx || t === document.body || main.contains(t) && !t.closest(".sh-bar,.sh-foot") && t !== nameBox, ctrl = e.ctrlKey || e.metaKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const t = e.target, mine = t === input || t === fx || t === document.body || main.contains(t) && !t.closest(".xs-bar,.xs-foot") && t !== nameBox, ctrl = e.ctrlKey || e.metaKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (S.menu && menuKey(e)) return true;
     if (!mine || !S.lay || S.lay.kind !== "sheet") return false;
     if (S.edit) {
@@ -456,7 +458,7 @@ edKind("sheet", async (ed, main) => {
   // ---------- mouse and touch
   let last = 0, press = 0;
   view.addEventListener("pointerdown", (e) => {
-    if (!S.lay || S.lay.kind !== "sheet") return; if (e.target === input || e.target.closest(".sh-tip")) return;
+    if (!S.lay || S.lay.kind !== "sheet") return; if (e.target === input || e.target.closest(".xs-tip")) return;
     closeMenu(); const f = e.target.closest("[data-f]"), l = e.target.closest("[data-list]"), g = e.target.closest("[data-grab]"), p = hit(e);
     if (f) { e.preventDefault(); const [r, c] = f.dataset.f.split(",").map(Number); if (S.edit) commit(0, 0); filterBox(r, c); return; }
     if (l) { e.preventDefault(); choose(l); return; }
@@ -561,7 +563,7 @@ edKind("sheet", async (ed, main) => {
   // ---------- menus
   function closeMenu() { if (S.menu) { S.menu.remove(); S.menu = null; } }
   function menu(where, items, o) {
-    closeMenu(); const m = h("div", { class: "sh-menu", role: "menu", tabindex: "-1" }); m.quiet = o && o.quiet;
+    closeMenu(); const m = h("div", { class: "xs-menu", role: "menu", tabindex: "-1" }); m.quiet = o && o.quiet;
     for (const it of items.filter(Boolean)) m.append(it === "-" ? h("hr", {}) : it.nodeType ? it : h("button", { type: "button", role: "menuitem", title: it.title, class: it.on ? "on" : "", disabled: it.off, onpointerdown: (e) => e.preventDefault(), onclick: () => { closeMenu(); it.run(); } }, it.dot ? h("span", { style: `flex:none;width:14px;height:14px;border-radius:3px;background:${it.dot}` }) : null, h("span", {}, it.t), it.k ? h("small", {}, it.k) : null));
     document.body.append(m); S.menu = m; const b = where.getBoundingClientRect ? where.getBoundingClientRect() : { left: where.x, bottom: where.y, top: where.y }, w = m.offsetWidth, t = m.offsetHeight;
     m.style.left = Math.max(6, Math.min(b.left, innerWidth - w - 6)) + "px"; m.style.top = (b.bottom + t + 6 > innerHeight ? Math.max(6, b.top - t - 4) : b.bottom + 4) + "px";
@@ -605,7 +607,7 @@ edKind("sheet", async (ed, main) => {
   const COLS = "#000000 #7F7F7F #C00000 #FF0000 #ED7D31 #FFC000 #70AD47 #00B050 #00B0F0 #0070C0 #002060 #7030A0 #FFFFFF #D9D9D9 #FFC7CE #FFEB9C #C6EFCE #DDEBF7 #FCE4D6 #E2EFDA #EDEDED #FFF2CC #D9E1F2 #F8CBAD".split(" ");
   const hold = (f) => (e) => { e.preventDefault(); f(e); };
   function pop(title, icon, items, o) { const b = ibtn(icon, title, () => menu(b, items()), { "aria-haspopup": "menu", onpointerdown: (e) => e.preventDefault(), ...(o || {}) }); return b; }
-  function swatch(title, k, letter) { const b = ibtn(`<b style="font-size:14px;line-height:1">${letter}</b><i class="sw" style="margin:0"></i>`, title, () => { menu(b, [h("div", { class: "sh-sws" }, COLS.map((c) => h("button", { type: "button", title: c, "aria-label": c, style: `background:${c}`, onclick: () => { closeMenu(); S.last = { ...S.last, [k]: c }; format({ [k]: c }); } }))), { t: k === "fill" ? L("没有填充", "No fill") : L("自动", "Automatic"), run: () => format({ [k]: null }) }, { t: L("别的颜色", "Another colour"), run: () => { const i = h("input", { type: "color", value: "#C15F3C", style: "position:fixed;left:-99px", onchange: () => { format({ [k]: i.value }); i.remove(); } }); document.body.append(i); i.click(); } }], { still: true }); }, { "aria-haspopup": "menu", onpointerdown: (e) => e.preventDefault() }); b.classList.add("has-sw"); b.sw = b.querySelector(".sw"); return b; }
+  function swatch(title, k, letter) { const b = ibtn(`<b style="font-size:14px;line-height:1">${letter}</b><i class="sw" style="margin:0"></i>`, title, () => { menu(b, [h("div", { class: "xs-sws" }, COLS.map((c) => h("button", { type: "button", title: c, "aria-label": c, style: `background:${c}`, onclick: () => { closeMenu(); S.last = { ...S.last, [k]: c }; format({ [k]: c }); } }))), { t: k === "fill" ? L("没有填充", "No fill") : L("自动", "Automatic"), run: () => format({ [k]: null }) }, { t: L("别的颜色", "Another colour"), run: () => { const i = h("input", { type: "color", value: "#C15F3C", style: "position:fixed;left:-99px", onchange: () => { format({ [k]: i.value }); i.remove(); } }); document.body.append(i); i.click(); } }], { still: true }); }, { "aria-haspopup": "menu", onpointerdown: (e) => e.preventDefault() }); b.classList.add("has-sw"); b.sw = b.querySelector(".sw"); return b; }
   const T = {};
   function build() {
     const btn = (k, icon, title, run, o) => (T[k] = ibtn(icon, title, run, { onpointerdown: (e) => e.preventDefault(), ...(o || {}) }));
@@ -632,23 +634,23 @@ edKind("sheet", async (ed, main) => {
   function footer() {
     const seen = S.tabs.filter((s) => s.state === "visible"), gone = S.tabs.filter((s) => s.state !== "visible"); let from = null;
     tabsBox.replaceChildren(...seen.map((s) => { const b = h("button", { type: "button", role: "tab", "aria-selected": String(s.i === S.cur), title: s.name, draggable: touch ? null : "true", style: s.colour ? `border-bottom-color:${s.colour}` : null, onclick: () => { if (s.i === S.cur && touch) tabMenu(b, s); else goTab(s.i); }, ondblclick: () => rename(b, s), oncontextmenu: (e) => { e.preventDefault(); tabMenu(b, s); }, onkeydown: (e) => { if (e.key === "F2") { e.preventDefault(); rename(b, s); } if (e.key === "ArrowRight" && b.nextSibling) b.nextSibling.focus(); if (e.key === "ArrowLeft" && b.previousSibling) b.previousSibling.focus(); }, ondragstart: () => { from = s.i; }, ondragover: (e) => { e.preventDefault(); b.classList.add("drop"); }, ondragleave: () => b.classList.remove("drop"), ondrop: (e) => { e.preventDefault(); b.classList.remove("drop"); if (from != null && from !== s.i) { S.next = S.name; tab({ act: "move", sheet: from, to: s.i > from ? s.i - 1 : s.i }); } } }, s.name); return b; }));
-    foot.replaceChildren(...[ibtn(svg('<path d="M8 3v10M3 8h10"/>'), L("加一页", "Add a sheet"), () => { let n = 1; while (S.tabs.some((s) => s.name === L(`工作表${n}`, `Sheet${n}`))) n++; keep(); S.next = L(`工作表${n}`, `Sheet${n}`); tab({ act: "add", name: S.next, to: S.cur + 1 }); }), tabsBox, gone.length ? ibtn(I.tab, L(`${gone.length} 页隐藏着`, `${gone.length} hidden`), (e) => menu(e.currentTarget, gone.map((s) => ({ t: L("显示 ", "Show ") + s.name, run: () => { keep(); S.next = s.name; tab({ act: "show", sheet: s.i }); } })))) : null, sums, ibtn(I.info, L("这个文件里还有什么", "What else is in this file"), about), h("span", { class: "zoom", style: "display:flex;align-items:center" }, ibtn("−", L("缩小", "Zoom out"), () => zoom(S.z - .1)), ibtn(`<span style="font-size:12.5px">${Math.round(S.z * 100)}%</span>`, L("回到 100%", "Back to 100%"), () => zoom(1)), ibtn("+", L("放大", "Zoom in"), () => zoom(S.z + .1)))].filter(Boolean));
+    foot.replaceChildren(...[ibtn(svg('<path d="M8 3v10M3 8h10"/>'), L("加一页", "Add a sheet"), () => { let n = 1; while (S.tabs.some((s) => s.name === L(`工作表${n}`, `Sheet${n}`))) n++; keep(); S.next = L(`工作表${n}`, `Sheet${n}`); tab({ act: "add", name: S.next, to: S.cur + 1 }); }), tabsBox, gone.length ? ibtn(I.tab, L(`${gone.length} 页隐藏着`, `${gone.length} hidden`), (e) => menu(e.currentTarget, gone.map((s) => ({ t: L("显示 ", "Show ") + s.name, run: () => { keep(); S.next = s.name; tab({ act: "show", sheet: s.i }); } })))) : null, sums, ibtn(I.info, L("这个文件里还有什么", "What else is in this file"), about), h("span", { class: "xs-zoom" }, ibtn("−", L("缩小", "Zoom out"), () => zoom(S.z - .1)), ibtn(`<span style="font-size:12.5px">${Math.round(S.z * 100)}%</span>`, L("回到 100%", "Back to 100%"), () => zoom(1)), ibtn("+", L("放大", "Zoom in"), () => zoom(S.z + .1)))].filter(Boolean));
     const on = tabsBox.querySelector("[aria-selected=true]"); if (on) { const l = on.offsetLeft - tabsBox.offsetLeft; if (l < tabsBox.scrollLeft || l + on.offsetWidth > tabsBox.scrollLeft + tabsBox.clientWidth) tabsBox.scrollLeft = l - 40; }
   }
   const tab = (x) => step({ do: "tab", ...x });
   function rename(b, s) { const i = h("input", { value: s.name, maxlength: "31", "aria-label": L("新名字", "New name"), style: `width:${Math.max(b.offsetWidth, 90)}px;height:34px;border:2px solid var(--accent);padding:0 8px`, onblur: () => done(true), onkeydown: (e) => { e.stopPropagation(); if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); } }); let over = false; const done = (ok) => { if (over) return; over = true; const n = i.value.trim(); i.replaceWith(b); if (ok && n && n !== s.name) { if (s.i === S.cur) S.next = n; tab({ act: "rename", sheet: s.i, name: n }).then((k) => { if (!k) S.next = null; }); } back(); }; b.replaceWith(i); i.focus(); i.select(); }
-  function tabMenu(b, s) { const seen = S.tabs.filter((x) => x.state === "visible"), p = seen.findIndex((x) => x.i === s.i); menu(b, [{ t: L("改名", "Rename"), run: () => rename(b, s) }, { t: L("复制一页", "Copy"), run: () => tab({ act: "copy", sheet: s.i }) }, { t: L("往左移", "Move left"), off: p < 1, run: () => { S.next = S.name; tab({ act: "move", sheet: s.i, to: seen[p - 1].i }); } }, { t: L("往右移", "Move right"), off: p >= seen.length - 1, run: () => { S.next = S.name; tab({ act: "move", sheet: s.i, to: seen[p + 1].i }); } }, "-", h("div", { class: "sh-sws" }, ["#C00000", "#ED7D31", "#FFC000", "#70AD47", "#0070C0", "#7030A0", "#7F7F7F"].map((c) => h("button", { type: "button", "aria-label": c, title: L("页签颜色", "Tab colour"), style: `background:${c}`, onclick: () => { closeMenu(); tab({ act: "colour", sheet: s.i, colour: c }); } }))), "-", { t: L("隐藏", "Hide"), off: seen.length < 2, run: () => tab({ act: "hide", sheet: s.i }) }, { t: L("删除", "Delete"), off: seen.length < 2, run: () => tab({ act: "delete", sheet: s.i }) }]); }
+  function tabMenu(b, s) { const seen = S.tabs.filter((x) => x.state === "visible"), p = seen.findIndex((x) => x.i === s.i); menu(b, [{ t: L("改名", "Rename"), run: () => rename(b, s) }, { t: L("复制一页", "Copy"), run: () => tab({ act: "copy", sheet: s.i }) }, { t: L("往左移", "Move left"), off: p < 1, run: () => { S.next = S.name; tab({ act: "move", sheet: s.i, to: seen[p - 1].i }); } }, { t: L("往右移", "Move right"), off: p >= seen.length - 1, run: () => { S.next = S.name; tab({ act: "move", sheet: s.i, to: seen[p + 1].i }); } }, "-", h("div", { class: "xs-sws" }, ["#C00000", "#ED7D31", "#FFC000", "#70AD47", "#0070C0", "#7030A0", "#7F7F7F"].map((c) => h("button", { type: "button", "aria-label": c, title: L("页签颜色", "Tab colour"), style: `background:${c}`, onclick: () => { closeMenu(); tab({ act: "colour", sheet: s.i, colour: c }); } }))), "-", { t: L("隐藏", "Hide"), off: seen.length < 2, run: () => tab({ act: "hide", sheet: s.i }) }, { t: L("删除", "Delete"), off: seen.length < 2, run: () => tab({ act: "delete", sheet: s.i }) }]); }
   function zoom(z) { const k = S.z; S.z = Math.min(Math.max(Math.round(z * 20) / 20, .4), 2.5); const t = scroll.scrollTop / k, l = scroll.scrollLeft / k; measure(); scroll.scrollTop = t * S.z; scroll.scrollLeft = l * S.z; footer(); draw(); }
 
   // ---------- panels
-  const side = (t, ...k) => { ed.side(t, h("div", { class: "sh-form" }, ...k)); }, btnOf = (t, run, main_) => h("button", { type: "button", class: "btn sm" + (main_ ? " accent" : ""), onclick: run }, t);
+  const side = (t, ...k) => { ed.side(t, h("div", { class: "xs-form" }, ...k)); }, btnOf = (t, run, main_) => h("button", { type: "button", class: "btn sm" + (main_ ? " accent" : ""), onclick: run }, t);
   function about() {
     const k = [...((S.lay && S.lay.kept) || []).map(([n, zh, en]) => L(`${n} 个${zh}`, `${n} ${en}`)), ...((S.lay && S.lay.pivots) || []).map((p) => L("数据透视表 ", "Pivot table ") + p.name), S.macros ? L("宏", "Macros") : null].filter(Boolean);
     side(L("这个文件里还有", "Also in this file"), k.length ? h("p", {}, L("这一页里还有：", "On this sheet: ") + k.join(L("、", ", ")) + L("。这里不能改，但都原样留在文件里。", ". They cannot be changed here, but they stay in the file as they are.")) : h("p", {}, L("这一页没有这里看不到的东西。", "There is nothing on this sheet that you do not see.")), S.lay && S.lay.locked ? h("p", {}, L("这一页有保护，锁住的格子不能改。", "This sheet is protected: locked cells cannot be changed.")) : null,
       h("p", {}, L("这些事请在 Excel 里做：刷新数据透视表、运行宏、改图表的样式、写批注。", "Please do these in Excel: refresh a pivot table, run macros, change how a chart looks, write notes.")), h("p", {}, L("角上有棕色小三角的格子：这里还不会算那条公式，Excel 打开时会算。", "A cell with a small brown corner: its formula is not known here, Excel works it out when it opens the file.")), h("p", {}, L("常用键：F2 编辑，Alt+Enter 换行，Ctrl+方向键 跳到边上，Ctrl+D 向下填，Alt+= 求和，F4 加 $。", "Keys: F2 edit, Alt+Enter new line, Ctrl+arrow to the edge, Ctrl+D fill down, Alt+= sum, F4 adds $.")));
   }
   function finder(rep) {
-    const q = h("input", { value: S.q || "", placeholder: L("找什么（* 和 ? 可以代表别的字）", "Find (* and ? stand for other letters)"), "aria-label": L("找什么", "Find") }), w = h("input", { "aria-label": L("换成", "Replace with"), placeholder: L("换成", "Replace with") }), all_ = h("input", { type: "checkbox" }), cs = h("input", { type: "checkbox" }), wh = h("input", { type: "checkbox" }), out = h("div", { class: "sh-list" }), n = h("p", { role: "status" }); let got = [], k = -1, t = 0;
+    const q = h("input", { value: S.q || "", placeholder: L("找什么（* 和 ? 可以代表别的字）", "Find (* and ? stand for other letters)"), "aria-label": L("找什么", "Find") }), w = h("input", { "aria-label": L("换成", "Replace with"), placeholder: L("换成", "Replace with") }), all_ = h("input", { type: "checkbox" }), cs = h("input", { type: "checkbox" }), wh = h("input", { type: "checkbox" }), out = h("div", { class: "xs-list" }), n = h("p", { role: "status" }); let got = [], k = -1, t = 0;
     const goTo = (i) => { if (!got.length) return; k = (i + got.length) % got.length; const [s, r, c] = got[k]; const go_ = () => select(r, c); if (s !== S.cur) goTab(s).then(go_); else go_(); [...out.children].forEach((b, j) => { b.style.background = j === k ? "var(--accent-soft)" : ""; }); };
     const run = async (jump_) => { S.q = q.value; if (!q.value) { out.replaceChildren(); n.textContent = ""; got = []; return; } try { const j = await ed.view({ sheet: S.cur, find: q.value, ...(all_.checked ? { all: 1 } : {}), ...(cs.checked ? { case: 1 } : {}), ...(wh.checked ? { whole: 1 } : {}) }); got = j.found; k = -1; n.textContent = j.n ? L(`找到 ${j.n} 处`, `${j.n} found`) : L("没有找到", "Nothing found"); out.replaceChildren(...got.slice(0, 200).map(([s, r, c, x], i) => h("button", { type: "button", onclick: () => goTo(i) }, x.slice(0, 40), h("small", {}, (all_.checked ? S.tabs[s].name + " " : "") + at(r, c))))); if (jump_ && got.length) goTo(0); } catch (e) { fail(e); } };
     q.oninput = () => { clearTimeout(t); t = setTimeout(run, 250); }; q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); if (got.length && k >= 0) goTo(k + (e.shiftKey ? -1 : 1)); else run(true); } if (e.key === "Escape") { ed.side(null); back(); } }; for (const x of [all_, cs, wh]) x.onchange = () => run();
@@ -657,12 +659,12 @@ edKind("sheet", async (ed, main) => {
   async function filterBox(r, c) {
     let j; try { j = await ed.view({ sheet: S.cur, values: at(r, c) }); } catch (e) { return fail(e); }
     const boxes = j.values.map(([t, n, on]) => { const i = h("input", { type: "checkbox", checked: on }); return { t, i, el: h("label", {}, i, t || L("（空的）", "(empty)"), h("small", {}, n)) }; }), q = h("input", { placeholder: L("搜一下", "Search"), "aria-label": L("搜一下", "Search"), oninput: () => { boxes.forEach((b) => { b.el.style.display = b.t.toLowerCase().includes(q.value.toLowerCase()) ? "" : "none"; }); } }), op = h("select", { "aria-label": L("条件", "Condition") }, [[">", "大于", "Greater than"], [">=", "不小于", "At least"], ["<", "小于", "Less than"], ["<=", "不大于", "At most"], ["=", "等于", "Equals"], ["<>", "不等于", "Is not"], ["has", "包含", "Contains"], ["hasnot", "不包含", "Does not contain"]].map(([v, zh, en]) => h("option", { value: v }, L(zh, en)))), v = h("input", { "aria-label": L("值", "Value") }), C = colName(c), done = () => { ed.side(null); back(); };
-    side(L(`筛选 ${C} 列`, `Filter column ${C}`), h("div", { class: "row" }, btnOf(L("从小到大", "Smallest first"), () => { step({ do: "sort", ref: j.area, keys: [{ col: C }], header: true }); done(); }), btnOf(L("从大到小", "Largest first"), () => { step({ do: "sort", ref: j.area, keys: [{ col: C, down: true }], header: true }); done(); })), q, h("div", { class: "row" }, btnOf(L("全选", "All"), () => boxes.forEach((b) => { if (b.el.style.display !== "none") b.i.checked = true; })), btnOf(L("全不选", "None"), () => boxes.forEach((b) => { if (b.el.style.display !== "none") b.i.checked = false; }))), h("div", { class: "sh-list" }, boxes.map((b) => b.el)), j.more ? h("p", {}, L(`还有 ${j.more} 种没有列出来，请用下面的条件`, `${j.more} more are not listed: use a condition below`)) : null,
+    side(L(`筛选 ${C} 列`, `Filter column ${C}`), h("div", { class: "row" }, btnOf(L("从小到大", "Smallest first"), () => { step({ do: "sort", ref: j.area, keys: [{ col: C }], header: true }); done(); }), btnOf(L("从大到小", "Largest first"), () => { step({ do: "sort", ref: j.area, keys: [{ col: C, down: true }], header: true }); done(); })), q, h("div", { class: "row" }, btnOf(L("全选", "All"), () => boxes.forEach((b) => { if (b.el.style.display !== "none") b.i.checked = true; })), btnOf(L("全不选", "None"), () => boxes.forEach((b) => { if (b.el.style.display !== "none") b.i.checked = false; }))), h("div", { class: "xs-list" }, boxes.map((b) => b.el)), j.more ? h("p", {}, L(`还有 ${j.more} 种没有列出来，请用下面的条件`, `${j.more} more are not listed: use a condition below`)) : null,
       h("div", { class: "row" }, btnOf(L("只看打勾的", "Show the ticked"), () => { const k = boxes.filter((b) => b.i.checked && b.el.style.display !== "none").map((b) => b.t); if (!k.length) return toast(L("至少留一个", "Keep at least one"), true); step({ do: "filter", col: C, row: r, keep: k.length === boxes.length && !j.more ? null : k }); done(); }, true), btnOf(L("这一列都显示", "Show all"), () => { step({ do: "filter", col: C, row: r, keep: null }); done(); })), h("label", {}, L("或者按条件", "Or by a condition"), op), v, btnOf(L("按条件筛选", "Filter by this"), () => { if (v.value !== "") { step({ do: "filter", col: C, row: r, test: [op.value, v.value] }); done(); } }));
   }
   function looks() {
-    const s = active(), num = h("input", { value: s.nf || "General", list: "sh-nf", "aria-label": L("数字格式代码", "Number format code") }), font = h("input", { value: s.ff || S.lay.font, list: "sh-ff", "aria-label": L("字体", "Font") }), sz = h("input", { type: "number", min: "1", max: "400", step: "0.5", value: s.fs || S.lay.size }), ind = h("input", { type: "number", min: "0", max: "15", value: s.ind || 0 }), st = h("input", { type: "checkbox", checked: s.st });
-    side(L("格式", "Format"), h("label", {}, L("数字格式（Excel 的写法）", "Number format (as in Excel)"), num), h("datalist", { id: "sh-nf" }, ["General", "0", "0.00", "#,##0", "#,##0.00", "#,##0;[Red]-#,##0", "0%", "0.0%", "yyyy/m/d", "yyyy-mm-dd", 'yyyy"年"m"月"', 'm"月"d"日"', "aaaa", "h:mm", "yyyy/m/d h:mm", '0.0,"千"', "@"].map((v) => h("option", { value: v }))), h("label", {}, L("字体", "Font"), font), h("datalist", { id: "sh-ff" }, ["Microsoft YaHei", "SimSun", "SimHei", "DengXian", "KaiTi", "Calibri", "Arial", "Times New Roman"].map((v) => h("option", { value: v }))), h("label", {}, L("字号", "Size"), sz), h("label", {}, L("缩进", "Indent"), ind), h("label", { class: "ck" }, st, L("删除线", "Strikethrough")),
+    const s = active(), num = h("input", { value: s.nf || "General", list: "xs-nf", "aria-label": L("数字格式代码", "Number format code") }), font = h("input", { value: s.ff || S.lay.font, list: "xs-ff", "aria-label": L("字体", "Font") }), sz = h("input", { type: "number", min: "1", max: "400", step: "0.5", value: s.fs || S.lay.size }), ind = h("input", { type: "number", min: "0", max: "15", value: s.ind || 0 }), st = h("input", { type: "checkbox", checked: s.st });
+    side(L("格式", "Format"), h("label", {}, L("数字格式（Excel 的写法）", "Number format (as in Excel)"), num), h("datalist", { id: "xs-nf" }, ["General", "0", "0.00", "#,##0", "#,##0.00", "#,##0;[Red]-#,##0", "0%", "0.0%", "yyyy/m/d", "yyyy-mm-dd", 'yyyy"年"m"月"', 'm"月"d"日"', "aaaa", "h:mm", "yyyy/m/d h:mm", '0.0,"千"', "@"].map((v) => h("option", { value: v }))), h("label", {}, L("字体", "Font"), font), h("datalist", { id: "xs-ff" }, ["Microsoft YaHei", "SimSun", "SimHei", "DengXian", "KaiTi", "Calibri", "Arial", "Times New Roman"].map((v) => h("option", { value: v }))), h("label", {}, L("字号", "Size"), sz), h("label", {}, L("缩进", "Indent"), ind), h("label", { class: "ck" }, st, L("删除线", "Strikethrough")),
       h("div", { class: "row" }, btnOf(L("用在选中的格子", "Use for the selection"), () => { const p = {}; if (num.value !== (s.nf || "General")) p.num = num.value; if (font.value !== (s.ff || S.lay.font)) p.font = font.value; if (+sz.value !== (s.fs || S.lay.size)) p.size = +sz.value; if (+ind.value !== (s.ind || 0)) p.indent = +ind.value; if (st.checked !== !!s.st) p.strike = st.checked; if (Object.keys(p).length) format(p); back(); }, true)));
   }
   function rulesBox() {
@@ -673,26 +675,26 @@ edKind("sheet", async (ed, main) => {
   /** Say it in words. The answer comes as steps, is shown on the sheet in green, and counts only after a yes (one cell alone is done at once). */
   let said_ = [];
   function ask(first) {
-    const t = h("textarea", { rows: "3", "aria-label": L("要改什么", "What to change"), placeholder: L("比如：这一列改成百分比；加一行合计；逾期的标红；解释这条公式", "For example: make this column percent; add a total row; colour what is late; explain this formula") }), where = h("p", {}), out = h("div", { class: "sh-form", "aria-live": "polite" });
+    const t = h("textarea", { rows: "3", "aria-label": L("要改什么", "What to change"), placeholder: L("比如：这一列改成百分比；加一行合计；逾期的标红；解释这条公式", "For example: make this column percent; add a total row; colour what is late; explain this formula") }), where = h("p", {}), out = h("div", { class: "xs-form", "aria-live": "polite" });
     const fit = () => { where.textContent = L("选中的是 ", "Selected: ") + selAll(); }; S.onSel = () => { if (document.contains(where)) fit(); else S.onSel = null; };
     const send = async () => {
       const wish = t.value.trim(); if (!wish) return; out.replaceChildren(h("p", {}, L("正在想…", "Thinking…"))); go_.disabled = true; S.news = null; draw(); await ed.line; const ver = ed.m.now;
       try {
         const j = await ed.api(`/api/edit/${ed.id}/ask`, "POST", { sheet: S.cur, ref: selAll(), text: wish, said: said_ }); if (!document.contains(out)) return; said_.push(wish);
-        if (j.ask) { said_.push("You asked: " + j.ask.q); out.replaceChildren(h("p", { style: "color:var(--ink);font-size:14px" }, j.ask.q), h("div", { class: "sh-chips" }, j.ask.choices.map((c) => h("button", { type: "button", onclick: () => { t.value = c; send(); } }, c)))); return; }
+        if (j.ask) { said_.push("You asked: " + j.ask.q); out.replaceChildren(h("p", { style: "color:var(--ink);font-size:14px" }, j.ask.q), h("div", { class: "xs-chips" }, j.ask.choices.map((c) => h("button", { type: "button", onclick: () => { t.value = c; send(); } }, c)))); return; }
         if (j.explain) { out.replaceChildren(h("p", { style: "color:var(--ink);font-size:14px;line-height:22px;white-space:pre-wrap;user-select:text" }, j.explain)); return; }
         const say = j.say.split(" | "), line = L(say[0], say[say.length - 1]), run = async () => { if (ed.m.now !== ver) return toast(L("表格刚刚改过了，请再说一次", "The sheet has changed since: ask again"), true); S.news = null; if (await step({ do: "many", steps: j.steps, say: j.say }, { by: "model" })) { out.replaceChildren(h("p", { style: "color:var(--good)" }, L("改好了。不对的话按 Ctrl+Z 撤销。", "Done. Ctrl+Z takes it back."))); t.value = ""; } };
         if (!j.big && !j.warn.length && !j.errors.length) return run();
-        const mine = j.areas[S.cur]; S.news = mine ? { i: S.cur, areas: mine } : null; draw();
+        const mine = j.areas[S.cur]; S.news = mine ? { i: S.cur, areas: mine, now: j.changes.filter((c) => c.tab === S.name).map((c) => ({ a: parseRef(c.at), t: c.now })) } : null;
         const no = L("没有数据变动", "No values change"), many = [j.n ? L(`${j.n} 格的内容会变`, `${j.n} cells get a new content`) : no, j.looks ? L(`${j.looks} 格的样子会变`, `${j.looks} cells get a new look`) : ""].filter(Boolean).join(L("，", ", "));
-        out.replaceChildren(h("p", { style: "color:var(--ink);font-size:14px;font-weight:600" }, line), h("p", {}, many + L("。还没有改，看一下再定。", ". Nothing has changed yet.")), j.warn.length ? h("p", { style: "color:var(--warn)" }, L("这些数是 AI 自己写的，表里和你的话里都没有，请核对：", "AI wrote these figures itself, they are not in the sheet or in your words, please check: ") + j.warn.join(L("、", ", "))) : null, j.errors.length ? h("p", { style: "color:var(--bad)" }, L("这些格子会变成错误：", "These cells would show an error: ") + j.errors.join(L("、", ", "))) : null, j.excel ? h("p", {}, L(`${j.excel} 格要在 Excel 里才算得出来`, `${j.excel} cells are worked out in Excel only`)) : null,
-          h("div", { class: "row" }, btnOf(L("就这样改", "Do it"), run, true), btnOf(L("不要", "No"), () => { S.news = null; out.replaceChildren(); draw(); })), h("div", { class: "sh-chg" }, j.changes.map((c) => h("div", {}, h("b", {}, (c.tab !== S.name ? c.tab + " " : "") + c.at), h("span", {}, c.was ? h("s", {}, c.was) : null, c.now || L("（空）", "(empty)"), c.f ? h("small", { style: "display:block;color:var(--ink-3);overflow-wrap:anywhere" }, c.f) : null)))), j.n > j.changes.length ? h("p", {}, L(`还有 ${j.n - j.changes.length} 格`, `and ${j.n - j.changes.length} more`)) : null);
+        out.replaceChildren(...[h("p", { style: "color:var(--ink);font-size:14px;font-weight:600" }, line), h("p", {}, many + L("。还没有改，看一下再定。", ". Nothing has changed yet.")), j.warn.length ? h("p", { style: "color:var(--warn)" }, L("这些数是 AI 自己写的，表里和你的话里都没有，请核对：", "AI wrote these figures itself, they are not in the sheet or in your words, please check: ") + j.warn.join(L("、", ", "))) : null, j.errors.length ? h("p", { style: "color:var(--bad)" }, L("这些格子会变成错误：", "These cells would show an error: ") + j.errors.join(L("、", ", "))) : null, j.excel ? h("p", {}, L(`${j.excel} 格要在 Excel 里才算得出来`, `${j.excel} cells are worked out in Excel only`)) : null,
+          h("div", { class: "row" }, btnOf(L("就这样改", "Do it"), run, true), btnOf(L("不要", "No"), () => { S.news = null; out.replaceChildren(); draw(); })), h("div", { class: "xs-chg" }, j.changes.map((c) => h("div", {}, h("b", {}, (c.tab !== S.name ? c.tab + " " : "") + c.at), h("span", {}, c.was ? h("s", {}, c.was) : null, c.now || L("（空）", "(empty)"), c.f ? h("small", { style: "display:block;color:var(--ink-3);overflow-wrap:anywhere" }, c.f) : null)))), j.n > j.changes.length ? h("p", {}, L(`还有 ${j.n - j.changes.length} 格`, `and ${j.n - j.changes.length} more`)) : null].filter(Boolean)); draw();
       } catch (e) { out.replaceChildren(h("p", { style: "color:var(--bad)" }, e.message)); } finally { go_.disabled = false; }
     };
     const go_ = btnOf(L("改", "Go"), send, true), chip = (zh, en) => h("button", { type: "button", onclick: () => { t.value = L(zh, en); send(); } }, L(zh, en)), now = (zh, en, run) => h("button", { type: "button", onclick: run }, L(zh, en));
     t.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } if (e.key === "Escape") { ed.side(null); back(); } };
     const k = cell(S.r, S.c);
-    side(L("说一句话来改", "Say what to change"), where, t, h("div", { class: "row" }, go_), h("div", { class: "sh-chips" }, k && k.m.f ? chip("解释这条公式", "Explain this formula") : null, chip("写一条公式算这一列", "Write a formula for this column"), chip("把逾期的标红", "Colour what is late")), out, h("p", {}, L("不用 AI，马上做：", "At once, without AI:")), h("div", { class: "sh-chips" }, now("加一行合计", "Add a total row", () => total("SUM")), now("清理空格和文本数字", "Clean spaces and text numbers", () => step({ do: "clean", ref: sel(), how: ["trim", "number", "date", "half"] })), now("画一张图", "Draw a chart", () => step({ do: "chart", ref: sel(), type: "column" })), now("去掉重复的行", "Remove repeated rows", () => step({ do: "dedupe", ref: sel() }))));
+    side(L("说一句话来改", "Say what to change"), where, t, h("div", { class: "row" }, go_), h("div", { class: "xs-chips" }, k && k.m.f ? chip("解释这条公式", "Explain this formula") : null, chip("写一条公式算这一列", "Write a formula for this column"), chip("把逾期的标红", "Colour what is late")), out, h("p", {}, L("不用 AI，马上做：", "At once, without AI:")), h("div", { class: "xs-chips" }, now("加一行合计", "Add a total row", () => total("SUM")), now("清理空格和文本数字", "Clean spaces and text numbers", () => step({ do: "clean", ref: sel(), how: ["trim", "number", "date", "half"] })), now("画一张图", "Draw a chart", () => step({ do: "chart", ref: sel(), type: "column" })), now("去掉重复的行", "Remove repeated rows", () => step({ do: "dedupe", ref: sel() }))));
     fit(); t.focus(); if (first) { t.value = first; send(); }
   }
 

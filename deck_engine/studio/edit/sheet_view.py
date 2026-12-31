@@ -228,20 +228,24 @@ def paint(b: Book, e) -> str | None:
     return "#" + "".join(f"{min(255, round(int(c[i:i + 2], 16) * mod + 255 * off)):02X}" for i in (0, 2, 4))
 
 
-def values_of(b: Book, f: str, e: Engine | None, most: int = 400) -> list:
-    """What a reference of a chart gives now: [(value, shown text)]"""
+def values_of(b: Book, f: str, e: Engine | None, seen: bool = False, most: int = 400) -> list:
+    """What a reference of a chart gives now: [(value, shown text)]. seen: without rows and columns that are hidden."""
     out: list = []
     if f.startswith("("):
-        return [v for p in f.strip("()").split(",") for v in values_of(b, p, e, most)][:most]
+        return [v for p in f.strip("()").split(",") for v in values_of(b, p, e, seen, most)][:most]
     s, r = split(f)
     i = b.index(s) if s else -1
     if i < 0 or b.sheets[i].kind != "sheet" or not re.fullmatch(r"[$A-Za-z\d:]+", r):
         name = next((g for n, _, g, _ in b.names_defined() if n.lower() == r.lower()), None)
-        return values_of(b, name, e, most) if name and "!" in name and name != f else out
+        return values_of(b, name, e, seen, most) if name and "!" in name and name != f else out
     sh = b.sheets[i].load()
     a = clip(sh, area(r))
+    off = {y for y, row in sh.rows.items() if b'hidden="1"' in row.attrs} if seen else ()
+    gone = [(int(k.get("min")), int(k.get("max"))) for k in sh.root().iter(q("col")) if k.get("hidden") in YES] if seen else ()
     for y in range(a[0], a[2] + 1):
         for x in range(a[1], a[3] + 1):
+            if y in off or any(p <= x <= z for p, z in gone):
+                continue
             k = sh.cell(y, x)
             v = fresh(e, i, y, x, k.v if k else None)[0]
             out.append((v, show(v, b.styles.code(k.s), b.d1904)[0] if k else ""))
@@ -264,6 +268,7 @@ def chart_of(b: Book, part: str, e: Engine | None) -> dict | None:
     def val(k, name):
         x = k.find(C + name)
         return x.get("val") if x is not None else None
+    seen = next((k.get("val") for k in root.iter(C + "plotVisOnly")), "0") not in ("0", "false")
     if t is not None:
         title = said(t.find(f".//{C}f"), "".join(x.text or "" for x in t.iter(A + "t")))
     for k in plot:
@@ -280,8 +285,8 @@ def chart_of(b: Book, part: str, e: Engine | None) -> dict | None:
                 colour = paint(b, sp.find(A + "solidFill")) or paint(b, sp.find(f"{A}ln/{A}solidFill"))
             pts = {val(p, "idx"): c for p in s.findall(C + "dPt") if (c := paint(b, p.find(f"{C}spPr/{A}solidFill")))}
             out.append({"kind": kind[:-5], "name": said(s.find(f"{C}tx//{C}f"), s.findtext(f"{C}tx/{C}v") or ""), "c": colour or "#" + b.styles.theme[4 + len(out) % 6], "pts": pts,
-                        "v": [v if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v, _ in values_of(b, vals.text, e)],
-                        "cat": [v if xy else x for v, x in (values_of(b, cat.text, e) if cat is not None else [])], "dir": val(k, "barDir"), "stack": val(k, "grouping")})
+                        "v": [v if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v, _ in values_of(b, vals.text, e, seen)],
+                        "cat": [v if xy else x for v, x in (values_of(b, cat.text, e, seen) if cat is not None else [])], "dir": val(k, "barDir"), "stack": val(k, "grouping")})
     return {"title": title, "series": out[:24], "legend": root.find(f".//{C}legend") is not None} if out else None
 
 

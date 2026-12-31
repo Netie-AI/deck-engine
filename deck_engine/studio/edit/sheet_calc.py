@@ -785,7 +785,7 @@ VOL = re.compile(r"(?i)\b(?:%s)\(" % "|".join(sorted(VOLATILE)))
 SUB = re.compile(r"(?i)\b(?:SUBTOTAL|AGGREGATE)\(")
 
 
-class Form:
+class Formula:
     """A formula in a cell. dr, dc: how far it stands from the cell its text belongs to (shared formulas)."""
     __slots__ = ("text", "dr", "dc", "fn", "refs", "arr", "area", "dyn", "why")
 
@@ -848,16 +848,16 @@ class Engine:
                         if x.f:
                             shared[fa["si"]] = (x.f, r, c)
                         m = shared.get(fa["si"])
-                        f = Form(m[0], r - m[1], c - m[2]) if m else Form("")
+                        f = Formula(m[0], r - m[1], c - m[2]) if m else Formula("")
                     elif t == "array":
-                        f = Form(x.f, arr=True, area=area(fa.get("ref") or "A1"), dyn=b' cm="' in x.rest)
+                        f = Formula(x.f, arr=True, area=area(fa.get("ref") or "A1"), dyn=b' cm="' in x.rest)
                     elif t == "dataTable":
-                        f = Form("")
+                        f = Formula("")
                     else:
-                        f = Form(x.f)
+                        f = Formula(x.f)
                     self.add((si, r, c), f)
 
-    def add(self, k, f: Form):
+    def add(self, k, f: Formula):
         self.forms[k] = f
         if VOL.search(f.text):
             self.vol.add(k)
@@ -873,7 +873,7 @@ class Engine:
             for k, f in self.forms.items():
                 self.link(k, f)
 
-    def link(self, k, f: Form):
+    def link(self, k, f: Formula):
         for s2, r1, c1, r2, c2 in self.places(k, f):
             if (r1, c1) == (r2, c2):
                 self.at.setdefault((s2, r1, c1), set()).add(k)
@@ -883,7 +883,7 @@ class Engine:
                 for j in range(c1, c2 + 1):
                     self.over.setdefault((s2, j), []).append((r1, r2, k))
 
-    def places(self, k, f: Form):
+    def places(self, k, f: Formula):
         if f.refs is None:
             self._make(k, f)
         for s2, ends in f.refs or ():
@@ -909,7 +909,7 @@ class Engine:
         self.vol.discard(k)
         self.unsure.pop(k, None)
 
-    def _make(self, k, f: Form):
+    def _make(self, k, f: Formula):
         """fn and refs; the same text at the same place of a shared group is read once."""
         si, r, c = k
         same = (si, f.text, f.arr, r - f.dr, c - f.dc)
@@ -1164,7 +1164,7 @@ class Engine:
             self.put(k, v)
         self._done(k)
 
-    def _spread(self, k, f: Form, v):
+    def _spread(self, k, f: Formula, v):
         """A list formula fills its area; a new kind of list formula takes the room it needs."""
         si, r, c = k
         v = v if v.__class__ is Arr else Arr(1, 1, [v])
@@ -1268,7 +1268,7 @@ class Engine:
         if len(old) < len(self.forms):
             self._spread_dirty(old)
 
-    def assign(self, k, v, f: Form | None = None):
+    def assign(self, k, v, f: Formula | None = None):
         """A cell has a new content."""
         self.remove(k)
         self.new.pop(k, None)
@@ -1304,7 +1304,7 @@ class Engine:
 
     def typed(self, si, r, c, f: str):
         """A formula a person types: (does it give a list, is it known). New Excel lets such a formula run over."""
-        form = Form(f, arr=True)
+        form = Formula(f, arr=True)
         self._make((si, r, c), form)
         if form.fn is None:
             return False, form.why
@@ -1372,4 +1372,4 @@ def format_for(f: str, look) -> str | None:
     return code
 
 
-__all__ = ["Broken", "Engine", "Form", "Unknown", "colnum", "format_for", "tables"]
+__all__ = ["Broken", "Engine", "Formula", "Unknown", "colnum", "format_for", "tables"]
