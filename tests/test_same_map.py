@@ -210,6 +210,8 @@ def test_a_proved_table_survives_an_empty_second_answer():
             t.cell(i, k).text = c
     s = sl.shapes.add_textbox(Pt(60), Pt(30), Pt(600), Pt(40))
     s.text_frame.text = "花店春季总表"
+    more = sl.shapes.add_textbox(Pt(60), Pt(80), Pt(600), Pt(30))
+    more.text_frame.text = "花店今年卖得最好的是玫瑰"
     out, asked = io.BytesIO(), []
     prs.save(out)
 
@@ -217,10 +219,10 @@ def test_a_proved_table_survives_an_empty_second_answer():
         if need != "slots":
             return _model()(system, prompt, need)
         asked.append(prompt)
-        gid, tid = re.search(r'"id": "(g\d+)"', prompt)[1], re.search(r'"id": "(t\d+)"', prompt)[1]
+        gid, (tid, line) = re.search(r'"id": "(g\d+)"', prompt)[1], re.findall(r'"id": "(t\d+)"', prompt)[:2]
         rows = [{"like": 0, "c": ["原料", "数量"], "src": ["H1"]}, {"like": 1, "c": ["原料清单", "12 种"], "src": ["H1"]}, {"like": 2, "c": ["烤炉", "2 台"], "src": ["H2"]}]
-        title = "面包房夏季计划" if len(asked) > 1 else "面包房夏季赚 999 元"
-        return {"slots": {tid: [{"look": "a", "text": title, "src": ["H1"]}], gid: rows if len(asked) == 1 else []}, "add": [], "notes": ""}
+        wrong = "四件事六月做完" if len(asked) > 1 else "面包房夏季赚 999 元"      # an unproved figure is what brings the second question
+        return {"slots": {tid: [{"look": "a", "text": "面包房夏季计划", "src": ["H1"]}], line: [{"look": "a", "text": wrong, "src": ["H1"]}], gid: rows if len(asked) == 1 else []}, "add": [], "notes": ""}
     r = D.write(out.getvalue(), [("plan.txt", PAPER)], [], "照这一页做面包房夏季计划", ask, "zh", pages=1)
     cells = [c.text for s in Presentation(io.BytesIO(r["pptx"])).slides[0].shapes if s.has_table for row in s.table.rows for c in row.cells]
     assert len(asked) == 2 and "12 种" in cells and "2 台" in cells

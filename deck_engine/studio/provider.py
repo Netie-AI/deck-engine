@@ -399,6 +399,13 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
     if progress:
         progress(len(text))
     usage = {"model": body["model"] if direct else role, "role": role, "provider": which(), **total}
+    ch0 = data.get("choices")[0] if isinstance(data.get("choices"), list) and data.get("choices") else {}
+    stop = ""
+    if isinstance(ch0, dict):
+        stop = str(ch0.get("finish_reason") or ch0.get("stop_reason") or "")
+    stop = stop or str(data.get("stop_reason") or data.get("finish_reason") or "")
+    if stop:
+        usage["stop_reason"] = stop
     if fell:
         # never silent: which models failed before this one answered, and why
         usage["fallback_from"] = fell

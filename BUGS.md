@@ -139,3 +139,7 @@ No security holes, keys or customer data here.
 - [open] 2026-12-31 deck_engine/studio/kb_fill.py | retry-storm | a key at its limit gets about 12 questions for one: ask() tries three times and each try walks the whole chain again with a retry
 - [open] 2026-12-31 deck_engine/studio/static/work.css | chip-buttons-wrap | under a result the words Open and Remove on a long chip break into two lines and stand over the next chip
 - [open] 2026-12-31 deck_engine/studio/static/edit/edit.css | menu-over-back | on a phone the menu button of shell.js stands over the back button of the editors, and Download is pushed off the right edge
+- [fixed: tests/test_plan_sort.py::test_keep_the_names_is_not_read_as_no_names] 2026-12-31 deck_engine/studio/require.py | words-across-clauses | "do not scatter it. Keep the names" was read as "no names", so customers and projects were taken off the pages
+- [fixed: tests/test_plan_sort.py::test_a_head_in_new_words_is_not_a_lost_row] 2026-12-31 deck_engine/studio/deck_like.py | head-counted-as-row | a table whose head got new words always failed with "table dropped rows"
+- [open] 2026-12-31 deck_engine/studio/same_fidelity.py | score-is-look-only | the fidelity score says how like the sample a page looks; an unusable page and one a person accepted differ by two points, so no loop should steer by it alone
+- [open] 2026-12-31 deck_engine/studio/plan_pack.py | dead-model-path | the old path that let the model fill slots by number is only reached by tests/test_plan_live*.py since plan_sort; delete both together
