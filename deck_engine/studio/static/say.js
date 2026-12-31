@@ -189,6 +189,8 @@ window.dsSay = [
 ["这不是做法文件", "this is not a recipe file"],
 ["短片没有做成：", "The film was not made: "],
 ["海报没有做成：", "The poster was not made: "],
+["知识没有查成：", "The knowledge shelf could not be read: "],
+["知识没有用上：", "The knowledge shelf was not used: "],
 ["没有这个版式", "there is no such look"],
 ["截图变可编辑", "turning the screenshot into an editable page"],
 ["换了一个样子", "A new look"],
