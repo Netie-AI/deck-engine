@@ -87,8 +87,9 @@
     if (pressed) return paint("wait", null, T(s.wait), []);
     if (busy && s.wait) { cur.pressed = 0; cur.busy = true; if (cur.base == null) cur.base = { chat: here(), runs: runs() }; return paint("wait", null, T(s.wait), s.long ? [[L("好，先看别的", "Fine, go on"), park, true]] : []); }
     if (cur.busy && !busy) {                                    // it ended without a result: the reason stands in the chat, and the box is empty again
-      const was = cur.i && cur.l.steps[cur.i - 1].done, back = was && s.light[0] === "send" && (was.filled || was.fresh); cur.busy = false; cur.base = null;
-      if (back) { step(cur.i - 1); cur.failed = true; s = cur.l.steps[cur.i]; } else cur.failed = true;
+      let back = cur.i - 1; while (back >= 0 && !(cur.l.steps[back].done.filled || cur.l.steps[back].done.fresh)) back--;
+      cur.busy = false; cur.base = null;
+      if (back >= 0 && /^(send|start)$/.test(s.light[0])) { step(back); cur.failed = true; s = cur.l.steps[cur.i]; } else cur.failed = true;
     }
     const top = [...document.querySelectorAll(".modal")].pop() || document.querySelector(".viewer");
     let name = "", n = null;
@@ -127,7 +128,7 @@
     };
     if (cur.empty) return paint("empty", null, L("先拿一份做好的来练手，资料是编的。", "First take a finished deck to practise on. Its papers are invented."), [[L("拿一份", "Get one"), async () => { const me = cur; me.going = true; try { const r = await W(`/demos/${G.example[lang()]}/finished`, "POST"); me.empty = false; go(`#/c/${r.pid}/${r.cid}`); setTimeout(() => { me.going = false; }, 1500); } catch (e) { me.going = false; fail(e); } }, true]]);
     if (cur.auto) return void there();
-    paint("away", null, T(s.away) || L("这一关的下一步在另一页。", "The next step is on another page."), [[L("带我去", "Take me there"), there, true]], cur.failed ? oops() : "");
+    paint("away", null, !cur.failed && T(s.away) || L("这一关的下一步在另一页。", "The next step is on another page."), [[L("带我去", "Take me there"), there, true]], cur.failed ? oops() : "");
   }
 
   /* ---------- a deck that takes minutes: he goes on, and is called back */

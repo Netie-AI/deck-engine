@@ -248,7 +248,7 @@ def test_a_long_job_lets_him_go_on_and_calls_him_back(site, monkeypatch):
     from deck_engine.studio.work import brief, desk
     monkeypatch.setattr(ai, "ready", lambda *a: (True, ""))
     monkeypatch.setattr(desk, "ready", lambda: True)
-    made, by_rules, told = threading.Event(), brief.understand, []
+    made, by_rules, told, tries = threading.Event(), brief.understand, [], []
 
     def understand(*a):
         told.append(1)
@@ -258,6 +258,9 @@ def test_a_long_job_lets_him_go_on_and_calls_him_back(site, monkeypatch):
     monkeypatch.setattr(brief, "understand", understand)
 
     def go(store, pid, cid, mid, change, log=lambda t: None, render=None):
+        tries.append(1)
+        if len(tries) == 1:
+            raise RuntimeError("the model did not answer")            # the plan is folded away then: he starts again from the example
         assert made.wait(120)
         d = desk.Path(guide.__file__).parent / "demos/a-analysis"
         return desk.finished(store, pid, cid, json.loads((d / "golden.json").read_text("utf-8")), d, "这个月人力分析", log, render)
@@ -265,8 +268,8 @@ def test_a_long_job_lets_him_go_on_and_calls_him_back(site, monkeypatch):
     pg = site()
     pg.wait_for_selector(".gd-hello .btn")
     pg.evaluate("dsGuide.start('key')")
-    said = play(pg, lambda p, s: any("好了叫你" in t for t in s))
-    assert len(told) == 2 and any("刚才没做成" in t for t in said)
+    said = play(pg, lambda p, s: len(tries) == 2 and "好了叫你" in s[-1])
+    assert len(told) == 3 and any("刚才没做成" in t for t in said)
     assert not any("没有 key" in t for t in said)                  # connected already: that step is over by itself
     pg.click(".gd-tip .gd-btns .btn")
     pg.wait_for_function("document.querySelector('.gd-hole') && location.hash.startsWith('#/play')")      # the next level meanwhile
