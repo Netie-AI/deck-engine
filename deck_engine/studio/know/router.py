@@ -116,6 +116,8 @@ def loop(store) -> None:
 
 def build(store, static: Path) -> APIRouter:
     r = APIRouter()
+    if shelf.there(store()):                # folders somebody watches are looked at from the start, also when nobody opens the page
+        loop(store)
 
     def do(fn, *a, **k):
         try:

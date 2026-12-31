@@ -76,7 +76,7 @@ def pick(store: Path, p: dict, request: str, lang: str = "zh", papers: list[tupl
         used.append({"kind": "how", "id": q["at"][0]["unit"], "name": f"{P} · {q['at'][0]['file']}", "open": A.link(q["at"][0]["unit"])})
         head = [q["goal"] and (f"目的：{q['goal']}" if zh else f"purpose: {q['goal']}"), q["when"] and (f"时限：{q['when']}" if zh else f"time: {q['when']}")]
         if any(head):
-            add((f"流程「{P}」" if zh else f"Process {P}: ") + ("，" if zh else "; ").join(x for x in head if x), (q["note"] or q["at"])[0], [P], P)
+            add((f"「{P}」的" if zh else f"{P}, ") + ("，" if zh else "; ").join(x for x in head if x), (q["note"] or q["at"])[0], [P], P)
         for s in q["steps"]:
             role, need, out = ([x["name"] for x in s[k]] for k in ("role", "in", "out"))
             bits = [role and (f"负责：{'、'.join(role)}" if zh else f"by {', '.join(role)}"), need and (f"需要：{'、'.join(need)}" if zh else f"needs {', '.join(need)}"), out and (f"产出：{'、'.join(out)}" if zh else f"gives {', '.join(out)}"),
@@ -86,7 +86,7 @@ def pick(store: Path, p: dict, request: str, lang: str = "zh", papers: list[tupl
         for x in q["need"]:
             who = "、".join(g["name"] for g in X[x["key"]]["from"])
             if who:
-                add(f"「{P}」要的资料「{x['name']}」由 {who} 给" if zh else f"{P} needs {x['name']}, given by {who}", x["at"], [x["name"], who], P)
+                add(f"「{P}」要的资料「{x['name']}」由{who}给" if zh else f"{P} needs {x['name']}, given by {who}", x["at"], [x["name"], who], P)
         for r in q["review"]:
             add(f"「{P}」有评审：{r['name']}（{A.say(r['at']['quote'], lang)[:160]}）" if zh else f"{P} has a review: {r['name']} ({A.say(r['at']['quote'], lang)[:160]})", r["at"], [r["name"]], P)
         for n in q["next"]:
@@ -109,6 +109,11 @@ def pick(store: Path, p: dict, request: str, lang: str = "zh", papers: list[tupl
             K["hints"] += clash(K["facts"], papers, ask, lang)
         K["hints"] = K["hints"][:8]
     return K
+
+
+def names(store: Path, p: dict, request: str, lang: str = "zh") -> list[str]:
+    """The processes a request speaks of, for the line on the plan card. No model."""
+    return [A._n(q, lang) for _, q in A.about(shelf.view(store), request)[:MOST]] if there(store, p) else []
 
 
 def text(K: dict) -> tuple[str, str]:
@@ -140,12 +145,6 @@ def _spoken(names: list[str], line: str) -> bool:
     return False
 
 
-def _core(name: str) -> list[str]:
-    """办吊装许可 -> 吊装许可: a step is often written without its verb."""
-    t = re.sub(r"^(?:做|开|写|办|收齐|收|列|排|跟踪|评估|更换|接|约|量)(?=.{2,})", "", name)
-    return [name, t] if len(t) >= 3 and t != name else [name]
-
-
 def check(p: dict, papers: list[tuple[str, str]], v: dict, lang: str) -> list[dict]:
     """Rules only: a paper the process wants and nobody has seen, a step nobody mentions while a later one is done, two steps in the wrong order."""
     zh, out = lang == "zh", []
@@ -158,10 +157,10 @@ def check(p: dict, papers: list[tuple[str, str]], v: dict, lang: str) -> list[di
         y = X[x["key"]]
         if not any(_spoken(y["names"], ln) for _, ln in whole):
             who = "、".join(g["name"] for g in y["from"])
-            out.append({"kind": "missing", "text": (f"「{P}」要「{A._n(y, lang)}」，这个项目的资料里没有看到。" + (f"由 {who} 给。" if who else "")) if zh else f"{P} needs {A._n(y, lang)}; the papers of this project do not show it." + (f" {who} gives it." if who else ""), "open": A.link(x["at"]["unit"]), "loc": A.loc(x["at"]["loc"], lang)})
+            out.append({"kind": "missing", "text": (f"「{P}」要「{A._n(y, lang)}」，这个项目的资料里没有看到。" + (f"由{who}给。" if who else "")) if zh else f"{P} needs {A._n(y, lang)}; the papers of this project do not show it." + (f" {who} gives it." if who else ""), "open": A.link(x["at"]["unit"]), "loc": A.loc(x["at"]["loc"], lang)})
     seen = []
     for s in p["steps"]:
-        names = [c for n in s["names"] for c in _core(n)]
+        names = [c for n in s["names"] for c in find.core(n)]
         got = [ln for _, ln in lines if _spoken(names, ln)]
         done = [ln for ln in got if DONE.search(ln) and not NOT.search(ln)]
         seen.append((s, got, done))
@@ -274,6 +273,14 @@ def told(K: dict) -> dict:
 # ------------------------------------------------------------------ a question in a talk
 
 MINE = re.compile(r"(?:这个|本|我们|我|该)(?:项目|单|客户|周|月)|(?:了|过)(?:吗|没|没有)|目前|现在|进度|到哪|上周|本周|\b(?:this project|our project|so far|this week|last week|already|status)\b", re.I)
+
+
+def question(store: Path, p: dict, text: str) -> bool:
+    """"交付评审要准备哪些资料" without a question mark is a question all the same, when the book has the answer and no file is asked for."""
+    from ..work.brief import WORDS
+    if not there(store, p) or not A.HOW.search(text) or any(re.search(w, text, re.I) for _, w in WORDS) or re.search(r"(?:做|写|弄|生成|整理|出)(?:一?[个份张页条封]|成)|\b(?:make|create|write|draft|build)\b", text, re.I):
+        return False
+    return A.structured(shelf.view(store), text, A.lang_of(text)) is not None
 
 
 def talk(store: Path, p: dict, q: str, papers: list[tuple[str, str]], ask=None, skip=()) -> dict | None:

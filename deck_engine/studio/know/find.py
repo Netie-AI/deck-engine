@@ -128,6 +128,12 @@ def mentions(text: str, x: dict) -> float:
     return best
 
 
+def core(name: str) -> list[str]:
+    """办吊装许可 -> 吊装许可: people name a step without its verb, in papers and in questions."""
+    t = re.sub(r"^(?:做|开|写|办|收齐|收|列|排|跟踪|评估|更换|接|约|量|提交|准备|组织|召开|完成)(?=.{3,})", "", name)
+    return [name, t] if t != name else [name]
+
+
 def content(q: str) -> list[str]:
     """What a question is about: its words without the asking words."""
     t = ASK.sub(" ", q)

@@ -12,7 +12,7 @@ F = {
     "steps": r"(?:流程|操作|主要|关键|工作)?步骤(?:说明|列表)?|steps?(?: in order)?|stages|activities|nodes|怎么做|how it (?:works|runs)|做法",
     "step": r"步骤(?:名称|名|内容)?|动作|活动|环节|节点|阶段|步|action|activity|step(?: name)?|stage|what(?: to do)?|做什么|工作内容|任务",
     "n": r"序号|编号|顺序|第几步|步骤号|no\.?|nr\.?|n|#|order|step (?:no\.?|number)|seq",
-    "role": r"(?:负责|主责|执行|处理|参与|参加)?(?:角色|人员|岗位)|负责人?|责任人|执行人|主责人?|经办人?|谁做|谁负责|主持人?|主持|roles?|owners?|who(?: does it)?|by|responsible|lead|done by|chair|参加人?",
+    "role": r"谁负责(?:什么)?|角色(?:和|与|及)?职责|职责(?:和|与)?分工|分工|(?:负责|主责|执行|处理|参与|参加)?(?:角色|人员|岗位)|负责人?|责任人|执行人|主责人?|经办人?|谁做|谁负责|主持人?|主持|roles?|owners?|who(?: does it)?|by|responsible|lead|done by|chair|参加人?",
     "in": r"输入(?:资料|文件|物)?|(?:需要|所需|准备|必备|要准备|需准备|要带|需提交|提交)的?(?:资料|文件|材料|文档|清单)|需要|inputs?|in|needs?|required(?: papers| documents| docs)?|papers needed|documents needed|what you need|prepare",
     "out": r"输出(?:资料|文件|物)?|交付(?:件|物)|产出(?:物)?|结果|成果|outputs?|out|deliverables?|results?|gives|produces",
     "paper": r"资料(?:名称|名)?|文件(?:名称|名)?|文档(?:名称|名)?|材料|papers?|documents?|docs?|document name|files?",
@@ -34,6 +34,9 @@ LISTS = {"processes": "process", "flows": "process", "流程": "process", "proce
          "outputs": "out", "output": "out", "out": "out", "输入": "in", "输出": "out"}
 ROLE = re.compile(r"(?:经理|工程师|专员|主管|队长|总监|代表|会计|出纳|班长|组长|负责人|接口人|秘书|顾问|专家|调度|客服|采购员|库管员?|安全员|资料员|司机|法务|财务|[\u3400-\u9fff]{1,6}(?:员|师|长)|[^\s的]{2,8}(?:部|组|团队))$"
                   r"|\b(?:manager|engineer|officer|specialist|lead|leader|owner|team|supervisor|director|coordinator|planner|buyer|accountant|expert|architect|controller|foreman)s?$", re.I)
+SUBJECT = re.compile(r"^((?:[\u3400-\u9fff]{0,6}?)(?:经理|工程师|专员|主管|队长|总监|代表|组长|班长|负责人|申请人|审批人|经办人|值班员|安全员|资料员|管理员|检查员|操作员))(?:在|要|应|须|需要|负责|会|先|再|来)?(?=[\u3400-\u9fff])")       # "变更经理判断类别": who does it opens the sentence
+BYWHOM = re.compile(r"由([\u3400-\u9fff]{0,6}?(?:经理|工程师|专员|主管|队长|总监|代表|组长|班长|负责人|申请人|审批人|经办人|值班员|安全员|资料员|管理员))")
+PLAIN = re.compile(r"^(?:sheet|工作表)\s*\d*$|^raci\b.*|^(?:责任|分工|职责)(?:矩阵|表)$|^(?:流程|步骤|任务|活动)?(?:清单|列表|总表)$", re.I)        # a sheet name that names nothing
 NUMBERED = re.compile(r"^(?:步骤|第|step)?\s*[（(]?(\d{1,2}|[一二三四五六七八九十]{1,2})\s*(?:步|[.、)）:：]|$)\s*[：:、.]?\s*(.+)$", re.I | re.S)
 BULLET = re.compile(r"^\s*[-*•·●▪■◆✓√]\s*")
 PROC = re.compile(r"(?:流程|工作流)(?:说明|图|介绍)?$|\b(?:process|procedure|workflow)$", re.I)
@@ -127,6 +130,8 @@ class Reader:
         return f
 
     def process(self, name: str, i: int) -> int:
+        name = re.sub(r"\s*\bV\d+(?:\.\d+)*\b", "", name, flags=re.I)                       # the version and "（试行）" are not the name
+        name = re.sub(r"\s*[（(][^（()）A-Za-z]*[)）]\s*$", "", name) or name
         ns = names(name) or [tidy(name)]
         k = key(ns[0])
         if k in self.proc:
@@ -219,6 +224,11 @@ class Reader:
         if u["head"] == 4 and self.cur is not None and m and self.under != "steps" and self.steps[self.cur] is not None and re.match(r"步骤|第.+步|step", u["text"], re.I):
             self.step(m[2], i)
             return
+        if re.search(r"步骤|\bsteps\b", u["text"], re.I) and sum(bool(NUMBERED.match(BULLET.sub("", x["text"]))) for x in self.u[i + 1:i + 6] if not x["head"]) >= 2 and self.heads:
+            self.under = "steps"                    # "九个步骤，谁来做": the chapter above it is the process
+            self.cur = self.last = None
+            self.open(i)
+            return
         self.heads.append((u["head"], u["text"], i))
         self.cur = self.last = None
         self.wait = []
@@ -231,9 +241,13 @@ class Reader:
             return True
         for _, t, at in reversed(self.heads):
             t = re.sub(r"\s*(?:\d+\s*个?步骤?|steps?)$", "", t, flags=re.I)
-            if not field(t) and 2 <= len(t) <= 60:
+            if not field(t) and not PLAIN.match(t) and 2 <= len(t) <= 60:
                 self.process(t, at)
                 return True
+        t = self.title or self.fallback
+        if t and not field(t) and not PLAIN.match(t) and self.heads:
+            self.process(t[:60], self.heads[0][2])
+            return True
         return False
 
     def line(self, i: int, u: dict) -> None:
@@ -253,6 +267,9 @@ class Reader:
             else:
                 to = self.last if self.last is not None and f in ("in", "out", "role", "tmpl", "when", "paper", "goal", "from") else self.cur
                 self.fields(to, f"{lab[1]}：{lab[2]}", i)
+            return
+        if self.under == "role" and lab and BULLET.match(t) and 2 <= len(lab[1]) <= 12 and lab[2].strip():         # "- 变更经理：对分类、排期和关闭负责"
+            self.give(self.named("role", {"name": lab[1].strip()}, i), "goal", lab[2], i)
             return
         if m and (self.under in ("steps", "step") or self.cur is not None and self.under in ("", "process") or self._procish(i)) and self.open(i):
             self.free_step(m[2], i)
@@ -289,6 +306,10 @@ class Reader:
         m = re.search(r"\s*[（(]\s*(?:负责人?|owner|by)?\s*[：:]?\s*([^（()）]{2,40})[)）]$", name, re.I)
         if m and (ROLE.search(m[1].strip()) or re.search(r"负责|owner|by", m[0], re.I)):
             role, name = m[1].strip(), name[:m.start()].strip()
+        if not role and (m := SUBJECT.match(name)) and len(name) - m.end() >= 2:
+            role, name = m[1], name[m.end():]
+        elif not role and (m := BYWHOM.search(name)):
+            role = m[1]
         if len(name) < 2:
             return
         s = self.step(name[:120], i)
@@ -318,7 +339,7 @@ class Reader:
         steps_below = bool({"step"} & {LISTS.get(k.lower(), "") for k in kids})
         if "step" not in got and "steps" in got and not isinstance(got["steps"], list):       # a column named "步骤"
             got["step"] = got.pop("steps")
-        if u["up"] is None and "_key" not in rec and not kids and not kind:
+        if u["up"] is None and not u["head"] and "_key" not in rec and not kids and not kind:
             return self.row(i, got)
         if kind == "step" and (up is not None or got.get("process")):
             if got.get("process"):
@@ -327,6 +348,7 @@ class Reader:
                 self.cur = up
             s = self.step(flat(got.get("step")) or name or u["text"][:60], i, flat(got.get("n")))
             self.rest(s, got, i, ("step", "name", "n", "process"))
+            self.is_proc[i] = self.cur                  # activities inside a stage are steps of the same process, right after it
             return None
         if steps_below or kind == "process" or isinstance(got.get("steps"), list):
             title = flat(got.get("process")) if not name else name
@@ -353,6 +375,10 @@ class Reader:
             return self.row(i, got)
         if up is not None:
             self.is_proc[i] = up
+        elif u["head"] and name:                        # a page with a name and its text below it
+            self.heads, self.cur, self.last, self.under, self.wait = [(1, name, i)], None, None, "", []
+            if PROC.search(name):
+                self.process(name, i)
         return None
 
     def rest(self, to: int, got: dict, i: int, but: tuple) -> None:
@@ -372,6 +398,10 @@ class Reader:
                 return
             s = self.step(NUMBERED.sub(r"\2", flat(got["step"])) if NUMBERED.match(flat(got["step"])) else flat(got["step"]), i, flat(got.get("n")))
             self.rest(s, got, i, ("step", "steps", "n", "process", "name"))
+            if not got.get("role"):                     # a RACI table: R under a role means this role does it
+                for k, v in (self.u[i]["rec"] or {}).items():
+                    if re.fullmatch(r"(?:[AR]\s*[/,、]?\s*)*R(?:\s*[/,、]?\s*[ACI])*", flat(v)) and not field(k):
+                        self.give(s, "role", k, i)
             return
         if got.get("review") and (got.get("role") or proc or got.get("in") or got.get("paper") or got.get("when")):
             for it in items(got["review"])[:1]:

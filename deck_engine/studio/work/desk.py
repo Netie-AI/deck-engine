@@ -240,6 +240,8 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     if mentioned:
         text = cleaned or text
     what = B.intent(text, _read(d / "runs" / run / "run.json", {}).get("kind", "") if run else "", bool(files))
+    if what == "make" and not files and KU.question(store, p, text):
+        what = "ask"
     if kept and len(M.KEEP.sub("", text).strip(" 。；;，,.!")) < 6:
         return _say(store, pid, cid, role="desk", kind="text", text="记住了。", kept=kept, to=mine["id"])
     if what == "change" or run and _open_ask(c, run):     # the answer to a question of the last change belongs to that change
@@ -328,6 +330,8 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
         b.update(way="new", questions=[], wants_project=bool(b["here"]))
     elif lanes.fits_book(p, b):
         lanes.ask_book(d, p, b, log)
+    if b["make"] in ("deck", "doc", "sheet"):
+        b["how"] = KU.names(store, p, f"{text}\n{b.get('request') or ''}", b.get("lang") or "zh")
     f, c = _chat(store, pid, cid)
     if b["title"]:
         c["title"] = b["title"]

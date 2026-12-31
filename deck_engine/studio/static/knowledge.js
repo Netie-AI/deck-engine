@@ -145,7 +145,9 @@
       h("button", { class: "btn accent", onclick: () => { const i = $("#pick"); i.onchange = () => { const f = [...i.files]; i.value = ""; if (f.length) send(f); }; i.click(); } }, L("选文件", "Choose files")), h("p", {}, L("也可以直接拖到这里。", "Or drop them here.")),
       h("form", { class: "kf2", onsubmit: (e) => { e.preventDefault(); act(async () => { if (!path.value.trim()) return path.focus(); watch((await post("/folders", { path: path.value, watch: keep.checked })).job); path.value = ""; })(); } }, path, h("button", { class: "btn", type: "submit" }, L("连接这个文件夹", "Connect this folder"))), h("label", {}, keep, L("盯着这个文件夹，有变化就自动再读", "Watch this folder and read it again when it changes")),
       h("p", {}, L("内容只留在这台电脑上；要模型帮忙时，只发给昇腾平台。新放进来的都是“仅自己”。", "It stays on this computer; when a model helps, it goes to the Ascend plaza only. Everything new is \"Only me\".")));
-    box.ondragover = (e) => { e.preventDefault(); box.classList.add("over"); }; box.ondragleave = () => box.classList.remove("over"); box.ondrop = (e) => { e.preventDefault(); box.classList.remove("over"); if (e.dataTransfer.files.length) send([...e.dataTransfer.files]); };
+    box.ondragover = (e) => { e.preventDefault(); box.classList.add("over"); }; box.ondragleave = () => box.classList.remove("over"); box.ondrop = (e) => { e.preventDefault(); box.classList.remove("over");
+      if ([...e.dataTransfer.items].some((x) => x.webkitGetAsEntry && (x.webkitGetAsEntry() || {}).isDirectory)) { path.focus(); return toast(L("文件夹请用下面的框：在资源管理器里右键它，选“复制文件地址”，贴进来就行", "For a folder use the box below: right-click it in Explorer, choose Copy as path, paste it here")); }
+      if (e.dataTransfer.files.length) send([...e.dataTransfer.files]); };
     return box;
   }
   function sources() {

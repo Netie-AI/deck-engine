@@ -109,15 +109,15 @@ def structured(v: dict, q: str, lang: str) -> dict | None:
     papers.sort(key=lambda x: -len(x["name"]))
     papers = [x for n, x in enumerate(papers) if not any(x["name"] in y["name"] for y in papers[:n])]
     roles = [r for r in v["roles"] if find.mentions(q, r) >= 1 and (r["does"] or r["gives"] or r["duty"])]
-    step = None
+    step, bare = None, find.flat(re.sub("|".join(re.escape(n) for p in top for n in p["names"]) or "$^", " ", q, flags=re.I))
     for p in top or v["processes"]:
         for s in p["steps"]:
-            if find.mentions(q, {"names": s["names"], "codes": []}) >= .75 and (not top or WHO.search(q) or TEMPLATE.search(q) or WHEN.search(q) or OUT.search(q) or PAPERS.search(q)):
+            if (find.mentions(q, {"names": s["names"], "codes": []}) >= .75 or any(find.flat(c) in bare for n in s["names"] for c in find.core(n)[1:])) and (not top or WHO.search(q) or TEMPLATE.search(q) or WHEN.search(q) or OUT.search(q) or PAPERS.search(q)):
                 if step is None or len(s["name"]) > len(step[1]["name"]):
                     step = (p, s)
     if papers and not (top and PAPERS.search(re.sub("|".join(re.escape(n) for x in papers for n in x["names"]), "", q)) and not TEMPLATE.search(q)):
         x = papers[0]                                   # about one paper: who gives it, its template, where it is needed
-        lines = [f"「{_n(x, lang)}」{'由 ' + who(x['key']) + ' 给' if who(x['key']) else '：书里没有写谁给'}。" if zh else f"{_n(x, lang)}: " + (f"given by {who(x['key'])}." if who(x["key"]) else "the book does not say who gives it.")]
+        lines = [f"「{_n(x, lang)}」{'由' + who(x['key']) + '给' if who(x['key']) else '：书里没有写谁给'}。" if zh else f"{_n(x, lang)}: " + (f"given by {who(x['key'])}." if who(x["key"]) else "the book does not say who gives it.")]
         for m in x["made"][:2]:
             if m["process"] in P and m["step"]:
                 s = P[m["process"]]["steps"][m["step"] - 1]
@@ -134,7 +134,7 @@ def structured(v: dict, q: str, lang: str) -> dict | None:
         p, s = step
         by(s["at"])
         role = _join([_n(R[r["key"]], lang) if r["key"] in R else r["name"] for r in s["role"]], lang)
-        lines = [f"「{_n(p, lang)}」第 {s['n']} 步「{_n(s, lang)}」：{role + ' 负责' if role else '书里没有写谁负责'}。" if zh else f"{_n(p, lang)}, step {s['n']} ({_n(s, lang)}): " + (f"{role} does it." if role else "the book does not say who does it.")]
+        lines = [f"「{_n(p, lang)}」第 {s['n']} 步「{_n(s, lang)}」：{role + '负责' if role else '书里没有写谁负责'}。" if zh else f"{_n(p, lang)}, step {s['n']} ({_n(s, lang)}): " + (f"{role} does it." if role else "the book does not say who does it.")]
         for k, a, b in (("in", "需要", "Needs"), ("out", "产出", "Gives")):
             if s[k]:
                 lines.append(f"{a}：{_join([_n(X[x['key']], lang) for x in s[k]], lang)}。" if zh else f"{b}: {_join([_n(X[x['key']], lang) for x in s[k]], lang)}.")

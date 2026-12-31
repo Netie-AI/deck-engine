@@ -278,7 +278,7 @@ def _alike(a: str, b: str) -> bool:
         return a.rstrip("s") == b.rstrip("s") or (min(len(a), len(b)) > 5 and (a in b or b in a))
     tail = re.compile(r"(?:工程师|专员|经理|主管|负责人|队长|员|师|岗|部)$")
     x, y = tail.sub("", a), tail.sub("", b)
-    return len(x) >= 2 and x == y and not {a[-2:], b[-2:]} >= {"经理", "程师"} or min(len(a), len(b)) > 3 and (a in b or b in a)
+    return len(x) >= 2 and x == y and x not in (a, b) and not {a[-2:], b[-2:]} >= {"经理", "程师"} or min(len(a), len(b)) > 3 and (a in b or b in a)
 
 
 def _order(procs: dict) -> list[str]:

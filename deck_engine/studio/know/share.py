@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import find, shelf
 from .flows import key
+from .join import _show
 
 KIND = "deck-studio-knowledge"
 MOST = 80_000_000
@@ -98,7 +99,7 @@ def build(store: Path, name: str = "") -> dict:
     procs = {key(f["text"]) for f in good if f["kind"] == "process"}
     hiddenp = {key(f["text"]): f["text"] for f in facts if f["kind"] == "process" and _part(f["unit"]) not in open_}
     lst = {"name": book["name"], "docs": [{"name": d["name"], "parts": [p["name"] for p in book["parts"] if p["id"].startswith(d["id"])], "lines": sum(u[0].startswith(d["id"]) for u in book["units"])} for d in book["docs"]],
-           "processes": sorted({f["text"] for f in good if f["kind"] == "process"}), "blotted": count[0],
+           "processes": sorted({key(f["text"]): _show(f["text"]) for f in good if f["kind"] == "process"}.values()), "blotted": count[0],
            "left_out": {"parts": len(parts) - len(pid), "lines": len(mine), "files": sorted({docs[p["doc"]]["name"] for p in parts} - {docs[d]["name"] for d in used})[:40]},
            "twice": sorted(t for k, t in hiddenp.items() if k in procs)}            # the same process is "only me" in one source and shared in another: the person should look
     body = json.dumps({k: v for k, v in book.items() if k != "made"}, ensure_ascii=False, sort_keys=True)

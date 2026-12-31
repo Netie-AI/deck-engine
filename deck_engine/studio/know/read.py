@@ -74,6 +74,7 @@ def table(rows: list[list[str]], loc) -> list[dict]:
 NAMES = ("name", "title", "名称", "标题", "流程", "流程名称", "label", "zh", "cn", "step", "步骤", "动作", "角色", "资料", "text")
 
 
+MARKUP = re.compile(r"<(?:p|li|ol|ul|h[1-6]|tr|td|div|section|br)\b[^>]*>", re.I)
 STEPS = re.compile(r"steps?|步骤|stages|activities|nodes|环节|活动", re.I)
 
 
@@ -98,9 +99,11 @@ def data(v, where: str = "") -> list[dict]:
             if len(t) > 1:
                 out.append(unit(path or where, f"{key}：{t}" if key else t, 0, None, up))
             return
-        rec, below = {}, []
+        rec, below, pages = {}, [], []
         for k, y in x.items():
-            if isinstance(y, list) and any(isinstance(z, dict) and z for z in y) and not (_small(y) and STEPS.fullmatch(key)):
+            if isinstance(y, str) and MARKUP.search(y):         # a page of the book kept as HTML in a string
+                pages.append(y)
+            elif isinstance(y, list) and any(isinstance(z, dict) and z for z in y) and not (_small(y) and STEPS.fullmatch(key)):
                 below.append((k, y))
             elif isinstance(y, dict) and (not all(isinstance(z, (str, int, float, bool, type(None))) for z in y.values()) or len(y) > 3 and not name_of(y)):
                 below.append((k, y))
@@ -116,6 +119,12 @@ def data(v, where: str = "") -> list[dict]:
                 me = len(out)
                 out.append(unit(here or where, t, (min(4, 1 + deep // 3) if name and (below or deep <= 3) else 0), {**rec, **({"_key": key} if key else {})}, up))
         inner = here if deep else ""                    # the book's own title says nothing about the place
+        for y in pages:
+            p = _Page()
+            p.feed(y)
+            p.close()
+            p.flush()
+            out.extend({**u, "loc": " › ".join(t for t in (inner, u["loc"]) if t), "head": u["head"] and min(4, max(2, u["head"]))} for u in p.units)
         for k, y in below:
             if isinstance(y, dict) and all(isinstance(z, dict) for z in y.values()):            # {"KC": {...}, "JF": {...}}: the keys are short names
                 for i, (kk, z) in enumerate(y.items(), 1):
@@ -139,8 +148,8 @@ def _small(xs: list) -> bool:
 
 class _Page(HTMLParser):
     """Text, headings, lists and tables of a page in reading order. Styles, pictures and scripts are left out; scripts are kept apart as text."""
-    BLOCK = {"p", "div", "br", "li", "ul", "ol", "section", "article", "main", "header", "footer", "nav", "aside", "blockquote", "pre", "dt", "dd", "dl", "figure", "figcaption", "details", "summary", "button", "option", "label", "form"}
-    SKIP = {"style", "noscript", "svg", "template", "iframe", "object", "canvas"}
+    BLOCK = {"p", "div", "br", "li", "ul", "ol", "section", "article", "main", "header", "footer", "nav", "aside", "blockquote", "pre", "dt", "dd", "dl", "figure", "figcaption", "details", "summary", "button", "option", "label", "form", "text"}
+    SKIP = {"style", "noscript", "template", "iframe", "object", "canvas"}
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -172,7 +181,7 @@ class _Page(HTMLParser):
         if self.skip:
             return
         if tag == "title":
-            self.in_title = True
+            self.in_title = not self.title
         elif tag == "table":
             self.flush()
             self.nt += 1
