@@ -256,11 +256,13 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
         what = "ask"
     if kept and len(M.KEEP.sub("", text).strip(" 。；;，,.!")) < 6:
         return _say(store, pid, cid, role="desk", kind="text", text="记住了。", kept=kept, to=mine["id"])
+    if run and _open_ask(c, run):     # the answer to a question of the last change belongs to that change, even when it ends with ?
+        return change(store, pid, cid, run, text, log, kept, render, files)
     if what == "ask":
         if mentioned and mentioned != pid:
             return answer(store, mentioned, cid, text, log, reply_pid=pid)
         return answer(store, pid, cid, text, log)
-    if what == "change" or run and _open_ask(c, run):     # the answer to a question of the last change belongs to that change
+    if what == "change":
         return change(store, pid, cid, run, text, log, kept, render, files)
     if files and PS.is_dump(text) and not B.CHANGE.search(text):
         rec = {**p, "id": pid}
