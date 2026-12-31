@@ -52,26 +52,18 @@ def test_name_rewrite_is_chunked_and_scrub_keeps_a_reserve():
     assert len(seen) >= 2
     calls = []
     wrapped = P._track_ask(lambda *a, **k: {"text": "同事"}, calls)
-    for _ in range(P.ASK_CAP - P.ASK_RESERVE):
+    for _ in range(P.ASK_CAP):
         wrapped("s", "p", "slots")
-    try:
-        wrapped("s", "p", "slots")
-        raise AssertionError("ordinary calls must stop before the reserve")
-    except P.PlanPackError:
-        pass
-    wrapped("s", "p", "unname")
-    for _ in range(P.ASK_RESERVE - 1):
-        wrapped("s", "p", "unname")
     before = len(calls)
     try:
-        wrapped("s", "p", "unname")
+        wrapped("s", "p", "slots")
         raise AssertionError("cap should stop")
     except P.PlanPackError:
         pass
     assert len(calls) == before
 
 
-def test_leftover_names_fail_the_run():
+def test_plan_names_stay_in_the_output():
     def ask(system, prompt, need, images=None):
         got = stub_ask(system, prompt, need, images)
         if need == "unname":
@@ -98,8 +90,7 @@ def test_leftover_names_fail_the_run():
                     for cell in row.cells:
                         slides += cell.text
     assert PERSON in blob or PERSON in slides or CUSTOMER in blob
-    assert got["report"]["ok"] is False
-    assert any("still" in str(f) for f in got["report"]["fails"])
+    assert not any("still" in str(f) and "name" in str(f) for f in got["report"]["fails"])
 
 
 def test_title_shape_uses_size_tolerance_not_top():

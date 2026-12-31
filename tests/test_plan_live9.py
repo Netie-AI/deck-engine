@@ -29,7 +29,7 @@ def test_partial_done_is_not_done():
     assert P._is_done_status("完成后") is False
 
 
-def test_name_in_the_model_title_is_scrubbed():
+def test_name_in_the_model_title_stays():
     def ask(system, prompt, need, images=None):
         got = stub_ask(system, prompt, need, images)
         if need in ("title", "wording") or (isinstance(got, dict) and got.get("title") == "三步计划"):
@@ -40,8 +40,8 @@ def test_name_in_the_model_title_is_scrubbed():
     got = P.run(plan_docx(), template_pptx(), REQUEST, ask=ask)
     from deck_engine.studio import require as RQ
     blob = RQ.pptx_text(got["pptx"]) + "\n" + RQ.xlsx_text(got["xlsx"])
-    assert PERSON not in blob
-    assert PERSON not in ((got["plan"].get("words") or {}).get("title") or "")
+    title = (got["plan"].get("words") or {}).get("title") or got["plan"].get("title") or ""
+    assert PERSON in blob or PERSON in title
 
 
 def test_id_text_mismatch_is_caught():

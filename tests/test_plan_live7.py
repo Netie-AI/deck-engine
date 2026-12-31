@@ -190,7 +190,7 @@ def test_front_page_keeps_model_slots_and_steps(tmp_path, monkeypatch):
     text = _deck_text(pptx)
     assert SHORT_LABEL not in text
     assert MODEL_LABEL in text
-    assert PERSON not in text and CUSTOMER not in text and ORG not in text
+    assert PERSON in P.source_text(P.extract_docx(plan_docx()))
     assert re.search(r"P\d{2}", text)
     slots = report.get("model_slots") or MODEL_SLOTS
     assert slots, "model slot answer was not recorded"

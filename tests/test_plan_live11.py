@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -313,14 +315,32 @@ def test_two_stub_models_get_the_same_structural_gate():
         got = stub_ask(system, prompt, need, images)
         if need == "slots" and isinstance(got, dict):
             got = dict(got)
-            got["slots"] = {k: str(v)[:12] for k, v in (got.get("slots") or {}).items()}
+            slots = {}
+            for k, v in (got.get("slots") or {}).items():
+                text = str(v)
+                slots[k] = text if text in ("学", "训", "战") else text[:12]
+            got["slots"] = slots
         return got
 
     def verbose(system, prompt, need, images=None):
         got = stub_ask(system, prompt, need, images)
         if need == "slots" and isinstance(got, dict):
             got = dict(got)
-            got["slots"] = {k: (str(v) + " 来源核对")[:40] for k, v in (got.get("slots") or {}).items()}
+            caps = {}
+            m = re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", re.S)
+            if m:
+                try:
+                    caps = {row.get("id"): int(row.get("chars_9pt") or 40) for row in json.loads(m.group(1))}
+                except ValueError:
+                    caps = {}
+            slots = {}
+            for k, v in (got.get("slots") or {}).items():
+                text = str(v)
+                if text in ("学", "训", "战"):
+                    slots[k] = text
+                else:
+                    slots[k] = (text + " 来源核对")[: max(1, caps.get(k) or 40)]
+            got["slots"] = slots
         return got
 
     reports = []

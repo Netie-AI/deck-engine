@@ -145,14 +145,14 @@ def test_retry_includes_source_and_only_chunk_issues():
     assert all("Source document:" in p for p in retries)
     calls = []
     wrapped = P._track_ask(lambda *a, **k: {"ok": 1}, calls)
-    for _ in range(P.ASK_CAP - P.ASK_RESERVE):
+    for _ in range(P.ASK_CAP):
         wrapped("s", "p", "actions")
     try:
         wrapped("s", "p", "actions")
         raise AssertionError("cap should stop")
     except P.PlanPackError:
         pass
-    assert len(calls) == P.ASK_CAP - P.ASK_RESERVE
+    assert len(calls) == P.ASK_CAP
 
 
 def test_name_scan_skips_ordinary_ai_phrases_and_dedupes():

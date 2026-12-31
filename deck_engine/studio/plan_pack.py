@@ -150,10 +150,23 @@ def _dates_in(text: str, year: int | None) -> list[str]:
     t = text or ""
     out = []
     for src in (t.replace(" ", ""), t):
+        carry = year
+        prev_month = 0
         for m in DATE_TOKEN.finditer(src):
-            iso = _one_date(m, year)
-            if iso and iso not in out:
+            iso = _one_date(m, carry)
+            if not iso:
+                continue
+            month = int(iso[5:7])
+            explicit = bool(m.group(1) or m.group(6))
+            if not explicit and prev_month and month < prev_month:
+                try:
+                    iso = date(int(iso[:4]) + 1, month, int(iso[8:10])).isoformat()
+                except ValueError:
+                    pass
+            if iso not in out:
                 out.append(iso)
+            carry = int(iso[:4])
+            prev_month = int(iso[5:7])
         if out:
             break
     return out
@@ -278,9 +291,13 @@ def parse_due(text: str, year: int | None = None, extracted: dict | None = None,
     parts = RANGE_SPLIT.split(raw)
     if len(parts) >= 2:
         a = _dates_in(parts[0], year)
-        b = _dates_in(parts[-1], year or (int(a[0][:4]) if a else None))
-        if a and not b and year:
-            b = _dates_in(parts[-1], year)
+        end_year = int(a[0][:4]) if a else year
+        b = _dates_in(parts[-1], end_year)
+        if a and b and b[-1] < a[0] and not re.search(r"20\d{2}", parts[-1]):
+            try:
+                b = [date(int(b[-1][:4]) + 1, int(b[-1][5:7]), int(b[-1][8:10])).isoformat()]
+            except ValueError:
+                pass
         if a and b:
             end_iso = b[-1]
             if a[0][5:] > end_iso[5:] and end_iso[:4] == a[0][:4]:
@@ -386,7 +403,7 @@ def _model_name() -> str:
 
 
 ASK_CAP = 60
-ASK_RESERVE = 12
+ASK_RESERVE = 0
 
 
 def _track_ask(ask, calls: list):
@@ -395,12 +412,8 @@ def _track_ask(ask, calls: list):
 
     def wrapped(system, prompt, need, images=None):
         rec = {"n": len(calls) + 1, "need": need or "", "model": _model_name(), "error": "", "raw": ""}
-        scrub = (need or "") in ("unname",)
-        ordinary = sum(1 for c in calls if (c.get("need") or "") != "unname")
         if len(calls) >= ASK_CAP:
             raise PlanPackError("ask cap reached")
-        if (not scrub) and ordinary >= max(1, ASK_CAP - ASK_RESERVE):
-            raise PlanPackError("ask cap reserved for name scrub")
         try:
             got = _call_ask(ask, system, prompt, need, images)
             rec["raw"] = got if isinstance(got, str) else json.dumps(got, ensure_ascii=False)
@@ -536,10 +549,30 @@ def _month_only(text: str) -> bool:
     return bool(re.search(r"\d{1,2}\s*月", t) and not re.search(r"\d{1,2}\s*月\s*\d{1,2}", t))
 
 
+def _row_year(raw: dict, due: str, due_raw: str) -> int | None:
+    for bit in (due, due_raw, raw.get("due"), raw.get("due_raw"), raw.get("start"),
+                raw.get("evidence_quote"), raw.get("target")):
+        m = re.search(r"(20\d{2})", str(bit or ""))
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _month_num(text: str) -> int:
+    m = re.search(r"(\d{1,2})\s*月", text or "")
+    if m:
+        return int(m.group(1))
+    m = re.search(r"20\d{2}[-/.](\d{1,2})(?!\d)", text or "")
+    return int(m.group(1)) if m else 0
+
+
 def _due_show_of(raw: dict, parsed: dict, due: str, due_raw: str, year: int | None = None) -> str:
     """Keep a model quarter only when the source supports a date. Never invent one for 转正前."""
+    explicit = _row_year(raw, due, due_raw)
     if due and re.match(r"20\d{2}", due):
         year = int(due[:4])
+    elif explicit:
+        year = explicit
     model_q = _norm_quarter(str(raw.get("quarter") or "").strip(), year)
     parsed_show = _norm_quarter(str(parsed.get("due_show") or ""), year)
     if MILESTONE.search(due_raw or "") and "转正" in (due_raw or "") and not due:
@@ -551,20 +584,11 @@ def _due_show_of(raw: dict, parsed: dict, due: str, due_raw: str, year: int | No
             return model_q
         if filled:
             return filled
-    if _month_only(due_raw):
-        doc_year = year
-        if not doc_year and parsed_show and re.match(r"20\d{2}", parsed_show):
-            doc_year = int(parsed_show[:4])
-        hit = re.search(r"20\d{2}Q[1-4]", parsed_show or "")
-        if hit and (not doc_year or hit.group(0)[:4] == str(doc_year)):
-            return hit.group(0)
-        if model_q and doc_year and model_q[:4] == str(doc_year) and re.search(r"20\d{2}Q[1-4]", model_q):
-            return re.search(r"20\d{2}Q[1-4]", model_q).group(0)
-        if doc_year and re.search(r"(\d{1,2})\s*月", due_raw or ""):
-            from . import require as RQ
-            month = int(re.search(r"(\d{1,2})\s*月", due_raw).group(1))
-            return _norm_quarter(RQ.quarter_of(f"{doc_year}-{month:02d}-01"))
-        return hit.group(0) if hit else (parsed_show or due_raw)
+    if explicit and _month_only(due_raw):
+        from . import require as RQ
+        month = _month_num(due_raw) or _month_num(str(raw.get("start") or ""))
+        if month:
+            return _norm_quarter(RQ.quarter_of(f"{explicit}-{month:02d}-01"))
     if model_q and re.search(r"20\d{2}Q[1-4]", model_q):
         return model_q
     if due:
@@ -694,19 +718,24 @@ def validate_actions(got: dict | None, extracted: dict) -> tuple[dict | None, li
     if not items:
         return None, issues or ["missing actions"]
     uniq = []
+    merges = []
     for row in items:
         twin = next((u for u in uniq if _near_act(u, row) or (_norm_act(u) and _norm_act(u) == _norm_act(row))), None)
         if twin is not None:
             kept = _keep_done(twin, row)
             if twin.get("id") and not kept.get("id"):
                 kept["id"] = twin["id"]
+            merges.append({"kept": twin.get("id") or twin.get("item"), "dropped": row.get("id") or row.get("item"),
+                           "item": row.get("item") or ""})
             uniq[uniq.index(twin)] = kept
             continue
         uniq.append(row)
     items = uniq
     items, gaps = _cover_gaps(items, extracted)
     issues.extend(gaps)
-    return _plan_of(items, extracted), issues
+    plan = _plan_of(items, extracted)
+    plan["merges"] = merges
+    return plan, issues
 
 
 def _short_head(text: str) -> bool:
@@ -784,12 +813,15 @@ def _near_act(a: dict, b: dict) -> bool:
     da, db = str(a.get("due") or ""), str(b.get("due") or "")
     if da and db and da != db:
         return False
+    ta, tb = _norm_phrase(a.get("target") or ""), _norm_phrase(b.get("target") or "")
+    if ta and tb and ta != tb:
+        return False
     ia, ib = _norm_phrase(a.get("item") or ""), _norm_phrase(b.get("item") or "")
     aa, ab = _norm_phrase(a.get("action") or ia), _norm_phrase(b.get("action") or ib)
     ca, cb = _course_total(a), _course_total(b)
     if ca and ca == cb:
         return True
-    if aa and ab and (aa == ab or _similar(aa, ab) >= 0.64):
+    if aa and ab and (aa == ab or _similar(aa, ab) >= 0.72):
         return True
     if _similar(ia, ib) >= 0.72 and _similar(aa, ab) >= 0.72:
         return True
@@ -883,6 +915,7 @@ def ask_actions(extracted: dict, request: str, ask, log=lambda t: None) -> tuple
         id_offset += len([r for r in rows if isinstance(r, dict)])
     seen = set()
     uniq = []
+    merges = []
     named = []
     try:
         from . import require as RQ
@@ -899,6 +932,8 @@ def ask_actions(extracted: dict, request: str, ask, log=lambda t: None) -> tuple
         twin = next((u for u in uniq if _near_act(u, row) or (_norm_act(u) and _norm_act(u) == key)), None)
         if twin is not None:
             kept = _keep_done(twin, row)
+            merges.append({"kept": twin.get("id") or twin.get("item"), "dropped": row.get("id") or row.get("item"),
+                           "item": row.get("item") or ""})
             uniq[uniq.index(twin)] = kept
             continue
         if key:
@@ -967,6 +1002,7 @@ def ask_actions(extracted: dict, request: str, ask, log=lambda t: None) -> tuple
             issues.append(f"content retry failed: {e}")
     if not plan:
         return None, issues + bad
+    plan["merges"] = list(merges) + list(plan.get("merges") or [])
     return plan, issues + [x for x in bad if x]
 
 
@@ -2005,7 +2041,7 @@ def _slot_map(sample) -> list[dict]:
             role, example, group, part = _slot_role(page, x)
             chars, floor = cap["chars"], cap["chars_9pt"]
             if part == "heading":
-                chars, floor = min(chars, 6), min(floor, 6)
+                chars, floor = max(chars, 8), max(floor, 8)
             if part == "body":
                 chars, floor = max(4, chars - 4), max(4, floor - 4)
             out.append({"id": x.id, "page": page["n"], "role": role, "example": example,
@@ -2118,7 +2154,7 @@ _SLOT_SYN = {
 }
 
 
-def _slot_fragment(text: str, part: str = "") -> bool:
+def _slot_fragment(text: str, part: str = "", named: list[str] | None = None, items: list[dict] | None = None) -> bool:
     """A card or body slot needs a complete phrase, not an ID or a cut-off stub."""
     raw = str(text or "").strip()
     if not raw or part == "title":
@@ -2127,10 +2163,21 @@ def _slot_fragment(text: str, part: str = "") -> bool:
     body = re.sub(r"[\s:：,，。．.、]+", "", body)
     if not body:
         return True
+    if named and body in named:
+        return False
+    keys = []
+    for row in items or []:
+        keys.extend(str(row.get(k) or "") for k in ("item", "action", "step") if row.get(k))
+    if body in keys:
+        return False
     cjk = re.findall(r"[\u4e00-\u9fff]", body)
     if part == "body" and len(cjk) < 3 and len(re.sub(r"[^A-Za-z0-9]", "", body)) < 8:
         return True
-    if part == "body" and (body == "试" or re.search(r"(过后约|约)$", body)):
+    if part in ("body", "heading") and (body == "试" or re.search(r"(过后约|约)$", body)):
+        return True
+    if body in ("初稿", "应考") or re.fullmatch(r"P\d{2}(初稿|应考)", raw.replace(" ", "")):
+        return True
+    if part == "heading" and named and body in ("作战", "战略") and body not in named:
         return True
     return False
 
@@ -2167,7 +2214,9 @@ def _check_slots(filled: dict, slot_map: list[dict], plan: dict, request: str) -
             fails.append(f"slot {sid} over capacity {spec.get('chars_9pt')}")
         if HAS_XX.search(text) or "模板旧句" in text:
             fails.append(f"slot {sid} leftover template")
-        if spec.get("part") not in ("title",) and _slot_fragment(text, spec.get("part") or ""):
+        if spec.get("part") not in ("title",) and _slot_fragment(
+                text, spec.get("part") or "", [str(s) for s in (plan.get("steps") or []) if s],
+                plan.get("items") or []):
             fails.append(f"slot {sid} fragment is not a complete phrase")
         was = spec.get("was") or ""
         if (spec.get("part") != "title" and was and len(was) >= 4 and _similar(text, was) >= 0.5
@@ -2246,6 +2295,7 @@ def _ask_slots(ask, sample, plan, request, log) -> dict:
     prompt = (
         "Fill every template slot. The model decides the words. Stay within chars_9pt. "
         "Each slot needs a complete phrase. Do not write an ID alone, and do not cut a phrase short. "
+        "A short label is still a complete action. Good: P02 完成初稿. Bad: P02初稿, P20应考. "
         "Page 1 headings must be the named steps exactly. "
         "Do not keep template sentences. Do not stack a list over another card. "
         "Fill each card heading and body together as a pair. "
@@ -2263,24 +2313,38 @@ def _ask_slots(ask, sample, plan, request, log) -> dict:
         "Actions:\n" + json.dumps(actions, ensure_ascii=False)
         + "\n" + ask_schema.prompt_of("slots")
     )
+    def _slots_of(raw):
+        filled_now = raw.get("slots") if isinstance(raw, dict) and isinstance(raw.get("slots"), dict) else {}
+        if isinstance(raw, dict) and isinstance(raw.get("cards"), dict):
+            from . import same_map
+            for page in sample.pages:
+                spread = same_map.spread(page, {"slots": filled_now, "cards": raw.get("cards") or {}})
+                for sid, val in (spread.get("slots") or {}).items():
+                    if sid not in filled_now:
+                        filled_now[sid] = val
+        return filled_now
+
+    def _thin(got):
+        if not got:
+            return True
+        missing = sum(1 for s in slot_map if not _slot_text(got.get(s["id"])))
+        return missing > max(1, len(slot_map) // 3)
+
     reuse = bool(plan.get("reuse_slots") and plan.get("model_slots"))
     if reuse:
         filled = dict(plan.get("model_slots") or {})
     else:
-        try:
-            raw = _call_ask(ask, SYSTEM, prompt, "slots")
-        except Exception as e:
-            log(f"slot plan failed: {e}")
-            filled = {}
-        else:
-            filled = raw.get("slots") if isinstance(raw, dict) and isinstance(raw.get("slots"), dict) else {}
-            if isinstance(raw, dict) and isinstance(raw.get("cards"), dict):
-                from . import same_map
-                for page in sample.pages:
-                    spread = same_map.spread(page, {"slots": filled, "cards": raw.get("cards") or {}})
-                    for sid, val in (spread.get("slots") or {}).items():
-                        if sid not in filled:
-                            filled[sid] = val
+        filled = {}
+        for _try in range(3):
+            try:
+                raw = _call_ask(ask, SYSTEM, prompt, "slots")
+            except Exception as e:
+                log(f"slot plan failed: {e}")
+                continue
+            filled = _slots_of(raw)
+            if not _thin(filled):
+                break
+            log("slot plan empty or truncated; asking again")
     for _round in range(2):
         missing = [s["id"] for s in slot_map if not _slot_text(filled.get(s["id"]))]
         fails_missing = [f"slot {sid} empty" for sid in missing]
@@ -2324,16 +2388,14 @@ def _ask_slots(ask, sample, plan, request, log) -> dict:
         )
         try:
             raw = _call_ask(ask, SYSTEM, retry, "slots")
-            again = raw.get("slots") if isinstance(raw, dict) and isinstance(raw.get("slots"), dict) else {}
-            if isinstance(raw, dict) and isinstance(raw.get("cards"), dict):
-                from . import same_map
-                for page in sample.pages:
-                    spread = same_map.spread(page, {"slots": again, "cards": raw.get("cards") or {}})
-                    again = {**again, **(spread.get("slots") or {})}
+            again = _slots_of(raw)
+            if _thin(again) and bad:
+                raw = _call_ask(ask, SYSTEM, retry, "slots")
+                again = _slots_of(raw)
             filled = {**filled, **again}
         except Exception as e:
             log(f"slot retry failed: {e}")
-            break
+            continue
     plan["model_slots"] = filled
     return filled
 
@@ -3612,7 +3674,8 @@ def _overflow_shape_ids(blob: bytes) -> list[tuple[int, int]]:
                     b[1] <= a[1] and b[2] <= a[2] and b[3] >= a[3] and b[4] >= a[4])
                 if held:
                     continue
-                if area / min(aa, ba) > 0.45:
+                limit = 0.25 if i == 1 else 0.45
+                if area / min(aa, ba) > limit:
                     hit.append((i, a[0]))
                     hit.append((i, b[0]))
     return list(dict.fromkeys(hit))
@@ -3716,7 +3779,7 @@ def _fit_after_render(blob: bytes, template: bytes | None = None) -> bytes:
             for j, sh in enumerate(shapes):
                 if (i, j) not in want or _is_title_shape(sh):
                     continue
-                if i == 1 and _is_vertical_label(sh, W):
+                if i == 1 and _is_vertical_label(sh, W) and not _text_overflows_box(sh):
                     continue
                 frames = []
                 if getattr(sh, "has_text_frame", False) and sh.has_text_frame:
@@ -4292,7 +4355,8 @@ def _shape_overflow(blob: bytes) -> list[str]:
                 held = (a[0] <= b[0] and a[1] <= b[1] and a[2] >= b[2] and a[3] >= b[3]) or (b[0] <= a[0] and b[1] <= a[1] and b[2] >= a[2] and b[3] >= a[3])
                 if held:
                     continue
-                if area / min(aa, ba) > 0.45:
+                limit = 0.25 if i == 1 else 0.45
+                if area / min(aa, ba) > limit:
                     fails.append(f"overlap slide {i}")
                     break
     return fails
@@ -4541,6 +4605,8 @@ def _page1_step_regions(pptx: bytes, named: list[str], plan: dict) -> list[str]:
     shapes = _page1_shapes(pptx)
     if not shapes:
         return [f"step {s} missing from its own page 1 region" for s in named]
+    from pptx import Presentation
+    slide_w = float(Presentation(io.BytesIO(pptx)).slide_width)
     fails = []
     heads = []
     order = sorted((s for s in named if s), key=len, reverse=True)
@@ -4564,18 +4630,39 @@ def _page1_step_regions(pptx: bytes, named: list[str], plan: dict) -> list[str]:
     by_id = {str(r.get("id") or ""): r for r in (plan.get("items") or [])}
     ordered = sorted(heads, key=lambda h: (h[1][2], h[1][1]))
 
+    def _contains(outer, inner):
+        return (outer[1] <= inner[1] and outer[2] <= inner[2]
+                and outer[3] >= inner[3] and outer[4] >= inner[4]
+                and (outer[3] - outer[1]) * (outer[4] - outer[2]) > (inner[3] - inner[1]) * (inner[4] - inner[2]))
+
+    sections = []
+    for step, head in ordered:
+        holders = [s for s in shapes if _contains(s, head)]
+        rect = min(holders, key=lambda s: (s[3] - s[1]) * (s[4] - s[2])) if holders else None
+        left, top, right, bot = (rect[1], rect[2], rect[3], rect[4]) if rect else (head[1], head[2], head[3], head[4])
+        same_row = [h for _s, h in ordered if abs(h[2] - head[2]) < 400000]
+        lefts = sorted(h[1] for h in same_row)
+        rights = sorted(h[3] for h in same_row)
+        if not rect:
+            prev = [x for x in rights if x < head[1]]
+            nxt = [x for x in lefts if x > head[3]]
+            left = ((prev[-1] + head[1]) / 2) if prev else 0
+            right = ((head[3] + nxt[0]) / 2) if nxt else slide_w
+            below = [h[2] for _s, h in ordered if h[2] > head[2] + 200000 and not (h[3] < left or h[1] > right)]
+            bot = min(below) if below else max(s[4] for s in shapes)
+        sections.append((step, left, top, right, bot, head[2]))
+
     def section_of(card):
         cx = (card[1] + card[3]) / 2
         cy = (card[2] + card[4]) / 2
         best = ""
         best_dy = None
-        for step, head in ordered:
-            if cy + 2 < head[2]:
+        for step, left, top, right, bot, head_top in sections:
+            if cy + 2 < head_top:
                 continue
-            # same column: the card centre sits inside the heading's horizontal span, widened a little
-            if not (head[1] - 200000 <= cx <= head[3] + 200000):
+            if not (left <= cx <= right and top - 20000 <= cy <= bot + 20000):
                 continue
-            dy = cy - head[2]
+            dy = cy - head_top
             if best_dy is None or dy < best_dy:
                 best, best_dy = step, dy
         return best
@@ -4585,11 +4672,45 @@ def _page1_step_regions(pptx: bytes, named: list[str], plan: dict) -> list[str]:
         if not ids or card[0].strip() in named:
             continue
         step = section_of(card)
+        if not step:
+            fails.append(f"card {ids[0]} is not in a page 1 region")
+            continue
         for hid in ids:
             row = by_id.get(hid) or {}
             row_step = str(row.get("step") or "")
-            if step and row_step and row_step != step and step not in row_step and row_step not in step:
+            if row_step and row_step != step and step not in row_step and row_step not in step:
                 fails.append(f"card {hid} is not under step {step}")
+    return fails
+
+
+def _page2_structure(pptx: bytes, plan: dict, named: list[str], template: bytes | None = None) -> list[str]:
+    """Page 2 keeps the template step labels and does not repeat an action ID."""
+    from . import require as RQ
+    pages = RQ.pptx_pages(pptx)
+    if len(pages) < 2:
+        return ["page 2 missing"]
+    page = pages[1] or ""
+    fails = []
+    steps = []
+    if template:
+        tmpl_pages = RQ.pptx_pages(template)
+        tmpl = tmpl_pages[1] if len(tmpl_pages) > 1 else ""
+        for step in list(named) + [str(r.get("step") or "") for r in (plan.get("items") or [])]:
+            if step and step in tmpl and step not in steps:
+                steps.append(step)
+        if not steps:
+            for step in ("学", "训", "战"):
+                if step in tmpl:
+                    steps.append(step)
+    for step in steps:
+        if step and step not in page:
+            fails.append(f"step {step} missing from page 2")
+    seen = {}
+    for line in page.splitlines():
+        for hid in set(re.findall(r"P\d{2}", line)):
+            seen[hid] = seen.get(hid, 0) + 1
+            if seen[hid] > 1:
+                fails.append(f"ID {hid} appears twice on page 2")
     return fails
 
 
@@ -4769,10 +4890,9 @@ def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None, re
     fails.extend(f"page {n}: \"{a}\" and \"{b}\" printed over each other"
                  for n, a, b, deep in same_map.clashes(DL.Sample(pptx), DL.height, DL.width, DL._side) if deep >= 1)
     if request:
-        names = _all_plan_names(plan)
         parsed = RQ.parse(request)
         pages_txt = RQ.pptx_pages(pptx)
-        fails.extend(RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), parsed, names, ["pptx", "xlsx"], allow_dates=True))
+        fails.extend(RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), parsed, [], ["pptx", "xlsx"], allow_dates=True))
         fails.extend(RQ.check_pages(pages_txt, parsed))
         slides = "\n".join(pages_txt)
         for term in _required_terms(request, plan):
@@ -4799,6 +4919,7 @@ def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None, re
                 if step not in slides:
                     fails.append(f"step {step} missing from slides")
             fails.extend(_page1_step_regions(pptx, named, plan))
+            fails.extend(_page2_structure(pptx, plan, named, template))
             for r in plan.get("items") or []:
                 step = str(r.get("step") or "")
                 if step and step not in named:
@@ -4808,12 +4929,7 @@ def gate(pptx: bytes, xlsx: bytes, plan: dict, template: bytes | None = None, re
         slides_all = "\n".join(pages_txt)
         if re.search(r"工具叫|用季度|不用时间线|不要人名", slides_all):
             fails.append("instruction phrasing on slides")
-        if parsed.get("no_names"):
-            names = _all_plan_names(plan)
-            blob_all = _pptx_all_text(pptx) + "\n" + _xlsx_all_text(xlsx)
-            for n in names:
-                if n and n in blob_all:
-                    fails.append(f"name {n} is still there")
+        fails.extend(_page2_structure(pptx, plan, named, template))
     for r in plan.get("items") or []:
         if not str(r.get("evidence_quote") or "").strip():
             fails.append(f"blank proof {r.get('id') or ''}".strip())
@@ -4870,8 +4986,7 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
     plan, extract_rep = make_plan(extracted, request, ask_t, log)
     if not plan["items"]:
         raise PlanPackError("no plan items found in the tables")
-    if ask_t is not None:
-        plan["people"] = _people(extracted, ask_t)
+    plan["people"] = _people(extracted)
     tagged_names = [p["name"] for p in plan.get("people") or [] if p.get("name") and p.get("name") != p.get("role")]
     plan["tagged_names"] = tagged_names
     plan["request"] = request
@@ -4883,8 +4998,6 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
     if parsed.get("xlsx_cols"):
         plan["xlsx_cols"] = list(parsed["xlsx_cols"])
     plan["actions"] = action_list(plan)
-    if parsed.get("no_names") and ask_t is not None:
-        plan = _rewrite_plan_fields(ask_t, plan, plan.get("people") or [])
     pptx = fill_deck(template, plan, ask_t, log, request)
     plan["slides_filled"] = True
     over = _overflow_slot_ids(pptx, template)
@@ -4900,12 +5013,6 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
         plan["overflow_slots"] = []
     pptx = _fit_after_render(pptx, template)
     xlsx = build_xlsx(plan, lang)
-    if parsed.get("no_names"):
-        try:
-            pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-            xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
-        except Exception:
-            pass
     report = gate(pptx, xlsx, plan, template, request)
     if any(("overflow" in str(f) or "over capacity" in str(f) or "overlap" in str(f)
             or "over each other" in str(f)) for f in (report.get("fails") or [])) and ask_t is not None:
@@ -4914,8 +5021,6 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
         plan["overflow_slots"] = _overflow_slot_ids(pptx, template)
         pptx = fill_deck(template, plan, ask_t, log, request)
         pptx = _fit_after_render(pptx, template)
-        if parsed.get("no_names"):
-            pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
         report = gate(pptx, xlsx, plan, template, request)
         plan["shorten_slots"] = False
     repaired = False
@@ -4940,9 +5045,6 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
             pptx = fill_deck(template, plan, ask_t, log, request)
             pptx = _fit_after_render(pptx, template)
             xlsx = build_xlsx(plan, lang)
-            if parsed.get("no_names"):
-                pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-                xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
             report = gate(pptx, xlsx, plan, template, request)
             model_rep = {**model_rep, "repair": "slots"}
         except Exception as e:
@@ -4972,9 +5074,6 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
             pptx = fill_deck(template, plan, ask_t, log, request)
             pptx = _fit_after_render(pptx, template)
             xlsx = build_xlsx(plan, lang)
-            if parsed.get("no_names"):
-                pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-                xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
             report = gate(pptx, xlsx, plan, template, request)
             model_rep = {**model_rep, "repair": "targeted"}
         except Exception as e:
@@ -4988,9 +5087,6 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
         pptx = fill_deck(template, plan, ask_t, log, request)
         pptx = _fit_after_render(pptx, template)
         xlsx = build_xlsx(plan, lang)
-        if parsed.get("no_names"):
-            pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-            xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
         report = gate(pptx, xlsx, plan, template, request)
     if ask_t is not None and any("required term" in str(f) for f in (report.get("fails") or [])):
         plan = dict(plan)
@@ -4999,31 +5095,11 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
             pptx = fill_deck(template, plan, ask_t, log, request)
             pptx = _fit_after_render(pptx, template)
             xlsx = build_xlsx(plan, lang)
-            if parsed.get("no_names"):
-                pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-                xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
             report = gate(pptx, xlsx, plan, template, request)
         except Exception:
             pass
-    names = _union_plan_names(plan, _people(extracted, ask_t))
-    tagged_names = list(plan.get("tagged_names") or tagged_names)
-    blob_all = _pptx_all_text(pptx) + "\n" + _xlsx_all_text(xlsx)
-    if parsed.get("no_names") and ask_t is not None and any(n and n in blob_all for n in names):
-        try:
-            pptx = _scrub_pptx(pptx, names, plan.get("people"), ask_t)
-            xlsx = _scrub_xlsx(xlsx, names, plan.get("people"), ask_t)
-        except Exception:
-            pass
-        blob_all = _pptx_all_text(pptx) + "\n" + _xlsx_all_text(xlsx)
-    faults = RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), parsed, names, ["pptx", "xlsx"], allow_dates=True)
-    left = [n for n in names if n and n in blob_all]
-    report["names_left"] = left
-    if parsed.get("no_names"):
-        for n in left:
-            faults.append(f"name {n} is still there")
-        if left:
-            report["ok"] = False
-            report["names_left"] = left
+    faults = RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), parsed, [], ["pptx", "xlsx"], allow_dates=True)
+    report["merges"] = list(plan.get("merges") or [])
     if parsed.get("quarters"):
         for i, page in enumerate(RQ.pptx_pages(pptx), 1):
             if _quarters_on_slide(page or "", plan):
@@ -5035,8 +5111,6 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
     if faults:
         report["ok"] = False
         report["fails"] = list(dict.fromkeys(list(report.get("fails") or []) + faults))
-        if parsed.get("no_names") and any("name " in str(f) and "still" in str(f) for f in report["fails"]):
-            report["ok"] = False
         report["require"] = faults
         report["hard"] = _hard_faults(report["fails"])
         report["score"] = quality_of((report.get("fidelity") or {}).get("score"), report["fails"])

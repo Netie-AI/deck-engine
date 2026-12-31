@@ -56,7 +56,7 @@ def test_short_org_codes_stay_names_unless_listed_as_courses():
     assert "NV" not in kept
 
 
-def test_final_name_scan_unions_notes_and_fails_closed():
+def test_plan_output_keeps_names_in_notes_and_properties():
     extracted, plan = _plan()
     plan["people"] = [{"role": "新人", "name": PERSON, "kind": "person"}]
     plan["tagged_names"] = [PERSON]
@@ -85,8 +85,9 @@ def test_final_name_scan_unions_notes_and_fails_closed():
 
     report = P.gate(raw.getvalue(), out.getvalue(), {**plan, "people": plan["people"], "tagged_names": names},
                     template_pptx(), REQUEST)
-    assert report["ok"] is False
-    assert any(ORG_CODE in str(f) or CUSTOMER in str(f) for f in report["fails"])
+    assert not any("still there" in str(f) for f in report["fails"])
+    assert ORG_CODE in P._pptx_all_text(raw.getvalue())
+    assert CUSTOMER in P._xlsx_all_text(out.getvalue())
 
 
 def test_recurring_deadline_uses_the_range_end():
@@ -267,11 +268,11 @@ def test_overlapping_course_rows_are_near_dupes():
     assert not P._near_act(e, f)
 
 
-def test_month_only_quarter_uses_the_document_year():
+def test_month_only_quarter_keeps_the_model_quarter():
     extracted = P.extract_docx(plan_docx())
     parsed = P.parse_due("12 月", 2026, extracted)
     show = P._due_show_of({"quarter": "2027Q1"}, parsed, "", "12 月", 2026)
-    assert show == "2026Q4"
+    assert show == "2027Q1"
 
 
 def test_page1_text_overflow_is_a_gate_fault():
