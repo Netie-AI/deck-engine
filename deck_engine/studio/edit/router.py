@@ -13,7 +13,8 @@ from fastapi.responses import HTMLResponse, Response
 from . import EditError, go, open_file, path, recent, state, step, view
 
 log = logging.getLogger("deck-studio")
-MIME = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+MIME = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}
 MOST = 120 * 1024 * 1024
 
