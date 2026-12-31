@@ -1016,7 +1016,13 @@ def chart(x, w: float, h: float, st: Styles) -> str:
     cats = [str(c or "") for c in cats] + [""] * (n - len(cats))
     fs, out = 8, []
     txt = lambda x_, y_, s, a="middle", c="#444": out.append(f'<text x="{x_:.1f}" y="{y_:.1f}" text-anchor="{a}" fill="{c}">{escape(str(s))}</text>')      # noqa: E731
-    num = lambda v: f"{v:,.0f}" if abs(v - round(v)) < 1e-9 else f"{v:,.2f}".rstrip("0").rstrip(".")                                                    # noqa: E731
+    code = next((f.get("formatCode") for f in x.iter(C + "numFmt") if f.getparent().tag == C + "dLbls"), None) or next((f.text for f in x.iter(C + "formatCode")), None) or ""
+
+    def num(v):
+        m = re.fullmatch(r'[#,0]*?0?(\.0+)?(%)?(?:"([^"]*)"|\\?([%万亿]))?', code)
+        if not code or code == "General" or not m:
+            return f"{v:,.0f}" if abs(v - round(v)) < 1e-9 else f"{v:,.2f}".rstrip("0").rstrip(".")
+        return f"{v * 100 if m[2] else v:,.{len(m[1] or '.') - 1}f}{m[2] or ''}{m[3] or m[4] or ''}"
     head = f'<svg class="chart" role="img" aria-label="{attr("; ".join(f"{a}: {num(b)}" for a, b in zip(cats, data[0]) if b is not None))}" viewBox="0 0 {w:g} {h:g}" width="{w:g}pt" height="{h:g}pt" font-size="{fs}">'
     kind, g0 = sers[0][0], sers[0][1]
     if kind in ("pieChart", "doughnutChart", "ofPieChart", "pie3DChart"):
@@ -1166,7 +1172,7 @@ def draw(doc: F.Doc, pic: str) -> dict:
         kind = {"ins": "ins", "del": "del", "moveFrom": "del", "moveTo": "ins"}.get(t, "fmt")
         words = "" if kind == "fmt" else "".join(z.text or "" for x in r["els"] for z in x.iter(F.T, F.DELTEXT))
         revs.append({"kind": kind, "who": e.get(_w("author")) or "", "at": (e.get(_w("date")) or "")[:16], "text": words[:200], "p": r["p"], "mark": not words and kind != "fmt"})
-    return {"css": "".join(f".wd .{k}{{{c}}}" for k, c in st.css.items()), "secs": secs, "blocks": blocks, "hf": hf, "notes": notes, "order": [a + b for a, b in v.notes], "parts": parts,
+    return {"css": "".join(f".wd .{k}{'::before' if k[0] == 'n' else ''}{{{c}}}" for k, c in st.css.items()), "secs": secs, "blocks": blocks, "hf": hf, "notes": notes, "order": [a + b for a, b in v.notes], "parts": parts,
             "styles": st.list(), "revs": revs, "comments": comments(doc), "track": tracking(sett), "odd": sorted(set(v.odd))}
 
 

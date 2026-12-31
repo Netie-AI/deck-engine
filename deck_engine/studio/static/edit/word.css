@@ -34,7 +34,7 @@
 .wd{outline:none;width:max-content;margin:0 auto;color:#000;color-scheme:light;caret-color:#000}
 .wd .sec{background:#fff;box-shadow:0 0 0 1px var(--line),0 1px 4px rgba(31,28,24,.08);position:relative;box-sizing:border-box;overflow-wrap:break-word}
 .wd .sec.on{margin-top:14px}
-.wd p,.wd [role=paragraph]{margin:0;white-space:pre-wrap;position:relative;min-height:1em;letter-spacing:0;overflow-wrap:anywhere}
+.wd p,.wd [role=paragraph]{margin:0;white-space:pre-wrap;position:relative;min-height:1em;letter-spacing:0;overflow-wrap:anywhere;text-autospace:normal}
 .wd [role=paragraph]{display:block}
 .wd p[data-n]::before{content:attr(data-n);display:inline-block;text-indent:0;white-space:pre}
 .wd p.nt{padding-top:0!important}.wd p.nb{padding-bottom:0!important}
@@ -46,10 +46,10 @@
 .wd.ctrl a[href]:not([href=""]){cursor:pointer}
 .wd .bm{display:inline}
 .wd .tab{display:inline-block;min-width:3px;text-indent:0;text-decoration:none;overflow:hidden;height:1em;vertical-align:baseline}
-.wd .tab.dot{border-bottom:1px dotted currentColor}.wd .tab.line{border-bottom:1px solid currentColor}
-.wd .brk{display:block;height:14px;line-height:14px;text-align:center;font-size:11px;color:#7a7268;text-indent:0;user-select:none;letter-spacing:0;font-family:var(--font)}
+.wd .tab.ldot{background:radial-gradient(circle,currentColor .7px,#0000 1px) 0 85%/4px 3px repeat-x}.wd .tab.lline{border-bottom:1px solid currentColor}
+.wd .brk{display:block;height:14px;line-height:14px;text-align:center;font-size:11px;color:#8b8378;text-indent:0;user-select:none;letter-spacing:0;font-family:var(--font)}
 .wd .brk::before{content:var(--brk);background:#fff;padding:0 8px}
-.wd .brk{background:linear-gradient(#0000 6px,#bbb3a7 6px 7px,#0000 7px)}
+.wd .brk{background:linear-gradient(#0000 6px,#ddd7cd 6px 7px,#0000 7px)}
 .wd .fld{background:#f1efea}
 .wd .fn{vertical-align:super;font-size:.68em;line-height:0;color:#1f5fae;cursor:pointer}
 .wd .ob{display:inline-block;max-width:100%;vertical-align:bottom;text-indent:0;line-height:normal}
@@ -61,19 +61,20 @@
 .wd .odd::before{content:attr(data-say)}
 .wd .hr{display:inline-block;width:100%;border-top:1px solid #888}
 .wd .wm{display:none}
-.wd .math{text-indent:0}
+.wd .math{text-indent:0;line-height:normal}.wd math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",serif;math-style:normal}
+.wd .chart{font-family:var(--font)}
 .wd ins{text-decoration:underline;text-decoration-color:#1f7a45;color:#1f7a45}
 .wd del{text-decoration:line-through;color:#b42318}
 .wd .rins>td{box-shadow:inset 3px 0 #1f7a45}.wd .rdel>td{box-shadow:inset 3px 0 #b42318;text-decoration:line-through}
 .wd .cm{background:#fff3c9}
 .wd .cmr{display:inline-block;width:12px;height:12px;border-radius:3px 3px 3px 0;background:#e0a92e;vertical-align:super;margin:0 1px;cursor:pointer}
-.wd .hd,.wd .ft{box-sizing:border-box;display:flex;flex-direction:column;opacity:.72;cursor:default;user-select:none}
+.wd .hd,.wd .ft{box-sizing:border-box;display:flex;flex-direction:column;cursor:default;user-select:none}
 .wd .ft{justify-content:flex-end}
-.wd .hd:hover,.wd .ft:hover{opacity:1}
+.wd :is(.hd,.ft)[data-part]:not([data-part=""]):hover{outline:1px dashed #b9b0a3;outline-offset:-4px}
 .wd .gapb{height:14px;background:var(--sunk);box-shadow:inset 0 1px var(--line),inset 0 -1px var(--line)}
 .wd .pg{user-select:none;position:relative}
-.wd .notes{border-top:1px solid #999;padding-top:4px;margin-top:8px;font-size:9pt;cursor:default}
-.wd .notes::before{content:"";display:block}
+.wd .fnotes{border-top:1px solid #999;padding-top:4px;margin-top:8px;font-size:9pt;cursor:default}
+.wd .fnotes::before{content:"";display:block}
 .wd tr.pgr>td{padding:0!important;border:0!important}
 .wd-pick{position:absolute;border:2px solid var(--accent);pointer-events:none;z-index:5}
 .wd-pick b{position:absolute;right:-9px;bottom:-9px;width:16px;height:16px;background:var(--accent);border:2px solid #fff;border-radius:50%;pointer-events:auto;cursor:nwse-resize;touch-action:none}
@@ -116,7 +117,7 @@
 /* reading and typing on a phone: the text runs over the whole width, the pages are a line with a number */
 .wd.flow{width:100%;max-width:760px}
 .wd.flow .sec{width:auto!important;padding:16px 16px 24px!important}
-.wd.flow :is(.hd,.ft,.gapb,.notes){display:none}
+.wd.flow :is(.hd,.ft,.gapb,.fnotes){display:none}
 .wd.flow .pg{display:block;margin:10px 0;border-top:1px dashed #c9c1b5;width:auto!important;left:0!important}
 .wd.flow .pg::after{content:attr(data-no);display:block;text-align:right;font:11px/16px var(--font);color:#8b8378}
 .wd.flow .fill{display:none}

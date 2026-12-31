@@ -346,11 +346,13 @@ def drop_prop(pr: etree._Element | None, *names: str) -> None:
 
 
 def prop_box(n: etree._Element, tag: str) -> etree._Element:
-    """The pPr of a paragraph, the rPr of a run, the tcPr of a cell: made when it is missing, always first."""
+    """The pPr of a paragraph, the rPr of a run or a paragraph mark, the tcPr of a cell: made when it is missing, where the schema has it."""
     x = n.find(tag)
     if x is None:
         x = etree.Element(tag)
-        n.insert(0, x)
+        if n.tag in ORDERS:
+            return put_prop(n, x)
+        n.insert(1 if len(n) and n[0].tag == q("w:tblPrEx") else 0, x)
     return x
 
 

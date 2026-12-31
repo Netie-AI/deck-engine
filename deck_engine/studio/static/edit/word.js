@@ -154,8 +154,8 @@ edKind("word", (ed, main) => {
     ts.forEach((t, i) => {
       const x = (t.getBoundingClientRect().left - p.getBoundingClientRect().left) / k + ml, s = stops.find((q) => q.x > x + 1.5) || { x: (Math.floor((x + 1.5) / 48) + 1) * 48, how: "left", lead: "" };
       let w = s.x - x;
-      if (s.how !== "left") { const r = document.createRange(); r.setStartAfter(t); if (ts[i + 1]) r.setEndBefore(ts[i + 1]); else r.setEnd(p, p.childNodes.length); w -= r.getBoundingClientRect().width / k / (s.how === "center" ? 2 : 1); }
-      t.style.width = Math.max(3, Math.min(w, p.offsetWidth)) + "px"; t.classList.toggle("dot", /dot|hyphen/i.test(s.lead)); t.classList.toggle("line", s.lead === "underscore");
+      if (s.how !== "left") { const r = document.createRange(); r.setStartAfter(t); const z = ts[i + 1] || p.querySelector(".brk"); if (z && t.compareDocumentPosition(z) & 4) r.setEndBefore(z); else r.setEnd(p, p.childNodes.length); w -= r.getBoundingClientRect().width / k / (s.how === "center" ? 2 : 1); }
+      t.style.width = Math.max(3, Math.min(w, p.offsetWidth)) + "px"; t.classList.toggle("ldot", /dot|hyphen/i.test(s.lead)); t.classList.toggle("lline", s.lead === "underscore");
     });
   }
 
@@ -169,7 +169,7 @@ edKind("word", (ed, main) => {
     box.querySelectorAll("[data-f=NUMPAGES]").forEach((e) => { e.className += " np"; e.textContent = pageCount; });
     return box;
   }
-  const notes = (ids) => (ids.length ? h("div", { class: "notes", contenteditable: "false", "data-z": "", title: L("双击修改", "Double-click to change"), html: ids.map((i) => (V.notes[i] || "").replace("data-noteno", "data-noteno data-id=" + i)).join("") }) : null);
+  const notes = (ids) => (ids.length ? h("div", { class: "fnotes", contenteditable: "false", "data-z": "", title: L("双击修改", "Double-click to change"), html: ids.map((i) => (V.notes[i] || "").replace("data-noteno", "data-noteno data-id=" + i)).join("") }) : null);
   function pages() {
     if (!V || dead) return;
     root.classList.toggle("flow", flow);
@@ -222,7 +222,7 @@ edKind("word", (ed, main) => {
           const t = b.before.closest("table"), n = Math.max(t.querySelectorAll(":scope > colgroup > col").length, [...b.before.cells].reduce((a, c) => a + c.colSpan, 0)), tr = h("tr", { class: "pgr", contenteditable: "false" }, h("td", { colspan: n }, g));
           b.before.before(tr); g.style.width = S.w + "pt"; const kx = sec.getBoundingClientRect().width / sec.offsetWidth || 1; g.style.left = (sec.getBoundingClientRect().left - tr.getBoundingClientRect().left) / kx + "px";
         } else { b.before.before(g); g.style.margin = `0 -${S.mr}pt 0 -${S.ml}pt`; }
-        const inner = [...g.querySelectorAll(":scope > .hd, :scope > .ft, :scope > .notes")]; inner.forEach((x) => { x.style.paddingLeft = S.ml + "pt"; x.style.paddingRight = S.mr + "pt"; if (x.classList.contains("notes")) { x.style.padding = "4px 0 0"; x.style.margin = `8px ${S.mr}pt 0 ${S.ml}pt`; } });
+        const inner = [...g.querySelectorAll(":scope > .hd, :scope > .ft, :scope > .fnotes")]; inner.forEach((x) => { x.style.paddingLeft = S.ml + "pt"; x.style.paddingRight = S.mr + "pt"; if (x.classList.contains("fnotes")) { x.style.padding = "4px 0 0"; x.style.margin = `8px ${S.mr}pt 0 ${S.ml}pt`; } });
         no0 = b.no; sh = b.shown; ids = b.ids; first = false;
       }
       if (ends) { sec.append(h("div", { class: "fill", contenteditable: "false", "data-z": "" })); const n = notes([...ids, ...(last ? [] : V.order.filter((x) => x[0] === "e"))]); if (n) { n.classList.add("gap0"); sec.append(n); } sec.append(hf(s.sec, "f", no0, first, zhnum(sh, S.fmt))); }
@@ -684,7 +684,7 @@ edKind("word", (ed, main) => {
   }
   // header, footer and notes: their text in the side panel
   root.addEventListener("dblclick", async (e) => {
-    const b_ = e.target.closest(".hd, .ft, .notes"); if (!b_) return; const isNote = b_.classList.contains("notes"), names = isNote ? [...new Set(V.order.map((x) => x[0]))] : [b_.dataset.part]; if (!isNote && !names[0]) return toast(L("这份文件没有页眉页脚", "This file has no header or footer here"));
+    const b_ = e.target.closest(".hd, .ft, .fnotes"); if (!b_) return; const isNote = b_.classList.contains("fnotes"), names = isNote ? [...new Set(V.order.map((x) => x[0]))] : [b_.dataset.part]; if (!isNote && !names[0]) return toast(L("这份文件没有页眉页脚", "This file has no header or footer here"));
     for (const nm of names) {
       const part = isNote ? await partOf(nm) : nm; let got; try { got = await ed.view({ part }); } catch (x) { return toast(x.message, true); }
       const used = got.ps.filter((p) => (isNote ? +p.note > 0 && p.text.trim() : true)), kids = used.map((p) => h("label", {}, "", h("textarea", { rows: 2, value: p.text.replaceAll(OBJ, "\u25a3"), onchange: async (ev) => { const now_ = ev.target.value.replaceAll("\u25a3", ""); await hard({ do: "retext", part, p: p.i, now: now_ }); p.text = now_; } })));
