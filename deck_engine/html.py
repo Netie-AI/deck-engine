@@ -110,7 +110,8 @@ b{font-weight:700}
 .p-take-mark{flex:none;width:9px;height:9px;margin-top:.5em;background:var(--accent)}
 .p-take-text{font-size:calc(var(--t-small) * var(--fit,1));font-weight:700;color:var(--ink);line-height:1.4}
 /* key message */
-.msg{position:absolute;z-index:3;display:flex;align-items:center;gap:18px;padding:0 24px 0 18px;background:var(--accent-soft);border-left:6px solid var(--accent);overflow:hidden}
+.msg{position:absolute;z-index:4;display:flex;align-items:center;gap:18px;padding:0 24px 0 18px;background:var(--accent-soft);border-left:6px solid var(--accent);overflow:hidden}
+.stg,.stg-sheet{z-index:0}
 .msg-label{flex:none;min-width:126px;white-space:nowrap;font-weight:700;font-size:var(--t-small);color:var(--accent-on-soft,var(--accent));line-height:1.3}
 .msg-text{flex:1;min-width:0;font-size:calc(var(--t-body) * var(--fit,1));font-weight:700;line-height:1.4;color:var(--ink)}
 /* kpis */
@@ -142,7 +143,9 @@ b{font-weight:700}
   border-bottom:2px solid var(--ink);padding:0 10px;vertical-align:bottom;padding-bottom:8px}
 .tbl.tbl-house th{background:var(--table-header);color:var(--table-header-ink,#FFFFFF);text-transform:none;letter-spacing:0;
   border-bottom:none;text-align:center;vertical-align:middle;padding-bottom:0}
-.tbl td{border-bottom:1px solid var(--line);padding:0 10px;vertical-align:middle;overflow:hidden;white-space:normal;word-break:break-word}
+.tbl td{border-bottom:1px solid var(--line);padding:0 10px;vertical-align:middle;overflow:hidden}
+.tbl td:first-child{white-space:normal}
+.tbl td.numcell,.tbl td.barcell,.tbl td.heatcell,.tbl td.pillcell{white-space:nowrap;word-break:normal}
 .tbl td:first-child,.tbl th:first-child{padding-left:4px}
 .tbl tr.tr-hl td{background:var(--accent-soft)}
 /* glass: translucent header and banded cells with white gaps (fact tables on real decks) */
@@ -408,9 +411,9 @@ td{font-variant-numeric:tabular-nums}
 .sc-num{font-family:var(--f-num);font-weight:700;font-size:150px;line-height:1;color:var(--accent);margin-bottom:18px}
 /* statement */
 /* page shape choices (style.msg_style, callout_style, card top, interlude) */
-.slide .msg.msg-rail{background:none;border-left:8px solid var(--accent);border-radius:0}
-.slide .msg.msg-line{background:none;border-left:0;border-radius:0;padding-left:0;border-bottom:2px solid var(--accent)}
-.slide .msg.msg-plain{background:none;border-left:0;border-radius:0;padding-left:0}
+.slide .msg.msg-rail{background:var(--paper);border-left:8px solid var(--accent);border-radius:0}
+.slide .msg.msg-line{background:var(--paper);border-left:0;border-radius:0;padding-left:0;border-bottom:2px solid var(--accent)}
+.slide .msg.msg-plain{background:var(--paper);border-left:0;border-radius:0;padding-left:0}
 .slide .msg.msg-plain .msg-label,.slide .msg.msg-line .msg-label{width:auto;flex:none;letter-spacing:.14em}
 .slide .co-note{background:none;color:var(--ink);border-left:6px solid var(--accent);border-radius:0;padding-left:22px}
 .slide .co-note .co-label{background:none;color:var(--accent-text,var(--accent));padding:0}

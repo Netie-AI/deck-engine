@@ -57,7 +57,9 @@ def ground(kind: str, flip: bool, fr: dict, st, picture=None, W: float = 1920, H
     soft, mid = mix(a, paper, .91), mix(a, paper, .80)
     m, (_, by, _, bh) = st.margin, fr["body"]
     low = fr["foot"][1] - 14                                  # the source line and the page number stay on paper
-    up = 26 if fr.get("msg") else 8                           # it may rise behind the key message, never behind the subtitle
+    up = 0 if fr.get("msg") else 8                            # a ground starts below the key message, never across it
+    if fr.get("msg"):
+        by = max(by, fr["msg"][1] + fr["msg"][3] + 4)          # keep a gap under the message even when body_y is tight
     floor = _box(0, low, W, H - low, paper)
     if kind in ("mast", "scene"):
         y = min(by + bh * .16, by + 96)
@@ -72,7 +74,7 @@ def ground(kind: str, flip: bool, fr: dict, st, picture=None, W: float = 1920, H
         y = by + bh * .58
         return _box(0, by - up * .7, W, y - by + up * .7, soft) + _box(0, y, W, low - y, deep) + _box(0, y, W, 8, a), ""
     if kind == "tray":
-        return _box(W - m - 360 if flip else m - 46, by - up - 8 * bool(fr.get('msg')), 406, bh * .46, deep) + _box(m - 24, by - up * .6, W - 2 * m + 48, low - by + up * .6, mid), ""
+        return _box(W - m - 360 if flip else m - 46, by - up, 406, bh * .46, deep) + _box(m - 24, by - up * .6, W - 2 * m + 48, low - by + up * .6, mid), ""
     if kind == "arc":
         d = H * 1.12
         x = -d * .30 if flip else W - d * .70

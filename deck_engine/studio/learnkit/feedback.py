@@ -67,5 +67,8 @@ def weights(store: Path | None) -> dict[str, float]:
 def note_pages(store: Path | None, pages: list | None, action: str, *, parent: str = "",
                child: str = "") -> None:
     for p in pages or []:
-        if isinstance(p, dict) and p.get("ref"):
-            record(store, p["ref"], action, parent=parent, child=child)
+        if not isinstance(p, dict):
+            continue
+        ref = p.get("ref") or ((p.get("front") or {}).get("id") if isinstance(p.get("front"), dict) else "")
+        if ref:
+            record(store, str(ref), action, parent=parent, child=child)

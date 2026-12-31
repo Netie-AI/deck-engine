@@ -51,6 +51,13 @@ def _pad(text: str, n: int, extra: str = "") -> str:
     return _clip_zh(t, n)
 
 
+def _metric_figs(blob: str) -> list[str]:
+    """Figures from the paper. A year written as 2027年 is not a metric."""
+    years = set(re.findall(r"((?:19|20)\d{2})年", blob or ""))
+    figs = [f for f in FIG.findall(blob or "") if f.rstrip("%") not in years]
+    return figs or ["1"]
+
+
 def _clip_zh(text: str, n: int) -> str:
     t = re.sub(r"\s+", "", text or "")
     if not t:
@@ -99,7 +106,7 @@ class Writer:
         facts = _facts(prompt)
         texts = [t for _, t in facts] or [P_FALLBACK]
         blob = " ".join(texts)
-        figs = FIG.findall(blob) or ["1"]
+        figs = _metric_figs(blob)
         if not m:
             start = (prompt or "").find("Form:\n")
             raw = (prompt or "")[start + 6:] if start >= 0 else ""
@@ -121,13 +128,15 @@ class Writer:
             "stacked", "dashed", "panel", "tint", "across", "span", "height", "down_color", "up_color",
             "total_color", "links", "key",
         }
+        years = set(re.findall(r"((?:19|20)\d{2})年", blob))
         rows = []
         for t in texts:
-            found = FIG.findall(t)
+            found = [f for f in FIG.findall(t) if f.rstrip("%") not in years]
             if found:
                 rows.append((t, found[0]))
         if not rows:
-            rows = [(texts[0], figs[0])]
+            metric = next((f for f in figs if f.rstrip("%") not in years), figs[0])
+            rows = [(texts[0], metric)]
 
         def num(fig: str):
             fig = str(fig).rstrip("%")
@@ -207,7 +216,7 @@ class Writer:
             for _r in block.get("rows") or []:
                 text, fig = take()
                 cells = []
-                figs_here = FIG.findall(text) or [fig]
+                figs_here = [f for f in _metric_figs(text) if f != "1" or "1" in text] or [fig]
                 for i, c in enumerate(cols):
                     fmt = (c.get("format") if isinstance(c, dict) else "") or ""
                     one = figs_here[i % len(figs_here)] if i else fig
@@ -324,7 +333,7 @@ class Writer:
         if m:
             shows = m.group(1).strip(",")
         title = _clip_zh(texts[0], 28)
-        figs = FIG.findall(" ".join(texts))[:4] or ["1"]
+        figs = _metric_figs(" ".join(texts))[:4]
         kpis = {"type": "kpis", "src": src, "items": [
             {"label": _clip_zh(texts[i % len(texts)], 8), "value": figs[i % len(figs)], "unit": ""}
             for i in range(min(3, max(2, len(figs))))
@@ -367,8 +376,8 @@ class Writer:
         facts = _facts(prompt)
         out = []
         for i, (lid, text) in enumerate(facts[:8], 1):
-            figs = FIG.findall(text)
-            if not figs:
+            figs = _metric_figs(text)
+            if figs == ["1"] and "1" not in text:
                 continue
             out.append({"id": f"M{i}", "name": _clip_zh(text, 8), "value": figs[0], "unit": "",
                         "baseline": figs[1] if len(figs) > 1 else "", "target": figs[-1], "at": lid, "better": "up"})
@@ -377,7 +386,7 @@ class Writer:
     def _title(self, system, prompt, images):
         facts = _facts(prompt)
         texts = [t for _, t in facts] or ["按资料推进"]
-        figs = FIG.findall(" ".join(texts)) or ["1"]
+        figs = _metric_figs(" ".join(texts))
         lines = re.findall(r"\bL\d+\b", prompt or "") or ["L1"]
         head = _clip_zh(texts[0], 28)
         in_head = FIG.findall(head)
@@ -387,7 +396,7 @@ class Writer:
         cards = []
         for i, t in enumerate(texts[:4]):
             cards.append({"line": lines[i % len(lines)], "title": _clip_zh(t, 16), "m": "",
-                          "value": (FIG.findall(t) or figs)[0], "label": "指标",
+                          "value": (_metric_figs(t) if _metric_figs(t) != ["1"] or "1" in t else figs)[0], "label": "指标",
                           "text": _pad(t, 72, "".join(texts)), "points": [_pad(t, 28, "".join(texts)), _pad(t, 28, "".join(texts)), _pad(t, 28, "".join(texts))],
                           "foot": "", "icon": "target", "tone": ""})
         return {"title": head, "subtitle": "虚构示例",
@@ -419,7 +428,7 @@ class Writer:
     def _slide(self, system, prompt, images):
         facts = _facts(prompt)
         texts = [t for _, t in facts] or ["按资料推进"]
-        figs = FIG.findall(" ".join(texts)) or ["1"]
+        figs = _metric_figs(" ".join(texts))
         return {"slide": {"layout": "auto", "title": _clip_zh(texts[0], 24),
                           "blocks": [{"type": "kpis", "items": [{"label": "指标", "value": figs[0]}]},
                                      {"type": "cards", "items": [{"title": "要点", "text": _pad(texts[0], 40)}]}]}}

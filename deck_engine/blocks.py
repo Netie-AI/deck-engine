@@ -504,15 +504,15 @@ def _fmt_cell(col, v, st, colmax):
             return f'<span data-ct>{rich(v)}</span>', ""
         v = n
     if f == "num":
-        return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>', ""
+        return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>', "numcell"
     if f == "pct":
-        return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), "%", usual=1))}</span>', ""
+        return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), "%", usual=1))}</span>', "numcell"
     if f == "heat":
         return f'<span data-ct>{esc(fmt_num(v, col.get("decimals"), col.get("unit", "")))}</span>', "heatcell"
     if f == "delta":
         good = (v >= 0) if col.get("higher_is_better", True) else (v <= 0)
         cls = "pos" if good else "neg"
-        return f'<span data-ct class="{cls}">{esc(fmt_num(v, col.get("decimals"), col.get("unit", ""), sign=True, usual=1))}</span>', ""
+        return f'<span data-ct class="{cls}">{esc(fmt_num(v, col.get("decimals"), col.get("unit", ""), sign=True, usual=1))}</span>', "numcell"
     if f == "bar":
         frac = max(0.0, min(1.0, (v or 0) / (colmax or 1)))
         vw = col.get("_vw")     # the column's widest value: the number keeps that width, the bar takes the rest

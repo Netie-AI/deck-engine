@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -107,13 +108,17 @@ def test_g1_dense_pages_carry_500_to_700_chinese_chars(studio):
 
 
 def test_g1_hw_report_type_is_title_46_body_21(studio):
-    got = make_deck(studio, "做一份工作汇报胶片", [("计划.md", P.PLAN)])
-    assert got.get("ok"), got.get("error")
-    pack = (got["spec"].get("style") or {}).get("pack") or ""
+    asked = make_deck(studio, "按华为汇报做一份工作汇报胶片", [("计划.md", P.PLAN)])
+    assert asked.get("ok"), asked.get("error")
+    pack = (asked["spec"].get("style") or {}).get("pack") or ""
     from deck_engine.style import load_pack
-    assert pack in ("hw-report", "hw-vivid"), f"Huawei-style work plan used pack {pack}"
+    assert pack in ("hw-report", "hw-vivid"), f"asked house report used pack {pack}"
     t = load_pack(pack)["type"]
     assert t["title"] == 46 and t["body"] == 21
+    plain = make_deck(studio, "做一份工作汇报胶片", [("计划.md", P.PLAN)])
+    assert plain.get("ok"), plain.get("error")
+    suite_pack = (plain["spec"].get("style") or {}).get("pack") or ""
+    assert suite_pack, "suite pack missing"
 
 
 def test_g1_written_plan_uses_formbank_bloom_or_kb_layouts(studio):
@@ -130,6 +135,10 @@ def test_g1_written_plan_uses_formbank_bloom_or_kb_layouts(studio):
         or any((s.get("layout") in ("canvas", "stack", "auto") and s.get("layout") != "panels") for s in content_slides(got["spec"]))
     )
     assert used, f"written plan stayed on pagewise only: report keys={sorted(report)} layouts={[s.get('layout') for s in content_slides(got['spec'])]}"
+    fills = report.get("fills") or report.get("forms") or []
+    real = [p for p in pages if (p.get("front") or {}).get("kind") == "form" or p.get("ref")]
+    assert len(fills) == len(real), f"recorded forms {fills} do not match real fills {len(real)}"
+    assert not any((p.get("front") or {}).get("kind") == "form-layout" for p in pages), "a layout-name fallback was recorded as a form"
 
 
 def test_g1_render_and_read_the_pages(studio):
@@ -166,6 +175,10 @@ def test_g2_dense_request_has_no_leftover_marks(studio):
     assert not thin, f"dense pages stayed below the Chinese floor: {chars}"
     look = look_report(got["spec"])
     assert not look["near"], f"dense deck has near-duplicate pages: {look['near']}"
+    fails = [x.get("msg") or x.get("rule") for s in (got.get("report") or {}).get("slides") or []
+             for x in s.get("issues") or []
+             if x.get("severity") == "fail" and x.get("rule") in ("overflow", "off_slide", "min_font", "overlap", "shrunk")]
+    assert not fails, f"dense pages overflowed: {fails}"
 
 
 def test_g2_render_dense_pages(studio):
@@ -249,7 +262,21 @@ def test_g3_render_pitch(studio, monkeypatch):
         monkeypatch.setattr("deck_engine.studio.photos.save", fake_save)
     got = make_deck(studio, P.PITCH_REQ, [("提案.md", P.PITCH)])
     assert got.get("ok"), got.get("error")
-    _render("g3", got["spec"])
+    cover = (got["spec"].get("slides") or [{}])[0]
+    pics = images_of(got["spec"])
+    photos = [p for p in pics if (p.get("src") or p.get("uri") or "").startswith("data:")]
+    assert photos, f"pitch render path placed no photo: {pics[:4]}"
+    if cover.get("layout") == "canvas":
+        assert any((b.get("image") or {}).get("src") for b in cover.get("boxes") or []), "canvas cover hid the photo behind a full-page fill"
+        assert not (cover.get("image") or {}).get("src"), "canvas cover also set a full-page photo under the title"
+    else:
+        assert (cover.get("image") or {}).get("src"), "cover has no photo"
+    shots = _render("g3", got["spec"])
+    from deck_engine import engine
+    rep = engine.render(got["spec"], formats=("html",))["report"]
+    fails = [x["msg"] for s in rep.get("slides") or [] for x in s.get("issues") or [] if x.get("severity") == "fail"]
+    assert rep.get("fails") == 0, fails
+    assert shots
 
 
 # ------------------------------------------------------------------ G4 papers with pictures
@@ -287,17 +314,28 @@ def test_g4_pictures_are_understood_and_placed_or_explained(studio, monkeypatch)
         path = pic_dir / f"{q['id']}{q['ext']}"
         if not path.is_file():
             continue
-        bit = base64.b64encode(path.read_bytes()[:24]).decode()[:16]
-        if bit in blob:
+        raw = path.read_bytes()
+        uri = ("data:image/png;base64," if raw[:8] == b"\x89PNG\r\n\x1a\n" else "data:image/jpeg;base64,") + base64.b64encode(raw).decode()
+        if uri in blob:
             placed_names.append(q.get("name") or q["id"])
-    # Image bytes must be on a page. A copied caption is not a placed picture.
-    assert placed_names, f"both uploaded pictures were left out: unused={unused} reasons={reasons} pics={pics[:4]}"
-    for q in proj.get("pictures") or []:
-        name = q.get("name") or q.get("id")
-        if name in placed_names:
-            continue
-        assert name in unused, f"{name} missing from the page and from the unused list"
-        assert any(name in str(r) for r in reasons), f"{name} left out with no reason: {reasons}"
+    # Each uploaded picture is its own bytes. A shared PNG header is not a placed picture.
+    names = [q.get("name") or q.get("id") for q in proj.get("pictures") or []]
+    assert len(placed_names) == len(set(placed_names)), f"a picture was counted twice: {placed_names}"
+    missing = [n for n in names if n not in placed_names]
+    assert not missing, f"uploaded pictures left out: {missing} unused={unused} reasons={reasons} pics={pics[:4]}"
+    srcs = []
+    for s in (got.get("spec") or {}).get("slides") or []:
+        if (s.get("image") or {}).get("src"):
+            srcs.append(s["image"]["src"])
+        for b in s.get("blocks") or []:
+            if b.get("type") == "image" and b.get("src"):
+                srcs.append(b["src"])
+        for box in s.get("boxes") or []:
+            src = (box.get("image") or {}).get("src")
+            if src:
+                srcs.append(src)
+    own = [u for u in srcs if u.startswith("data:")]
+    assert len(set(own)) >= 2, f"the two uploaded pictures were not both on the deck: {len(own)} images, {len(set(own))} unique"
     abouts = []
     proj = json.loads((studio / "same" / "projects" / got["pid"] / "project.json").read_text("utf-8"))
     abouts = [q.get("about") or "" for q in proj.get("pictures") or []]
@@ -336,6 +374,10 @@ def test_g5_vague_one_liner_asks_at_most_three_or_states_defaults(studio):
     assert len(spec.get("slides") or []) >= 3, f"vague one-liner made too few pages: {len(spec.get('slides') or [])}"
     assumed = brief.get("assumed") or brief.get("defaults") or ""
     assert qs or assumed, "vague request neither asked nor said what it assumed"
+    titles = [str(s.get("title") or "") for s in spec.get("slides") or []]
+    assert not all(re.fullmatch(r"\d{4}-\d{2}-\d{2}。?", t or "") for t in titles[1:] or ["x"]), f"vague deck titles are only dates: {titles}"
+    blob = json.dumps(spec, ensure_ascii=False)
+    assert "汇报" in blob or "计划" in blob or "资料" in blob, f"vague deck has no request words: {titles}"
 
 
 # ------------------------------------------------------------------ G6 variety across people
@@ -360,6 +402,16 @@ def test_g6_two_users_same_kind_different_content_get_different_layouts(tmp_path
     seed_a = (got_a["spec"].get("style") or {}).get("seed")
     seed_b = (got_b["spec"].get("style") or {}).get("seed")
     assert seed_a != seed_b, f"two users/projects shared seed {seed_a}"
+    blob_a = json.dumps(got_a["spec"], ensure_ascii=False)
+    blob_b = json.dumps(got_b["spec"], ensure_ascii=False)
+    assert "图书馆" not in blob_a and "借出" not in blob_a, "user A deck carried user B library material"
+    assert "岸桥" not in blob_b and "停机" not in blob_b, "user B deck carried user A crane material"
+    for i, s in enumerate(content_slides(got_a["spec"]), 1):
+        text = slide_text(s)
+        assert "图书馆" not in text and "借出12" not in text, f"user A page {i} has unrelated library material"
+    for i, s in enumerate(content_slides(got_b["spec"]), 1):
+        text = slide_text(s)
+        assert "岸桥" not in text and "停机小时" not in text, f"user B page {i} has unrelated crane material"
 
 
 def test_g6_seed_is_stable_for_the_same_user_and_project(studio):

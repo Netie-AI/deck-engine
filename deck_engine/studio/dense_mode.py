@@ -27,6 +27,19 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ("examples/hw-iron-triangle.json", "examples/hw-five-level-review.json", "examples/hw-digital-transformation.json",
             "examples/hc-review-zh.json", "deck_engine/house.json")
 STYLE = {"pack": "hw-report", "density": "dense", "card": "outline", "msg_style": "bar", "bg_tone": "white", "variety": False}      # said in full: a page made again later must measure the same
+DENSE_DESIGNS = (
+    {"pack": "hw-report", "density": "dense", "card": "outline", "msg_style": "bar", "bg_tone": "white", "variety": True, "stage": "tray"},
+    {"pack": "hw-vivid", "density": "dense", "card": "top", "msg_style": "rail", "bg_tone": "warm", "variety": True, "stage": "shelf"},
+    {"pack": "huawei-review", "density": "dense", "card": "outline", "msg_style": "line", "bg_tone": "cool", "variety": True, "stage": "side"},
+    {"pack": "consult", "density": "dense", "card": "filled", "msg_style": "plain", "bg_tone": "white", "variety": True, "stage": "fold"},
+)
+
+
+def style_for(seed: int = 0, request: str = "") -> dict:
+    """One dense design for the deck, chosen by seed. Packing stays dense; the look is not one frozen recipe."""
+    if re.search(r"hw-report|华为汇报|按华为汇报", request or "", re.I):
+        return dict(DENSE_DESIGNS[0])
+    return dict(DENSE_DESIGNS[int(seed) % len(DENSE_DESIGNS)])
 NOT_CONTENT = ("cover", "section", "agenda", "closing", "statement", "quote")
 ICON_MENU = ("target", "trophy", "money", "coin", "wallet", "receipt", "chart-bar", "chart-line", "chart-pie", "trend-up", "trend-down", "gauge",
              "percent", "clock", "calendar", "hourglass", "users", "user", "user-check", "team", "handshake", "shield", "shield-check", "lock",
@@ -962,27 +975,65 @@ def below_floor(sl: dict, lang: str = "zh") -> bool:
     return page_chars(sl) < PAGE_CHARS[0]
 
 
+_NOTE_ID = re.compile(r"(?:(?<=^)|(?<=[\s。；;]))(?:L|H|M|E)\d+\b[:：.\-]?\s*")
+
+
+def _plain_notes(notes: str) -> list[str]:
+    """Paper sentences only. Internal line ids such as L1 never go on a page."""
+    bits = []
+    for ln in re.split(r"[\n。；;]", notes or ""):
+        ln = re.sub(r"^#+\s*", "", ln).strip()
+        ln = _NOTE_ID.sub("", ln).strip(" ：:.-")
+        if len(ln) >= 8 and not re.fullmatch(r"(?:L|H|M|E)\d+", ln):
+            bits.append(ln)
+    return bits
+
+
+def _page_keys(sl: dict) -> list[str]:
+    blob = json.dumps({k: sl.get(k) for k in ("title", "subtitle", "message") if sl.get(k)}, ensure_ascii=False)
+    return [w for w in re.findall(r"[\u3400-\u9fff]{2}|\d+(?:\.\d+)?", blob)]
+
+
 def lift_page(sl: dict, notes: str, lang: str = "zh") -> dict:
-    """Bring a thin dense page up to PAGE_CHARS from the page's own notes. No new figures."""
+    """Bring a thin dense page up to PAGE_CHARS with prose from the papers. No new figures, no line ids."""
     sl = copy.deepcopy(sl)
     if not below_floor(sl, lang):
         return sl
-    bits = [ln.strip() for ln in re.split(r"[\n。；;]", notes or "") if len(ln.strip()) >= 8]
+    bits = _plain_notes(notes)
     if not bits:
         return sl
+    keys = _page_keys(sl)
+    ranked = sorted(bits, key=lambda ln: -sum(1 for k in keys if k in ln))
     extra = []
     used = json.dumps(sl, ensure_ascii=False)
-    for ln in bits:
-        if ln in used and extra:
+    for ln in ranked:
+        if ln in used:
             continue
         extra.append(ln)
         used += ln
-        probe = {**sl, "blocks": [*(sl.get("blocks") or []), {"type": "text", "text": "。".join(extra)}]}
+        probe = {**sl, "blocks": [*(sl.get("blocks") or []), {"type": "text", "text": "。".join(extra) + "。"}]}
         if not below_floor(probe, lang):
             break
     if extra:
-        blocks = list(sl.get("blocks") or [])
-        blocks.append({"type": "text", "text": "。".join(extra) + "。"})
+        prose = "。".join(extra) + "。"
+        blocks = [copy.deepcopy(b) for b in sl.get("blocks") or []]
+        for b in blocks:
+            if b.get("type") == "text":
+                b["text"] = (str(b.get("text") or "").rstrip("。") + "。" + prose).strip("。") + "。"
+                extra = []
+                break
+        if extra:
+            for b in blocks:
+                if b.get("type") != "cards":
+                    continue
+                for it in b.get("items") or []:
+                    if not extra:
+                        break
+                    it["text"] = (str(it.get("text") or "").rstrip("。") + "。" + extra[0]).strip("。") + "。"
+                    extra = extra[1:]
+                break
+        if extra:
+            blocks.append({"type": "text", "text": "。".join(extra) + "。"})
         sl["blocks"] = blocks
     return sl
 
@@ -2038,7 +2089,7 @@ def valid(spec: dict, log) -> dict:
 # ------------------------------------------------------------------ the deck
 
 
-def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pages: int | None = None, seed: int = 0, log=lambda t: None) -> dict:
+def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pages: int | None = None, seed: int = 0, log=lambda t: None, style: dict | None = None) -> dict:
     lang = "zh" if lang == "zh" else "en"
     w = T[lang]
     inv = read(files)
@@ -2113,8 +2164,22 @@ def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pag
                         "image": {"art": "rays", "hero": True}, "title": ch, "subtitle": clip(inside[0], 40 if lang == "zh" else 90)})
         out.append(s)
     spec = {"kind": "deck", "meta": {"title": cover["title"].replace("==", ""), "lang": lang, "source": inv["title"] or w["source"], "cover_photo": False, "sections": chapters},
-            "style": {**STYLE, "seed": seed}, "slides": out}
-    spec = json.loads(json.dumps(spec, ensure_ascii=False).replace("==", "").replace("**", ""))
+            "style": {**(style or style_for(seed, request)), "seed": seed}, "slides": out}
+    def _strip_marks(o):
+        if isinstance(o, dict):
+            return {k: _strip_marks(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [_strip_marks(v) for v in o]
+        if isinstance(o, str):
+            if o.startswith("data:") or ";base64," in o[:48]:
+                return o
+            return o.replace("==", "").replace("**", "")
+        return o
+
+    spec = _strip_marks(spec)
+    for s in spec.get("slides") or []:
+        title = str(s.get("title") or "")
+        s["title"] = re.sub(r"^(?:L|H|M|E|S)\d+", "", title).strip() or title
     notes = all_text(inv)
     spec = valid(spec, log)
     log("排版、检查" if lang == "zh" else "laying out and checking")
@@ -2140,7 +2205,38 @@ def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pag
             if int(chk.get("fails") or 0) <= int(rep.get("fails") or 0):
                 rep = chk
             else:
-                spec = before
+                # Keep as much of the lift as still fits and still meets the floor.
+                trimmed = copy.deepcopy(spec)
+                for i, s in enumerate(trimmed["slides"]):
+                    if s.get("layout") in NOT_CONTENT or not below_floor(before["slides"][i], lang):
+                        continue
+                    blocks = [copy.deepcopy(b) for b in s.get("blocks") or []]
+                    target = None
+                    if blocks and blocks[-1].get("type") == "text":
+                        target = blocks[-1]
+                        field = "text"
+                    elif blocks and blocks[-1].get("type") == "cards" and (blocks[-1].get("items") or []):
+                        target = blocks[-1]["items"][-1]
+                        field = "text"
+                    if not target:
+                        continue
+                    bits = [x for x in str(target.get(field) or "").rstrip("。").split("。") if x]
+                    while len(bits) > 1:
+                        bits = bits[:-1]
+                        target[field] = "。".join(bits) + "。"
+                        s["blocks"] = blocks
+                        trimmed["slides"][i] = s
+                        if below_floor(s, lang):
+                            break
+                try:
+                    chk2 = engine.preview(trimmed, shots=[])["report"]
+                except Exception:
+                    chk2 = {"fails": 10**6}
+                held = [s for s in trimmed["slides"] if s.get("layout") not in NOT_CONTENT]
+                if int(chk2.get("fails") or 0) <= int(rep.get("fails") or 0) and held and all(not below_floor(s, lang) for s in held):
+                    spec, rep = trimmed, chk2
+                else:
+                    spec = before
         except Exception as e:
             log(f"lift: {type(e).__name__}")
             spec = before

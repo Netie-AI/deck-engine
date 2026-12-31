@@ -126,8 +126,26 @@ def _clean(o):
     if isinstance(o, list):
         return [_clean(v) for v in o if v is not None]
     if isinstance(o, str):
+        if o.startswith("data:") or ";base64," in o[:48]:
+            return o
         return o.replace("==", "").replace("**", "")
     return o
+
+
+_DATE_ONLY = re.compile(r"^(今天是\s*)?\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?。?$")
+_LINE_ID = re.compile(r"^(?:L|H|M|E|S)\d+\s*")
+
+
+def _date_only(text: str) -> bool:
+    return bool(_DATE_ONLY.match(re.sub(r"\s+", "", str(text or ""))))
+
+
+def _plain_title(text: str, fallback: str = "") -> str:
+    t = _LINE_ID.sub("", str(text or "")).strip()
+    t = re.sub(r"\s+", "", t) if re.search(r"[\u3400-\u9fff]", t) else t.strip()
+    if not t or _date_only(t):
+        t = _LINE_ID.sub("", str(fallback or "")).strip()
+    return t[:30] or fallback or "按资料推进"
 
 
 def prove(pg: dict, pr: deck_like.Proof, where: str, last: bool) -> list[str]:
@@ -455,6 +473,36 @@ def _budgets(i: int, spec: dict, report: dict, lang: str) -> list[str]:
     return out
 
 
+def _pages_from_facts(facts: list[dict], request: str, lang: str) -> list[dict]:
+    """When the planner returns no pages, still make a deck from the facts on hand."""
+    rows = [f for f in facts if str(f.get("text") or "").strip() and not _date_only(str(f.get("text") or ""))]
+    if not rows:
+        said = (request or "").strip()
+        if said:
+            rows = [{"id": "H1", "text": said}]
+        else:
+            return []
+    shows = ("points", "trend", "cause", "process", "roles", "decision")
+    fallback = "按资料推进" if lang == "zh" else "From the papers"
+    out = []
+    step = max(1, (len(rows) + 2) // 3)
+    for i in range(0, len(rows), step):
+        chunk = rows[i:i + step]
+        title = _plain_title(str(chunk[0].get("text") or request), request or fallback)
+        out.append({"chapter": "", "title": title, "point": title, "facts": [f["id"] for f in chunk],
+                    "shows": [shows[len(out) % len(shows)]], "pics": []})
+        if len(out) >= 8:
+            break
+    while len(out) < 3:
+        src = rows[len(out) % len(rows)]
+        title = _plain_title(str(src.get("text") or request), request or fallback)
+        if any(p["title"] == title for p in out) and request:
+            title = _plain_title(f"{request} {len(out) + 1}", request)
+        out.append({"chapter": "", "title": title, "point": title, "facts": [src["id"]],
+                    "shows": [shows[len(out) % len(shows)]], "pics": []})
+    return out
+
+
 def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", facts: list[dict] | None = None, known: str = "", guide: str = "", pages: int | None = None,
           style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2) -> dict:
     """{"spec", "pages", "plan", "report"}. known: what is remembered about the person and the project. guide: the skill for this kind of deck.
@@ -464,12 +512,20 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     style = pack_for(request, style)
     lines, cut = number(files, "")
     if sum(map(len, lines.values())) < 20:
-        raise deck_like.DeckLikeError("add your own papers first: reports, a spreadsheet, notes")
+        said = (request or "").strip()
+        if said:
+            lines = {**lines, "R0": said}
+        else:
+            raise deck_like.DeckLikeError("add your own papers first: reports, a spreadsheet, notes")
     facts = facts or deck_like.collect(lines, request, ask, log)
+    facts = [f for f in facts if not _date_only(str(f.get("text") or ""))]
     if not facts:
         # A short request still has the person's own lines. Use those rather than refuse the deck.
         facts = [{"id": f"H{i}", "type": "info", "text": t.strip(), "when": "", "src": [k]}
-                 for i, (k, t) in enumerate(lines.items(), 1) if len((t or "").strip()) >= 4]
+                 for i, (k, t) in enumerate(lines.items(), 1) if len((t or "").strip()) >= 4 and not _date_only(t)]
+    if not facts and (request or "").strip():
+        facts = [{"id": "H1", "type": "info", "text": request.strip(), "when": "", "src": ["R0"]}]
+        lines = {**lines, "R0": request.strip()}
     if not facts:
         raise deck_like.DeckLikeError("nothing in these papers fits the request: say in one line what the deck is for")
     from .learnkit.variety import is_expressive
@@ -496,6 +552,11 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         n = f"Write {pages} content pages." if pages else "Write 6 to 14 content pages: as many as the facts carry, never a page that is half empty."
     plan = ask(PLAN.replace("LANG", tongue).replace("FAMILIES", visuals.families_told()).replace("PAGES", n), f"Request: {request}{about}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
     todo = [p for p in plan.get("pages") or [] if isinstance(p, dict) and p.get("title")][:MOST]
+    for p in todo:
+        p["title"] = _plain_title(str(p.get("title") or ""), request)
+    if not todo or all(_date_only(str(p.get("title") or "")) for p in todo):
+        todo = _pages_from_facts(facts, request, lang)
+        plan = {**plan, "pages": todo, "title": plan.get("title") or request}
     if not todo:
         raise deck_like.DeckLikeError("the plan has no pages: try again")
     if not like and not pages:
@@ -554,7 +615,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
                 blocks[blocks.index(body[0])] = {**new, "facts": keep}
         done[0] += 1
         log(f"写好 {done[0]} / {len(todo)} 页" if lang == "zh" else f"wrote {done[0]} of {len(todo)} pages")
-        return {"title": str(got.get("title") or p["title"]), "subtitle": str(got.get("subtitle") or ""), "message": str(got.get("message") or ""), "blocks": blocks, "takeaway": str(got.get("takeaway") or ""),
+        return {"title": _plain_title(str(got.get("title") or p["title"]), p["title"]), "subtitle": str(got.get("subtitle") or ""), "message": str(got.get("message") or ""), "blocks": blocks, "takeaway": str(got.get("takeaway") or ""),
                 "notes": str(got.get("notes") or ""), "chapter": str(p.get("chapter") or ""), "facts": [f["id"] for f in mine], "k": old["k"] if old else seed + i}
     pr_before = 0
     made = [pg for pg in deck_like.together(one, list(enumerate(todo))) if pg["blocks"]]

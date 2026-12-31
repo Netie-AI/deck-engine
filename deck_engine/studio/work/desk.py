@@ -517,8 +517,9 @@ def picture_notes(d: Path, p: dict, r: dict) -> tuple[list[str], list[str]]:
         placed = False
         if path.is_file():
             import base64
-            uri_bit = base64.b64encode(path.read_bytes()[:24]).decode()[:16]
-            placed = uri_bit in blob or (q.get("about") or "")[:12] in blob
+            raw = path.read_bytes()
+            mime = "image/png" if raw[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+            placed = (f"data:{mime};base64," + base64.b64encode(raw).decode()) in blob
         if placed:
             continue
         unused.append(name)
@@ -555,7 +556,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     m = next((m for m in c["messages"] if m["id"] == mid and m.get("kind") == "plan"), None)
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
-    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks", "recipe", "dense", "seed")}}
+    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks", "recipe", "dense", "seed", "user")}}
     b["pages"] = B.page_count(b.get("pages"))
     if b.get("looks") or B.LOOKS.search(str(b.get("said") or b.get("request") or "")):
         b["make"], b["sure"], b["looks"] = "deck", True, True
@@ -563,6 +564,8 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     LK.after_answers(store, b)
     _edit(store, pid, cid, mid, state="done", brief=b)
     p = _read(d / "project.json")
+    if not b.get("user"):
+        b["user"] = str(change.get("user") or p.get("user") or os.environ.get("DECK_STUDIO_USER") or "")
     if b["way"] == "same" and b.get("sample"):
         role(store, pid, b["sample"], "sample")
     if not p.get("about") and (b.get("about") or b.get("request")):
@@ -892,17 +895,21 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         p, seed = _held(store, pid, b), _seed({**b, "project": b.get("project") or pid}, pid)
         describe_pictures(store, pid, log)
         p = _held(store, pid, b)
-        r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], B.page_count(b.get("pages")), seed, log)
+        look = dense_mode.style_for(seed, want)
+        r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], B.page_count(b.get("pages")), seed, log, look)
         from . import front as FR
         r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
         r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
+        notes = "\n".join(t for _, t in same._texts(d, p))
+
+        r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
         r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
         r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
         unused, notes_pic = picture_notes(d, p, r)
         r["report"]["pictures_unused"] = unused
         r["report"]["pictures_left_out"] = notes_pic
         r["report"]["picture_notes"] = notes_pic
-        rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(dense_mode.STYLE), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
+        rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(look), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
         suites(store, pid, rid, log, render, ask=_ask(record))
         return rid
     if b["make"] != "doc" or not how:
@@ -938,24 +945,31 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         from ..learnkit.variety import is_expressive
         if is_expressive(want):
             look = {**look, "pack": "editorial", "expressive": True, "density": look.get("density") or "airy"}
-        elif re.search(r"工作计划|工作汇报|月报|季报|述职", want):
+        elif re.search(r"hw-report|华为汇报|按华为汇报|红头汇报", want, re.I):
             look = {**look, "pack": "hw-report"}
         r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), look, seed, log, like)
         r["cover"] = look.get("cover")
+        originals = [dict(p0) for p0 in r.get("pages") or []]
         if not like and r.get("pages"):
             notes = "\n".join(t for _, t in same._texts(d, p))
             find = FR._finder(d) if FR.wants_pictures(want) else None
-            pages, dressed = FR.dress_written(r["pages"], notes, _ask(record), seed, b["lang"], find, log)
-            if dressed.get("forms"):
-                r["pages"] = pages
-                rebuilt = pagewise.finish(pages, r["plan"], b["lang"], look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
-                r = {**r, **rebuilt, "report": {**r["report"], **rebuilt["report"], "how": dressed.get("how") or "formbank", "forms": dressed.get("forms") or []}}
+            pages, dressed = FR.dress_written(r["pages"], notes, _ask(record), seed, b["lang"], find, log, look)
+            r["pages"] = pages
+            rebuilt = pagewise.finish(pages, r["plan"], b["lang"], look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
+            r = {**r, **rebuilt, "report": {**r["report"], **rebuilt["report"], "how": dressed.get("how") or "formbank",
+                                          "forms": dressed.get("forms") or [], "fills": dressed.get("fills") or [],
+                                          "fallbacks": dressed.get("fallbacks") or []}}
+            r["spec"] = FR.settle_spec(r["spec"], originals)
+        elif not like and r.get("spec"):
+            r["spec"] = FR.settle_spec(r["spec"], originals)
         if not p.get("look"):
             change_project(store, pid, look=SU.only(look))
         r["report"]["asks"] = [*asks, *(r["report"].get("asks") or [])]
         r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
         r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
         r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
+        r["spec"] = FR.spread_layouts(r["spec"], seed)
+        r["spec"] = FR.settle_spec(r["spec"], originals)
         r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
         r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
         unused, notes_pic = picture_notes(d, p, r)
@@ -1190,7 +1204,10 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
     n, was = len(r["spec"]["slides"]), _dir(store, "projects", pid) / "runs" / (meta.get("parent") or "-")
     keep = [i for i in range(1, n + 1) if only and i not in only and (was / f"p{i:02d}.jpg").is_file()]
     with render or contextlib.nullcontext():
-        shots = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)["images"]
+        drawn = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)
+        shots = drawn["images"]
+        gov = drawn.get("report") or {}
+        r["report"] = {**(r.get("report") or {}), **{k: gov[k] for k in ("ok", "score", "fails", "warns", "slides", "deck_issues") if k in gov}}
     rd = _new_run(store, pid)
     for i, blob in shots.items():
         (rd / f"p{i + 1:02d}.jpg").write_bytes(blob)
