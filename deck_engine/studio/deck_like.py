@@ -1162,16 +1162,18 @@ class Proof:
         self.off: list[dict] = []
 
     def _anchor(self, figs: set[str], src: list[str]) -> list[str]:
-        """Fact ids that hold these figures. Keep the named ones, add any other that actually has the number."""
+        """Fact ids that hold these figures. Keep the named ones, add any other that actually has the number.
+        A fact of the knowledge shelf ("how") proves only when it is named: how things are done is no proof of what happened."""
+        held = {fid: h for fid, h in self.held.items() if self.facts[fid]["type"] != "how"}
         src = [i for i in src if i in self.facts]
         have = set().union(*(self.held[i] for i in src)) if src else set()
         extra: list[str] = []
         for fig in figs - have:
-            hit = next((fid for fid, h in self.held.items() if fig in h), None)
+            hit = next((fid for fid, h in held.items() if fig in h), None)
             if hit:
                 extra.append(hit)
                 continue
-            hit = next((fid for fid, h in self.held.items() if _derived(fig, _held_nums(h))), None)
+            hit = next((fid for fid, h in held.items() if _derived(fig, _held_nums(h))), None)
             if hit:
                 extra.append(hit)
         return list(dict.fromkeys(src + extra))
@@ -1187,6 +1189,8 @@ class Proof:
             return []
         best, bid = 0, None
         for f in self.facts.values():
+            if f["type"] == "how":
+                continue
             fw = set(re.findall(r"[A-Za-z\u3400-\u9fff]{4,}", f["text"].lower()))
             n = len(words & fw)
             if n > best:

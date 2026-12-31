@@ -190,7 +190,7 @@ async function talk(pid, cid) {
   ctx.kind = (runs[([...v.chat.messages].reverse().find((m) => m.run) || {}).run] || {}).kind;
   const list = h("div", {}), scroller = h("div", { class: "thread2" }, list);
   const last = [...v.chat.messages].reverse().find((m) => m.run);
-  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), choices(m, pid, cid, m === v.chat.messages[v.chat.messages.length - 1]), m.tool ? toMedia(m) : null, sources(m), usedRow(pid, cid, m.used, (x) => W(`/projects/${pid}/chats/${cid}/messages/${m.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })), kept(m, pid, cid), askKeep(m, pid, cid)));
+  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), choices(m, pid, cid, m === v.chat.messages[v.chat.messages.length - 1]), m.flow ? window.dsKnow.flow(m.flow, true) : null, window.dsKnow.hints(m.hints), m.tool ? toMedia(m) : null, sources(m), usedRow(pid, cid, m.used, (x) => W(`/projects/${pid}/chats/${cid}/messages/${m.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })), kept(m, pid, cid), askKeep(m, pid, cid)));
   if (v.busy) list.append(liveCard(v.busy));
   const err = S.failed && S.failed.cid === cid ? S.failed : null;
   if (err) list.append(h("div", { class: "note bad" }, tell(err.error)));
@@ -220,10 +220,10 @@ const sources = (m) => (m.src && m.src.length ? h("details", { class: "small mut
 function usedRow(pid, cid, xs, drop) {
   const rows = (xs || []).filter((x) => x && x.open);
   if (!rows.length) return null;
-  const kind = { memory: L("记忆", "memory"), file: L("资料", "paper"), sample: L("样例", "sample") };
+  const kind = { memory: L("记忆", "memory"), file: L("资料", "paper"), sample: L("样例", "sample"), how: L("知识", "knowledge") };
   // seventeen places of one paper are one paper: the places are there when somebody wants them
   const one = (x, name) => h("span", { class: "fchip" }, h("span", { title: x.name }, name),
-    h("a", { href: x.open, target: /^https?:|^\/api\//.test(x.open || "") ? "_blank" : null, rel: "noopener noreferrer" }, L("打开", "Open")),
+    h("a", { href: x.open, target: /^https?:|^\/(?:api|knowledge)\//.test(x.open || "") ? "_blank" : null, rel: "noopener noreferrer" }, L("打开", "Open")),
     h("button", { "aria-label": L("去掉 ", "Remove ") + x.name, onclick: act(async () => { await drop(x); await talk(pid, cid); }) }, L("去掉", "Remove")));
   const by = new Map();
   for (const x of rows) { const [, src, at] = x.name.match(/^(.+?\.\w{2,5}) (p \d+: .*)$/s) || [null, x.name, ""]; if (!by.has(src)) by.set(src, { whole: null, at: [] }); if (at) by.get(src).at.push([x, at]); else by.get(src).whole = x; }
@@ -327,7 +327,7 @@ function plan(v, cid, m) {
     b.no_model ? h("div", { class: "note warn", style: "margin:0 0 12px" }, h("span", {}, L("现在连不上模型，先按规则读了这句话。胶片和文档要连上才能写。", "The model does not answer, so this was read by rules. Slides and documents need it. "), h("a", { href: "#/connect" }, L("看连接", "Check the connection")))) : null,
     h("div", { class: "kv" }, h("span", {}, L("做成", "Make")), pills(Object.entries(MAKES()).slice(1), () => b.make, (k) => { b.make = k; b.way = "new"; paintWays(); paintMake(); }), h("span", {}, L("样子", "Look")), ways,
       denseRow, sizeRow, paperRow), own, shots, words,
-    b.kind_name ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L(`会用到技能「${b.kind_name}」`, `Uses the skill "${/^[\x20-\x7e]+$/.test(b.kind_name) ? b.kind_name : skillName({ slug: b.kind, name: b.kind_name })}"`)) : null, ask, join,
+    (b.how || []).length ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L("会按「", "Follows "), h("a", { href: "/knowledge/", target: "_blank" }, L("知识", "Knowledge")), L(`」里的流程来写：${b.how.join("、")}`, `: ${b.how.join(", ")}`)) : null, b.kind_name ? h("p", { class: "small muted", style: "margin:10px 0 0" }, L(`会用到技能「${b.kind_name}」`, `Uses the skill "${/^[\x20-\x7e]+$/.test(b.kind_name) ? b.kind_name : skillName({ slug: b.kind, name: b.kind_name })}"`)) : null, ask, join,
     h("div", { class: "go" }, startBtn, h("button", { class: "btn ghost sm", onclick: () => { reqBox.hidden = !reqBox.hidden; } }, L("改细节", "Details")), h("span", { class: "muted small" }, b.questions.length ? (b.book ? L("已经替你选好，不对再改", "Already filled in; change what is wrong") : L("问题不答也可以", "Questions are optional")) : "")), reqBox);
 }
 
@@ -367,7 +367,7 @@ function result(v, cid, m, r, newest) {
     R.web && R.web.pages.length ? h("details", { open: true }, h("summary", {}, L(`网上来的内容（${R.web.pages.length} 页），请核对`, `From the internet (${R.web.pages.length} pages), please check`)), h("ul", { style: "margin:4px 0;padding-left:18px" }, R.web.pages.map((x) => h("li", {}, h("a", { href: /^https:/.test(x.url) ? x.url : "#", target: "_blank", rel: "noopener noreferrer" }, x.title), ` ${x.at}`)))) : null,
     R.web ? list(L("网上没有读到的", "Not reached on the internet"), R.web.failed) : null, list(L("照样例原文保留的话，请看还对不对", "Standard wording kept from the sample: still true?"), R.kept), list(L("没有数字、也没有写出处的句子，请看一眼", "Sentences without a figure or a source: please read"), R.loose),
     list(L("还没改好的", "Not solved yet"), R.open, true), list(L("字压在字上，请改短", "Text over text: shorten it"), R.over, true), list(L("放不下的", "Left out for room"), R.no_room, true), list(L("样例的内容还留着，请删掉", "Words of the sample still there"), R.left, true), list(L("去掉了：资料里没有依据", "Left out: not in the papers"), R.dropped), R.asks && R.asks.length ? list(L("文件里写着待确认的", "Marked to confirm in the file"), R.confirm) : null, list(L("资料里有，没写进去", "In the papers, not in the report"), R.skipped), list(L("听错的词，已改正", "Misheard words put right"), (R.fixes || []).map((x) => `${x.was} → ${x.now}`)), list(L("没有用上的图片", "Unused pictures"), R.pictures_unused),
-    usageLine(r), usedRow(pid, cid, r.used, (x) => W(`/projects/${pid}/runs/${r.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })),
+    usageLine(r), r.knowledge ? [window.dsKnow.hints(r.knowledge.hints), window.dsKnow.used(r.knowledge)] : null, usedRow(pid, cid, r.used, (x) => W(`/projects/${pid}/runs/${r.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })),
     h("details", {}, h("summary", {}, L("过程", "How it was made")), h("p", { class: "muted", style: "margin:4px 0" }, `${r.what ? tell(r.what) + L("。", ". ") : ""}${L("用时", "Took")} ${r.seconds} s，${L("问模型", "model calls")} ${r.calls}。`, h("a", { href: runUrl(pid, r.id, "record.md") }, L("下载全部提示词和回答", "Download all prompts and answers"))))), kept(m, pid), askKeep(m, pid, cid));
 }
 
@@ -453,7 +453,8 @@ async function projectPage(pid, tab) {
   const name = h("input", { class: "field", value: v.name, maxlength: 80, onchange: () => W(`/projects/${pid}`, "PATCH", { name: name.value }).then(load).catch(fail), style: "font-size:20px;font-weight:600;height:44px;max-width:520px" }), about = h("textarea", { class: "field", rows: 2, maxlength: 600, placeholder: L("一句话：这个项目是什么、做给谁。读资料时按这句挑内容", "One line: what this is and who it is for"), onchange: () => W(`/projects/${pid}`, "PATCH", { about: about.value }).catch(fail) }, v.about || "");
   const views = {
     chats: () => [composer({ pid }, true), h("div", { class: "rows2", style: "margin-top:18px" }, v.chats.length ? v.chats.map((c) => h("a", { href: `#/c/${pid}/${c.id}` }, ic("chat"), h("div", { class: "g" }, c.title), h("span", { class: "muted small" }, day(c.at)))) : h("div", { class: "muted" }, L("还没有对话。上面说一句就开始。", "No chats yet. Say something above.")))],
-    papers: () => [v.files.length ? paperRows(v, again) : null, (() => { const z = h("button", { class: "drop2", style: "margin-top:12px", onclick: () => pickFiles(up) }, h("b", {}, L("把资料拖进来，或者点这里", "Drop papers here or click")), L("读一次，这个项目的所有对话都能用。只加新的时，也只读新的", "Read once, used by every chat of this project")); const up = async (fs) => { for (const f of fs) await put(pid, f, (s) => { z.firstChild.textContent = `${f.name} ${s}`; }).catch(fail); again(); }; drops(z, up); return z; })()],
+    papers: () => [v.files.length ? paperRows(v, again) : null, (() => { const z = h("button", { class: "drop2", style: "margin-top:12px", onclick: () => pickFiles(up) }, h("b", {}, L("把资料拖进来，或者点这里", "Drop papers here or click")), L("读一次，这个项目的所有对话都能用。只加新的时，也只读新的", "Read once, used by every chat of this project")); const up = async (fs) => { for (const f of fs) await put(pid, f, (s) => { z.firstChild.textContent = `${f.name} ${s}`; }).catch(fail); again(); }; drops(z, up); return z; })(),
+      h("label", { class: "small", style: "display:flex;gap:8px;align-items:center;margin-top:14px" }, h("input", { type: "checkbox", checked: !v.no_knowledge, onchange: (e) => api(`/api/knowledge/projects/${pid}`, "PATCH", { on: e.target.checked }).catch(fail) }), h("span", {}, L("这个项目也用「", "This project also uses "), h("a", { href: "/knowledge/" }, L("知识", "Knowledge")), L("」里的流程、角色和资料清单", ": processes, roles and lists of papers")))],
     runs: () => [v.runs.length ? h("div", { class: "cards3" }, v.runs.map((r) => runTile(pid, r))) : h("div", { class: "empty" }, L("做好的文件会放在这里", "Finished files appear here"))],
     memory: () => [memoryList(v.memory, pid, again)],
   };

@@ -18,6 +18,8 @@ Under the user data dir (`DECK_STUDIO_STORE` or `~/.deck-studio`):
 
 Each fact names the file, the page or paragraph, and a quote copied from that place. Links join facts that sit in different files and share a name, a figure or a date. A finished `.pptx` or `.docx` also keeps its page titles in `ontology.json` under `decks`.
 
+The knowledge shelf (docs/KNOWLEDGE.md) is one more index of this kind in `knowledge/`, with sources, marks and a word search beside it.
+
 ## Memory
 
 Project spaces call `deck_engine.memory.open(store)` only. They keep no memory store of their own. On upload, facts and the page structure of a finished deck go into the project index, and into project memory when that package is on the tree. An answer lists what it used: the paper lines, then the memory lines `retrieve` found. A claim that contradicts its source line is flagged.

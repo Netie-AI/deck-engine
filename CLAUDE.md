@@ -342,6 +342,11 @@ Studio chats stay in `same/projects/`. Memory is only `deck_engine.memory.open(s
 itself (never export a model of the page), the original stays, every step is a version. An AI change is steps too. After a change: tests/test_edit*.py,
 then open the result in Office or LibreOffice and look.
 
+## Knowledge (docs/KNOWLEDGE.md is the contract)
+
+`studio/know/`, page `/knowledge/`: process books in, one shelf for every project (a project index of its own). Facts of type `how` prove only what names
+them. "Only me" never leaves: `share.gate` reads the finished file. Scripts of a page are never run. After a change: tests/test_know.py (the book in it is invented).
+
 ## Same format (docs/SAME-FORMAT.md is the contract)
 
 `studio/same.py`, used by the front page: a project holds the papers, a sample holds the format, one request says who it is

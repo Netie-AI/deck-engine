@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>蓝湾港机服务流程手册（虚构）</title>
+<style>body{font:15px/1.6 "Microsoft YaHei",sans-serif;margin:0;display:grid;grid-template-columns:220px 1fr}nav{padding:16px;background:#eef3f6;min-height:100vh}nav button{display:block;width:100%;margin:4px 0;padding:8px;border:0;background:#fff;text-align:left}main{padding:24px}.s{border-left:3px solid #1b6e8c;padding:6px 12px;margin:10px 0}</style></head>
+<body><nav id="nav"></nav><main><h1>蓝湾港机服务流程手册</h1><p>这是一本虚构的流程手册，公司、人和数字都是编的。左边点流程，右边看步骤。</p><div id="view"></div></main>
+<script>
+// 数据都在这里 (all invented)
+const BOOK = {title: '蓝湾港机服务流程手册（虚构）', flows: [
+    {name: '现场勘察', en: 'Site survey', code: 'KC', goal: '安装之前弄清楚码头能不能放下这台吊机', when: '合同签字后 10 个工作日内', next: ['交付评审'], steps: [
+        {name: '约客户和码头管理方', en: 'Agree the visit', owner: '客户经理', input: ['合同'], output: ['勘察通知单']},
+        {name: '量尺寸和地面承重', en: 'Measure site and ground load', owner: '勘察工程师', input: ['勘察通知单', '码头图纸'], output: ['勘察记录表'], template: '勘察记录表模板.xlsx'},
+        {name: '写勘察报告', en: 'Write the survey report', owner: '勘察工程师', input: ['勘察记录表'], output: ['勘察报告'], template: '勘察报告模板.docx'},
+        {name: '办吊装许可', en: 'Get the lifting permit', owner: '安全主管', input: ['勘察报告'], output: ['吊装许可']},]},
+    {name: '交付评审', en: 'Delivery review', code: 'JF', goal: '出发之前确认资料、人和设备都齐了', when: '发货前 5 个工作日', next: ['吊机安装'], steps: [
+        {name: '收齐评审资料', en: 'Collect the papers', owner: '项目经理', input: ['勘察报告', '备件到货清单', '吊装许可'], output: ['评审资料包'], template: '评审资料清单.xlsx'},
+        {name: '做出厂检查', en: 'Do the factory check', owner: '质检工程师', input: ['评审资料包'], output: ['出厂检查记录表'], template: '出厂检查记录表模板.xlsx'},
+        {name: '开评审会', en: 'Hold the review meeting', owner: '项目经理', input: ['评审资料包', '出厂检查记录表'], output: ['评审结论单'], template: '评审结论单模板.docx'},
+        {name: '跟踪遗留问题', en: 'Follow up open points', owner: '项目经理', input: ['评审结论单'], output: ['遗留问题清单']},]},
+    {name: '备件采购', en: 'Spare parts purchase', code: 'CG', goal: '备件按时到，不耽误安装', when: '发货前 30 天', next: ['交付评审'], steps: [
+        {name: '列备件清单', en: 'List the parts', owner: '备件专员', input: ['勘察报告'], output: ['备件清单']},
+        {name: '三家询价', en: 'Ask three suppliers', owner: '备件专员', input: ['备件清单'], output: ['比价表'], template: '比价表模板.xlsx'},
+        {name: '验收到货', en: 'Check the delivery', owner: '质检工程师', input: ['比价表'], output: ['备件到货清单']},]},
+    {name: '吊机安装', en: 'Crane installation', code: 'AZ', goal: '吊机安全立起来，能动', when: '评审通过后 15 天', next: ['验收移交'], steps: [
+        {name: '安全交底', en: 'Safety briefing', owner: '安全主管', input: ['评审结论单'], output: ['安全交底签到表']},
+        {name: '吊装和接线', en: 'Lift and wire', owner: '安装队长', input: ['吊装许可', '安全交底签到表'], output: ['安装日志']},
+        {name: '空载和重载试车', en: 'Test run', owner: '安装队长', input: ['安装日志'], output: ['试车记录'], template: '试车记录模板.xlsx'},]},
+    {name: '验收移交', en: 'Acceptance and handover', code: 'YS', goal: '客户签字，资料交给客户', when: '试车后 7 天', next: ['年度保养'], steps: [
+        {name: '和客户一起验收', en: 'Accept with the customer', owner: '项目经理', input: ['试车记录'], output: ['验收单'], template: '验收单模板.docx'},
+        {name: '移交资料', en: 'Hand over the papers', owner: '项目经理', input: ['验收单', '操作手册'], output: ['移交清单']},
+        {name: '开票', en: 'Invoice', owner: '财务专员', input: ['验收单'], output: ['发票']},]},
+    {name: '故障抢修', en: 'Emergency repair', code: 'QX', goal: '吊机坏了，最快恢复', when: '接电话后 4 小时到场', next: ['变更管理'], steps: [
+        {name: '接报修电话', en: 'Take the call', owner: '客户经理', input: [], output: ['报修单']},
+        {name: '到场诊断', en: 'Find the fault', owner: '安装队长', input: ['报修单'], output: ['诊断记录']},
+        {name: '更换备件', en: 'Replace the part', owner: '安装队长', input: ['诊断记录', '备件清单'], output: ['抢修报告'], template: '抢修报告模板.docx'},]},
+    {name: '年度保养', en: 'Annual maintenance', code: 'BY', goal: '每年一次，少坏', when: '每 12 个月', next: ['故障抢修'], steps: [
+        {name: '排保养计划', en: 'Plan the visit', owner: '项目经理', input: ['移交清单'], output: ['保养计划']},
+        {name: '做保养', en: 'Do the maintenance', owner: '安装队长', input: ['保养计划'], output: ['保养记录'], template: '保养记录模板.xlsx'},]},
+    {name: '变更管理', en: 'Change control', code: 'BG', goal: '方案变了，大家都知道，费用说清楚', when: '提出后 3 个工作日内答复', next: [], steps: [
+        {name: '写变更申请', en: 'Write the request', owner: '项目经理', input: [], output: ['变更申请单'], template: '变更申请单模板.docx'},
+        {name: '评估费用和工期', en: 'Judge cost and time', owner: '备件专员', input: ['变更申请单'], output: ['变更评估表']},
+        {name: '客户签字确认', en: 'Customer signs', owner: '客户经理', input: ['变更评估表'], output: ['变更确认单']},]},], roles: [
+    {name: '项目经理', en: 'Project manager', duty: '带项目，主持评审', ask: '客户经理'},
+    {name: '勘察工程师', en: 'Survey engineer', duty: '到现场量尺寸、看地面和电源', ask: '项目经理'},
+    {name: '质检工程师', en: 'Quality engineer', duty: '出厂检查和到场检查', ask: '项目经理'},
+    {name: '备件专员', en: 'Parts specialist', duty: '备件清单、询价和到货', ask: '项目经理'},
+    {name: '安装队长', en: 'Installation lead', duty: '吊装、接线和试车', ask: '项目经理'},
+    {name: '客户经理', en: 'Account manager', duty: '合同、客户和签字', ask: '项目经理'},
+    {name: '安全主管', en: 'Safety officer', duty: '吊装许可和安全交底', ask: '项目经理'},
+    {name: '财务专员', en: 'Finance specialist', duty: '开票和回款', ask: '客户经理'},]};
+const nav = document.getElementById('nav'), view = document.getElementById('view');
+function show(f) { view.innerHTML = '<h2>' + f.name + '</h2><p>' + f.goal + '</p>' + f.steps.map((s, i) => '<div class="s"><b>' + (i + 1) + '. ' + s.name + '</b><br>' + s.owner + '</div>').join(''); }
+BOOK.flows.forEach((f) => { const b = document.createElement('button'); b.textContent = f.name; b.onclick = () => show(f); nav.append(b); });
+show(BOOK.flows[0]);
+</script></body></html>
