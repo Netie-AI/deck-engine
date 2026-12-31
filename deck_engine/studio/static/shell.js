@@ -20,8 +20,6 @@
     ["play", "/#/play", "Examples and guide", "示例和教程", I('<path d="M8 4.2C6.6 3.2 4.6 2.9 2.2 3v9.4c2.4-.1 4.4.2 5.8 1.2 1.4-1 3.4-1.3 5.8-1.2V3c-2.4-.1-4.4.2-5.8 1.2zM8 4.2v9.4"/>')],
     ["custom", "/#/skills", "Skills, memory, connections", "技能、记忆、连接", I('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>')],
     ["memory", "/memory/", "Memory map", "记忆地图", I('<path d="M3 4.5h10v8H3z"/><path d="M5.5 7h5M5.5 9.5h3.5"/>')],
-    ["knowledge", "/knowledge/", "Knowledge", "知识", I('<path d="M3 13V3.8A1.3 1.3 0 014.3 2.5H13v9H4.3A1.3 1.3 0 003 12.8a1.2 1.2 0 001.3 1H13"/><path d="M5.8 5.5h4.4M5.8 8h3"/>')],
-    ["edit", "/edit/", "Open and change a file", "打开文件直接改", I('<path d="M8.5 13.5h5"/><path d="M10.6 2.9a1.4 1.4 0 012 2L5.4 12.1l-2.9.8.8-2.9z"/>')],
     ...EDITORS,
   ];
   const DOTS = I('<path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/>'), CHEV = I('<path d="M6 4l4 4-4 4"/>'), MENU = I('<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>');

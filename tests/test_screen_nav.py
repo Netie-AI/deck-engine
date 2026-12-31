@@ -35,8 +35,10 @@ def test_the_left_rail_is_short_and_the_rest_is_under_more():
     assert ids == ["chat", "projects", "library"], ids
     assert "knowledge" not in nav and "edit" not in nav
     more = _nav_block("MORE") + _nav_block("EDITORS")
-    for gone in ("play", "custom", "memory", "knowledge", "edit", "deck", "doc", "book", "app", "media"):
+    for gone in ("play", "custom", "memory", "deck", "doc", "book", "app", "media"):
         assert f'["{gone}"' in more, gone
+    assert '["knowledge"' not in more and '["edit"' not in more
+    assert 'data-guide": "nav-knowledge"' in WORK
     assert "更多" in SHELL or "More" in SHELL
     assert 'a.dataset.guide = "nav-" + t[0]' in SHELL
 
@@ -191,8 +193,12 @@ def test_the_short_rail_and_more_on_a_laptop_and_a_phone(site):
     assert "知识" not in labels and "打开文件直接改" not in labels
     assert pg.locator("[data-guide=nav-more]").count() == 1
     pg.click("[data-guide=nav-more]")
-    assert pg.locator("[data-guide=nav-knowledge]").count() == 1
-    assert pg.locator("[data-guide=nav-edit]").count() == 1
+    assert pg.locator("[data-guide=nav-knowledge]").count() == 0
+    assert pg.locator("[data-guide=nav-edit]").count() == 0
+    assert pg.locator("[data-guide=nav-play]").count() == 1
+    pg.goto(pg.url.split("#")[0] + "#/projects")
+    pg.wait_for_selector("[data-guide=nav-knowledge]")
+    assert pg.locator("[data-guide=nav-knowledge]").inner_text().startswith("知识")
     phone = site(390, 844, "zh")
     phone.click("[data-guide=menu]")
     phone.wait_for_selector("nav.engines")

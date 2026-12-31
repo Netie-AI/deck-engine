@@ -337,3 +337,30 @@ def test_two_papers_are_two_however_many_lines_of_them_were_used(site):
     pg.goto(pg.url.split("#")[0] + f"#/c/{chat['pid']}/{chat['id']}")
     pg.wait_for_selector(".used2")
     assert pg.inner_text(".used2 > summary") == "用了这 2 份" and pg.locator(".used2 > .usedrow > .fchip").count() == 2
+
+
+def test_a_new_chat_does_not_keep_the_last_plan_on_screen(site):
+    """The address changes before the new chat arrives. The old plan must leave at once, or First steps takes it as this chat's plan and then cannot find Make it."""
+    pg = site()
+    pg.click(".gd-hello .btn.ghost")
+    r = pg.evaluate("fetch('/api/work/demos/a-analysis', {method: 'POST'}).then((r) => r.json())")
+    origin = pg.url.split("#")[0]
+    pg.goto(origin + f"#/c/{r['pid']}/{r['cid']}")
+    pg.wait_for_selector("[data-guide=say-box]")
+    pg.fill("[data-guide=say-box]", r["say"])
+    pg.click("[data-guide=send]")
+    pg.wait_for_selector("[data-guide=plan]", timeout=60000)
+    other = pg.evaluate("fetch('/api/work/chats', {method: 'POST'}).then((r) => r.json())")
+    held = []
+
+    def hold(route):
+        held.append(route)
+
+    pg.route(f"**/api/work/projects/{other['pid']}/chats/{other['cid']}", hold)
+    pg.evaluate(f"location.hash = '#/c/{other['pid']}/{other['cid']}'")
+    pg.wait_for_timeout(400)
+    assert pg.locator("[data-guide=plan]").count() == 0 and pg.locator("[data-guide=start]").count() == 0
+    assert held
+    held[0].continue_()
+    pg.wait_for_selector(".talk")
+    assert pg.locator("[data-guide=plan]").count() == 0 and not pg.faults

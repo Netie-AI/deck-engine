@@ -8,7 +8,7 @@ line by line and is reached from Projects. `/same/` and `/claw/` lead to the fro
 ## One shell
 
 `static/shell.js` and `shell.css` draw the left side of every page: New chat, Projects, Results, then More (examples, skills,
-memory, knowledge, editors). Knowledge lives on the Projects page. Opening a file or a result opens the editor with the chat beside it.
+memory, editors). Knowledge lives on the Projects page. Opening a file or a result opens the editor with the chat beside it.
 A keyword in the box (知识, 用量, 打开文件直接改, 做海报, 改表格) goes to that place. Then what the page lists, then a foot with what runs now
 and a menu for language and look. Under 900 px the side is a drawer behind one button.
 

@@ -82,7 +82,7 @@
   {"id": "own", "zh": "自己改、用量、知识", "en": "Edit, usage, knowledge", "model": true,
    "end": {"zh": "改过的会回到对话。知识问一次，出处就在答案里。", "en": "Edits go back into the chat. Ask Knowledge once: the answer names its source."},
    "steps": [
-    {"page": "deck", "light": ["hand", "nav-edit"], "done": {"path": "^/edit"}, "model": true,
+    {"page": "deck", "light": ["hand"], "done": {"path": "^/edit"}, "model": true,
      "zh": "点 [[自己动手改]]，像改真的 PowerPoint。", "en": "Press [[Edit by hand]]. It is a real PowerPoint you can change.",
      "bare": {"zh": "连上模型后，点 [[自己动手改]]。", "en": "Once a model is connected, press [[Edit by hand]]."},
      "expect": {"zh": "打开后能改每一页。左边也能开 Excel、Word 和图。", "en": "Every page is editable. Excel, Word and pictures open from the left too."}},
@@ -93,9 +93,9 @@
      "zh": "点 [[用量]]，再点 [[比一比我的 key]]。", "en": "Press [[Usage]], then [[Compare my keys]].",
      "bare": {"zh": "连上模型后，在 [[用量]] 里点 [[比一比我的 key]]。", "en": "Once a model is connected, press [[Compare my keys]] under [[Usage]]."},
      "expect": {"zh": "测试价目上配额应为 0。", "en": "Quota on the test price list is 0."}},
-    {"page": "know", "light": ["know-example", "know-drop", "nav-knowledge"], "done": {"click": "know-example"}, "model": true,
+    {"page": "know", "light": ["know-example", "know-drop"], "done": {"click": "know-example"}, "model": true,
      "zh": "点 [[用虚构的示例试一下]]，再问一句。", "en": "Press [[Try the invented example]], then ask one question.",
-     "bare": {"zh": "连上模型后，打开 [[知识]]，点 [[用虚构的示例试一下]]。", "en": "Once a model is connected, open [[Knowledge]] and press [[Try the invented example]]."},
+     "bare": {"zh": "连上模型后，在项目里打开 [[知识]]，点 [[用虚构的示例试一下]]。", "en": "Once a model is connected, open [[Knowledge]] in Projects and press [[Try the invented example]]."},
      "expect": {"zh": "问「交付评审要哪些资料」。须有勘察报告、备件清单、吊装许可。", "en": "Ask which papers a delivery review needs. Survey, spare-parts list, lift permit."}}]}
  ],
  "hints": {

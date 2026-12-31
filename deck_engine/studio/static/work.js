@@ -233,7 +233,14 @@ async function startKind(k) {
 const liveCard = (j) => window.dsLive.card(j, { title: L("正在做", "Working on it"), tell });
 async function talk(pid, cid) {
   clearTimeout(S.poll);
-  const v = S.v = await W(`/projects/${pid}/chats/${cid}`), ctx = { pid, cid };
+  if (!(S.v && S.v.chat && S.v.id === pid && S.v.chat.id === cid)) {      // the address is already the new chat: the last plan must not stay, or First steps takes it as this chat's
+    S.v = null;
+    show(h("div", { class: "talk" }, h("div", { class: "empty" }, L("正在打开这个对话", "Opening this chat"))));
+  }
+  const v = await W(`/projects/${pid}/chats/${cid}`);
+  if (location.hash !== `#/c/${pid}/${cid}`) return;
+  S.v = v;
+  const ctx = { pid, cid };
   const runs = Object.fromEntries(v.runs.map((r) => [r.id, r]));
   ctx.kind = (runs[([...v.chat.messages].reverse().find((m) => m.run) || {}).run] || {}).kind;
   const list = h("div", {}), scroller = h("div", { class: "thread2" }, list);
@@ -517,7 +524,7 @@ function projectsPage() {
   show(h("div", { class: "wrap wide" }, h("div", { class: "sect2", style: "margin-top:0" }, h("h1", {}, L("项目", "Projects")), h("span", { class: "sp" }), h("button", { class: "btn primary", onclick: newProject }, ic("plus"), L("新建项目", "New project"))), h("p", { class: "muted" }, L("一个项目里可以有很多个对话。它们共用资料、记忆和样子；项目和项目之间互不串。", "A project holds many chats. They share papers, memory and look. Projects never see each other.")),
     S.home.projects.length ? h("div", { class: "cards3" }, S.home.projects.map((p) => h("a", { class: "tile", href: `#/p/${p.id}` }, h("b", {}, p.name), h("p", {}, (p.about || "").slice(0, 90)), h("div", { class: "foot" }, h("span", { class: "badge" }, `${p.files} ${L("份资料", "papers")}`), h("span", { class: "badge" }, `${p.chats} ${L("个对话", "chats")}`), h("span", { class: "badge" }, `${p.runs} ${L("个成果", "results")}`))))) : h("div", { class: "empty" }, L("还没有项目", "No projects yet")),
     h("div", { class: "sect2" }, h("h2", {}, L("知识", "Knowledge")), h("span", { class: "muted small" }, L("公司怎么做事：流程、角色、要准备的资料。每个项目提问和做文件时都会用。", "How the company works: processes, roles, papers to prepare. Every project uses it when it answers and when it makes a file."))),
-    h("div", { class: "rows2" }, h("a", { href: "/knowledge/", "data-guide": "nav-knowledge" }, ic("book"), h("div", { class: "g" }, L("打开知识", "Open Knowledge"), h("small", {}, L("放进来一次，答案会写出出处", "Put it in once. Answers name the source"))))),
+    h("div", { class: "rows2" }, h("a", { href: "/knowledge/", "data-guide": "nav-knowledge" }, ic("book"), h("div", { class: "g" }, L("知识", "Knowledge"), h("small", {}, L("放进来一次，答案会写出出处", "Put it in once. Answers name the source"))))),
     h("div", { class: "sect2" }, h("h2", {}, L("评审资料逐项核对", "Check review papers line by line"))), h("div", { class: "rows2" }, h("a", { href: "/cases/" }, ic("folder"), h("div", { class: "g" }, L("DTRb 核对和评审胶片", "DTRb check and review deck"), h("small", {}, L("把 PO、SOW、BOQ、纪要里的数字和条款逐条对一遍，冲突的列成问题，再出评审胶片", "Checks PO, SOW, BOQ and minutes line by line, turns conflicts into questions, then makes the review deck")))))));
 }
 

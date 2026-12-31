@@ -67,7 +67,7 @@
     const d = s.done, v = talkNow();
     if (d.hash) return new RegExp(d.hash).test(location.hash);
     if (d.fresh) return !!here() && !!cur.base && here() !== cur.base.chat;
-    if (d.see) return !!find(d.see) && !(v && v.busy);
+    if (d.see) return !!find(d.see) && !!v && !v.busy;
     if (d.filled) {                                             // sent with Enter, written by the button, or typed and then left alone for a moment
       const t = (find(d.filled) || {}).value || ""; if (t !== cur.typed) { cur.typed = t; cur.typedAt = Date.now(); }
       return !!(v && v.busy) || !!t.trim() && (cur.wrote || Date.now() - cur.typedAt > 1300);
@@ -82,7 +82,7 @@
   function tick() {
     if (!cur || !S.home) return;
     let s = cur.l.steps[cur.i];
-    if (here()) { cur.chat = cur.i && cur.l.steps[cur.i].page === "chat" ? cur.chat || here() : here(); if (PAGES.deck()) tab.set("deck", here()); }
+    if (here()) { const prev = cur.i ? cur.l.steps[cur.i - 1] : null; cur.chat = cur.i && cur.l.steps[cur.i].page === "chat" && !(prev && prev.done.fresh) ? cur.chat || here() : here(); if (PAGES.deck()) tab.set("deck", here()); }
     if (met(s)) { cur.wrote = false; return step(cur.i + 1, true); }
     const v = talkNow(), busy = !!(v && v.busy) && !s.done.fresh && (!!cur.base || !s.page || PAGES[s.page]());      // work of this step, not of a chat he comes from
     if (cur.pressed && v && !v.busy && here() === cur.where && v.chat.messages.length > cur.said) { cur.pressed = 0; cur.busy = true; }      // answered before it was seen working
