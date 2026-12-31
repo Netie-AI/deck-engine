@@ -952,7 +952,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
             from .work import desk                      # a small change shows its pages first; the file is written on demand
             desk.pptx(d, render)
         p = _read(d.parent.parent / "project.json", {})
-        stem = re.sub(r"[^\w. -]+", " ", meta["sample"] if meta.get("how") == "new" else f"{p.get('name')} {meta['sample']}").strip()[:80]
+        stem = re.sub(r"[^\w. -]+", " ", meta["sample"] if meta.get("how") in ("new", "hand") else f"{p.get('name')} {meta['sample']}").strip()[:80]
         if what == "table":                                 # the workbook that belongs to a report: the mail table and the lists
             if not (d / "out.xlsx").is_file():
                 raise HTTPException(404, {"error": "not found"})

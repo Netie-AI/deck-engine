@@ -241,6 +241,13 @@ def build(store, pool, render) -> APIRouter:
         make = str(x.change.get("make") or (plan.get("brief") or {}).get("make") or "")
         return job(cid, desk.go, pid, cid, x.message, x.change, does="make " + make, render=render, again={"do": "go", "message": x.message, "change": x.change})
 
+    @r.post("/api/work/projects/{pid}/chats/{cid}/hand/{eid}")
+    def by_hand(pid: str, cid: str, eid: str):
+        """The file he changed in the editor becomes the newest version of the result it came from."""
+        from .by_hand import put_back
+        pdir(pid)
+        return job(cid, put_back, pid, cid, eid, render=render, does="hand")
+
     @r.post("/api/work/projects/{pid}/chats/{cid}/messages/{mid}/again")
     def once_more(pid: str, cid: str, mid: str):
         """"Try again" under a message that said no model answered: the same step, and that message is gone."""

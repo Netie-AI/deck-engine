@@ -40,11 +40,18 @@ const ed = {
   /** A panel at the side (below on a phone). side(null) closes it. */
   side(title, ...kids) { const s = $("#side"); s.hidden = !title; if (title) s.replaceChildren(h("h2", {}, h("span", {}, title), ibtn(EI.x, L("关上", "Close"), () => ed.side(null))), ...kids.flat(5).filter(Boolean)); },
 };
+/** Back to where the file came from. What was changed goes along: it is the newest version in the chat, the one before stays above it. */
+async function home() {
+  const o = ed.m.origin; if (!o || !o.cid) { location.href = "/edit/"; return; }
+  if (ed.on && ed.on.flush) ed.on.flush(); await ed.line;
+  if (ed.m.now && ed.m.now !== ed.m.back) await api(`/api/work/projects/${o.pid}/chats/${o.cid}/hand/${ed.id}`, "POST");
+  location.href = `/#/c/${o.pid}/${o.cid}`;
+}
 function bar() {
-  const m = ed.m;
-  $("#top").replaceChildren(ibtn(EI.back, L("返回", "Back"), () => { location.href = m.origin && m.origin.cid ? `/#/c/${m.origin.pid}/${m.origin.cid}` : "/edit/"; }), h("span", { class: "name", title: m.name }, m.name),
+  const m = ed.m, due = m.origin && m.origin.cid && m.now && m.now !== m.back;      // changes the chat does not have yet
+  $("#top").replaceChildren(ibtn(EI.back, L("返回", "Back"), () => home().catch(oops)), h("span", { class: "name", title: m.name }, m.name),
     ibtn(EI.undo, m.undo ? L("撤销：", "Undo: ") + both(m.undo) : L("撤销", "Undo"), () => ed.by(-1).catch(oops), { disabled: !m.undo }), ibtn(EI.redo, m.redo ? L("重做：", "Redo: ") + both(m.redo) : L("重做", "Redo"), () => ed.by(1).catch(oops), { disabled: !m.redo }), ibtn(EI.hist, L("历史", "History"), () => ($("#side .e-hist") ? ed.side(null) : hist())),
-    ...((ed.on && ed.on.tools) || []), h("span", { class: "sp" }), h("span", { class: "saved" + (ed.bad ? " bad" : ""), role: "status" }, ed.busy ? L("正在保存", "Saving") : ed.bad ? L("上一步没有存上", "The last step was not saved") : L("已保存", "Saved")), h("a", { class: "btn sm accent", href: `/api/edit/${ed.id}/file`, onclick: async (e) => { if (ed.on && ed.on.save) { e.preventDefault(); return ed.on.save(e.currentTarget); } if (ed.on && ed.on.flush) ed.on.flush(); if (!ed.busy) return; e.preventDefault(); await ed.line; location.href = `/api/edit/${ed.id}/file`; } }, L("下载", "Download")));
+    ...((ed.on && ed.on.tools) || []), h("span", { class: "sp" }), h("span", { class: "saved" + (ed.bad ? " bad" : ""), role: "status" }, ed.busy ? L("正在保存", "Saving") : ed.bad ? L("上一步没有存上", "The last step was not saved") : L("已保存", "Saved")), ...(due ? [h("button", { type: "button", class: "btn sm accent", onclick: () => home().catch(oops) }, L("放回对话", "Put it back"))] : []), h("a", { class: "btn sm" + (due ? "" : " accent"), href: `/api/edit/${ed.id}/file`, onclick: async (e) => { if (ed.on && ed.on.save) { e.preventDefault(); return ed.on.save(e.currentTarget); } if (ed.on && ed.on.flush) ed.on.flush(); if (!ed.busy) return; e.preventDefault(); await ed.line; location.href = `/api/edit/${ed.id}/file`; } }, L("下载", "Download")));
   if (!ed.busy) ed.bad = null;
 }
 const oops = (e) => toast(e.message, true);

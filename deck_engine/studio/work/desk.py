@@ -1623,6 +1623,9 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     rd, r = _run(store, pid, rid)
     g, t0, record = _read(rd / "pages.json"), time.time(), []
     g = None if g and g.get("same") else g
+    if r.get("how") == "hand":
+        from . import by_hand
+        return by_hand.change(store, pid, cid, rid, r, text, log, kept, render, files, lambda: _same_hands(store, pid, cid, rid, r, text, _ask(record), record, t0, log, render, kept) if ready() else None)
     if g and re.search(r"(?:资料库|知识库|KB)\s*(?:里)?的?\s*(?:版式|模板|页|设计)|(?:kb|knowledge base) (?:page|design|layout|template)", text, re.I):
         from . import hand
         return hand.redesign(store, pid, cid, rid, [n for n in B.page_of(text)] or None, log, render)
