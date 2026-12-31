@@ -20,6 +20,7 @@
 .sh-ed { display: grid; gap: 1px; } .sh-ed[hidden] { display: none; }
 .app > .side > .side-foot { margin-top: auto; padding: 10px 12px; }
 .side-foot > #theme, .side-foot > #modelBtn { display: none; }                 /* the menu has it, on every page */
+.sh-first { display: flex; justify-content: space-between; padding: 4px 10px; border-radius: var(--r); font-size: 13px; color: var(--ink-2); } .sh-first:hover { background: var(--line); } .sh-first b { font-weight: 500; color: var(--ink-3); } .sh-first[hidden] { display: none; }
 .sh-foot { display: grid; gap: 6px; } .sh-foot .model { width: 100%; box-sizing: border-box; } .sh-foot .model .lbl { margin: 0; }
 .meta b > .zh { display: none; }                    /* a card shows its name in one language */
 .btn.new { gap: 8px; } .btn.new svg { width: 14px; height: 14px; flex: none; }

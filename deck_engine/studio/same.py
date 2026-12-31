@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import any_sample, crunch, deck_like, pace, sheet_like, spend
@@ -132,8 +132,9 @@ def _key(p: dict, skip=()) -> str:
     return hashlib.sha1(json.dumps([p.get("about"), [f["sha"] for f in _papers(p, skip)]], ensure_ascii=False).encode()).hexdigest()
 
 
-def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
-    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already."""
+def add_file(store: Path, pid: str, name: str, path: Path, think: bool = True) -> dict:
+    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already.
+    think=False: the index is made by rules, no model is asked (the papers of an example have to be there at once)."""
     d = _dir(store, "projects", pid)
     if Path(name).suffix.lower() in crunch.TABLES and (path.stat().st_size > MAX_PAPER or crunch.big(path := _named(path, name))):
         parts, bad = [(name, None)], []
@@ -164,7 +165,7 @@ def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
     try:
         from .project_space import index_same
         with spend.inside(f"papers-{secrets.token_hex(6)}", "chat papers", pid):        # an upload is no job of a lane, and reading it asks the model
-            index_same(d)
+            index_same(d, think)
     except Exception:
         pass
     return {"added": added, "skipped": bad}

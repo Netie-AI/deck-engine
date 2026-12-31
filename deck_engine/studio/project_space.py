@@ -28,8 +28,8 @@ def asker():
     return ask
 
 
-def index_same(folder: Path) -> dict:
-    onto = S.index_folder(folder, ask=asker(), reader=reader)
+def index_same(folder: Path, think: bool = True) -> dict:
+    onto = S.index_folder(folder, ask=asker() if think else None, reader=reader)
     _keep_samples(folder)
     return onto
 

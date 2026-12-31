@@ -142,3 +142,8 @@ No security holes, keys or customer data here.
 - [fixed: tests/test_plan_sort.py::test_a_head_in_new_words_is_not_a_lost_row] 2026-12-31 deck_engine/studio/deck_like.py | head-counted-as-row | a table whose head got new words always failed with "table dropped rows"
 - [open] 2026-12-31 deck_engine/studio/same_fidelity.py | score-is-look-only | the fidelity score says how like the sample a page looks; an unusable page and one a person accepted differ by two points, so no loop should steer by it alone
 - [open] 2026-12-31 deck_engine/studio/plan_pack.py | dead-model-path | the old path that let the model fill slots by number is only reached by tests/test_plan_live*.py since plan_sort; delete both together
+- [open] 2026-12-31 deck_engine/studio/work/router.py | move-while-busy | a chat can be moved into a project while its job runs; the folder goes away and the job ends in FileNotFoundError
+- [open] 2026-12-31 deck_engine/studio/project_space.py | upload-asks-model | every upload indexes all papers of the project again with the model, inside the upload request, and an unusable answer goes through the whole model chain; the page waits
+- [open] 2026-12-31 deck_engine/studio/work/desk.py | raw-error-text | a model that does not answer shows '没有做成：RuntimeError: the model gave no usable JSON ...' in the chat, developer English to a reader of Chinese
+- [open] 2026-12-31 deck_engine/studio/work/desk.py | swap-rule-zh | the rule kept after a swap is Chinese in an English project ('第 3 页：Columns 换成Bars')
+- [open] 2026-12-31 deck_engine/studio/static/work.css | phone-send-wrap | at 390 px the send button of the big box drops to a second line on the left

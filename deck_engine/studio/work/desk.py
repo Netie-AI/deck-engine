@@ -1416,9 +1416,14 @@ def keep_recipe(store: Path, pid: str, rid: str, name: str = "") -> dict:
     d = _dir(store, "projects", pid)
     rd, r = _run(store, pid, rid)
     g, p = _read(rd / "pages.json"), _read(d / "project.json")
-    if not g or g.get("same") or g.get("own") or not g["pages"]:
+    if not g or g.get("same") or not g["pages"]:
         raise Err("这份胶片是照样例或示例做的，它的样例就是做法")
     x = RC.learn(g["pages"], g["style"], RC.files_of(d, p), (_read(d / "facts.json", {}) or {}).get("items") or [], RC.lines_of(d, p), name or r.get("title") or "", g["lang"])
+    if g.get("own"):                                        # a finished example: only when its pages say it all, so that a colleague can use it
+        try:
+            RC.share(x)
+        except RC.RecipeError:
+            raise Err("这份胶片是照样例或示例做的，它的样例就是做法") from None
     return RC.card(RC.save(store, x))
 
 
@@ -1523,7 +1528,7 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
                 main.update(new, facts=facts)
     was = g["style"].get("stage")
     new = next(x for x in SU.draw(4, seed, r.get("request") or "") if x["ground"] != was)
-    ask_keep = _ask_keep(store, pid, str(was or "look"), str(new.get("ground") or "look"), "another look: same words and figures, new visuals")
+    ask_keep = _ask_keep(store, pid, str(was or "look"), str(new.get("ground") or "look"), "换个样子：字和数字不变，换图形和排版" if g["lang"] == "zh" else "another look: same words and figures, new visuals")
     return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, "换了一个样子", [], t0, log, render, seed, new["style"], True), "换了一个样子：内容和数字没有变，图形、排版和配色换了。", ask_keep=ask_keep)
 
 

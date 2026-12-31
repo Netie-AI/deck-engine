@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from .. import connectors, crunch, deck_like, pace, same, sheet_like, spend
 from .. import recipe as RC
 from ... import engine
-from . import desk, hand
+from . import desk, guide, hand
 from . import memory as M
 
 JOBS: dict[str, dict] = {}
@@ -89,6 +89,13 @@ class Keep(BaseModel):
     message: str = Field("", max_length=12)
 
 
+class Step(BaseModel):
+    done: str = Field("", max_length=12)
+    later: str = Field("", max_length=12)
+    off: bool = False
+    at: str | None = Field(None, max_length=16)
+
+
 class Take(BaseModel):
     token: str = Field(max_length=80)
 
@@ -127,7 +134,8 @@ def build(store, pool, render) -> APIRouter:
                 j["result"] = fn(store(), pid, *a, log=lambda m: j.update(say=str(m)), **k)
                 j["state"] = "done"
             except errors as e:
-                err = "；".join(getattr(e, "errors", [])[:3]) or str(e)
+                many = getattr(e, "errors", [])                       # a list of ours; a method of pydantic's error
+                err = "；".join(many[:3] if isinstance(many, list) else []) or str(e)
                 j.update(state="failed", error=err)
                 _fail_chat(pid, chat, err)
             except Exception as e:
@@ -372,6 +380,15 @@ def build(store, pool, render) -> APIRouter:
     def forget(i: str, project: str = ""):
         return {"ok": M.drop(store(), shelf(project), i)}
 
+    # ---- first steps: which levels are done (ids and dates only)
+    @r.get("/api/work/guide")
+    def guide_state():
+        return run(guide.state)
+
+    @r.post("/api/work/guide")
+    def guide_mark(x: Step):
+        return run(guide.mark, x.done, x.later, x.off, x.at)
+
     # ---- examples to try: invented papers and the words to type
     def demos() -> list[dict]:
         out = []
@@ -395,7 +412,7 @@ def build(store, pool, render) -> APIRouter:
             q = t / secrets.token_hex(8)
             shutil.copyfile(f, q)
             try:
-                ids += [a["id"] for a in run(same.add_file, c["pid"], f.name, q)["added"]]
+                ids += [a["id"] for a in run(same.add_file, c["pid"], f.name, q, False)["added"]]
             finally:
                 q.unlink(missing_ok=True)
         return {**c, "say": x["say"], "files": ids}
