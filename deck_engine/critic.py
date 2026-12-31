@@ -23,6 +23,29 @@ BANNED = ["赋能", "极致", "重磅", "行业领先", "颠覆", "打造", "助
 # fill-in instructions left on the page).
 PLACEHOLDER = re.compile(r"\b(TODO|TBD|XXX|lorem ipsum)\b|\?\?\?|【待补】|待填写|待补充|\{\{[^{}]*\}\}"
                          r"|\bclick to (add|edit|enter)\b|单击此处|点击此处(添加|输入|编辑)|此处(输入|填写|添加)|请在此(输入|填写)", re.I)
+# **bold** and ==highlight== are real marks; a leftover pair-half prints as words (page_flaws.mark).
+_MARK_PAIR = ((re.compile(r"\*\*(.+?)\*\*"), r"\1"), (re.compile(r"==(.+?)=="), r"\1"), (re.compile(r"\{\{[^{}]*\}\}"), "x"))
+_MARK_LEFT = re.compile(r"\*\*|==|\{\{|\}\}")
+EMPTY_BLOCKS = {"cards", "kpis", "bullets", "events", "image_cards"}
+
+
+def leftover_mark(s: str) -> str:
+    """The mark a reader would see. Paired **bold** / ==highlight== / {{name}} are not leftovers."""
+    t = s or ""
+    for rx, rep in _MARK_PAIR:
+        t = rx.sub(rep, t)
+    m = _MARK_LEFT.search(t)
+    return m.group(0) if m else ""
+
+
+def empty_block(b: dict) -> bool:
+    """A block that claims to hold items but holds none. A dropped section, not a sparse page."""
+    t = b.get("type")
+    if t in EMPTY_BLOCKS:
+        rows = b.get("rows") or []
+        items = [x for r in rows if isinstance(r, dict) for x in (r.get("items") or [])] if rows else (b.get("items") or [])
+        return not items
+    return t == "table" and not (b.get("rows") or b.get("body"))
 # Patterns that mark generated text in Chinese and English work reports (web study of de-AI guides and
 # real 周报/复盘 decks): staged openers, formula endings, contrast frames, list lead-ins, vague sizes.
 AI_TELLS = [(re.compile(p), why) for p, why in (
@@ -276,8 +299,16 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
                                "msg": f"text in {f.get('where') or f['cls'].split(' ')[0]} shrunk to {f['fit']:.0%}" + ("" if f["ok"] else " and still overflows")})
         # words
         text = " ".join(plain(x) for x in _strings(s))
+        raw = " ".join(x for x in _strings(s) if isinstance(x, str))
+        if hit := leftover_mark(raw):
+            issues.append({"rule": "mark", "severity": "fail",
+                           "msg": f"\"{hit}\" is printed as words; wrap the words as **bold** or ==highlight==, or drop the marks"})
         if PLACEHOLDER.search(text):
             issues.append({"rule": "placeholder", "severity": "fail", "msg": f"placeholder text left in: '{PLACEHOLDER.search(text).group(0)}'"})
+        for b in s.get("blocks") or []:
+            if isinstance(b, dict) and empty_block(b):
+                issues.append({"rule": "empty_block", "severity": "fail",
+                               "msg": f"the {b.get('type')} block has no items; fill it or drop it"})
         for miss in ungrounded.get(i, []):
             issues.append({"rule": "ungrounded", "severity": "fail",
                            "msg": miss.get("text") or "data slide has no SQL result id"})

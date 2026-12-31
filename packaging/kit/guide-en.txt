@@ -1,8 +1,8 @@
-NetieDeck: read me first
+Deck Studio: read me first
 
 1. Install
-1) Unpack the whole zip into one fixed folder, for example D:\NetieDeck. Do not start it from inside the zip.
-2) Double-click NetieDeck.exe. The first start takes about a minute, then your browser opens.
+1) Unpack the whole zip into one fixed folder, for example D:\DeckStudio. Do not start it from inside the zip.
+2) Double-click DeckStudio.exe. The first start takes about a minute, then your browser opens.
 3) The program lives behind an icon next to the clock. To quit, right-click the icon.
 4) If the company computer blocks it, ask IT to allow it. Do not work around it.
 Needs: Windows 10 or 11, with Chrome or Edge.
@@ -15,6 +15,7 @@ Needs: Windows 10 or 11, with Chrome or Edge.
    words and figures stay the same. "Dense" on the card packs every section of your papers onto pages.
 4) Every month the same deck? Press "Save as a recipe" and use it with new papers.
 5) To copy a format, add a finished Word, Excel, PowerPoint or PDF first and say: same format as this sample.
+First time: press Start on First steps. Each light says what you should see. The first four levels need no key.
 
 3. Without a model
 Workbooks, ready-made apps, posters, marked photos, project reviews and every finished example work without a key.

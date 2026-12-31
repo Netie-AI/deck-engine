@@ -1,7 +1,7 @@
-"""NetieDeck without a window: an icon next to the clock, so that nobody closes the studio by accident while it works.
+"""Deck Studio without a window: an icon next to the clock, so that nobody closes the studio by accident while it works.
 
 The icon says how far the work is (its tooltip, and a ring around it). A double click opens the page. Quit asks first when
-something is still being made. A second start opens the page of the one that runs; a newer NetieDeck.exe takes over from an
+something is still being made. A second start opens the page of the one that runs; a newer DeckStudio.exe takes over from an
 older one. Only Windows has this; everything that can be tested without Windows is a plain function.
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ def ask(text: str, yes_no: bool = False) -> bool:
         print(text)
         return True
     import ctypes
-    return ctypes.windll.user32.MessageBoxW(None, text, "NetieDeck", (0x24 if yes_no else 0x40) | 0x10000 | 0x40000) in (1, 6)
+    return ctypes.windll.user32.MessageBoxW(None, text, "Deck Studio", (0x24 if yes_no else 0x40) | 0x10000 | 0x40000) in (1, 6)
 
 
 # ---------------------------------------------------------------- one studio at a time
@@ -88,7 +88,7 @@ def take_over(store: Path, port: int, version: str) -> str:
 
 
 def add_quit(app, token: str, jobs, stop) -> None:
-    """POST /api/quit for the next NetieDeck. It needs the token of run.json, so no web page can call it."""
+    """POST /api/quit for the next Deck Studio. It needs the token of run.json, so no web page can call it."""
     @app.post("/api/quit", include_in_schema=False)
     def quit_(request: Request):
         if not secrets.compare_digest(request.headers.get("x-run-token") or "", token):
@@ -186,7 +186,7 @@ def stay_awake(on: bool) -> None:
 
 
 def run(jobs, stop, log: Path, open_page, looking=lambda: False, alive=lambda: True) -> None:
-    """The icon, until the person quits or the server has stopped (a newer NetieDeck took over). Blocks; the server runs in its own thread."""
+    """The icon, until the person quits or the server has stopped (a newer Deck Studio took over). Blocks; the server runs in its own thread."""
     import pystray
     M = pystray.MenuItem
 
@@ -196,7 +196,7 @@ def run(jobs, stop, log: Path, open_page, looking=lambda: False, alive=lambda: T
             return
         stop()
         icon.stop()
-    icon = pystray.Icon("NetieDeck", picture(None, False), line([], zh()), menu=pystray.Menu(
+    icon = pystray.Icon("Deck Studio", picture(None, False), line([], zh()), menu=pystray.Menu(
         M(T("Open Deck Studio", "打开 Deck Studio"), lambda *_: open_page(), default=True),
         M(lambda _: line(jobs(), zh()), None, enabled=False),
         pystray.Menu.SEPARATOR,

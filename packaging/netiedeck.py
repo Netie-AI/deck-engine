@@ -1,4 +1,4 @@
-"""NetieDeck: Deck Studio as one Windows program. Double-click, the studio opens in the browser.
+"""Deck Studio as one Windows program. Double-click, the studio opens in the browser.
 
 - Binds 127.0.0.1 only (law 3). A second double-click opens the running studio instead of a second copy.
 - Uses the Chrome or Edge already on the computer to render; nothing is downloaded.
@@ -7,8 +7,8 @@
   What it prints is in %USERPROFILE%\\.deck-studio\\netiedeck.log. Decks and settings stay in %USERPROFILE%\\.deck-studio.
 - Films need ffmpeg: it is fetched once in the background, 31 MB (media_engine/getff.py).
 
-NetieDeck.exe --merge D:\\back   owner: every give-back zip under that folder becomes one cases-pack for everyone
-NetieDeck.exe --selftest   start the app in memory, check its pages, render a 2-slide deck to PPTX, exit 0 when all good
+DeckStudio.exe --merge D:\\back   owner: every give-back zip under that folder becomes one cases-pack for everyone
+DeckStudio.exe --selftest   start the app in memory, check its pages, render a 2-slide deck to PPTX, exit 0 when all good
                            (what it says is in selftest.txt in the folder it was started from)
 """
 from __future__ import annotations
@@ -222,7 +222,7 @@ def selftest() -> int:
     assert made["slides"] >= 15 and not made["report"]["fails"], f"project deck: {made['report']['fails'][:3]}"
     assert c.get("/cases/").status_code == 200 and "教它一种新的胶片" in c.get("/cases/").text
     print(f"OK project deck: {made['slides']} slides from invented papers, layout checks passed")
-    print(f"OK NetieDeck: {len(info['packs'])} packs, providers page ok, rendered {pptx.name} "
+    print(f"OK Deck Studio: {len(info['packs'])} packs, providers page ok, rendered {pptx.name} "
           f"({pptx.stat().st_size // 1024} KB, {len(rep.get('slides', []))} slides, fails {rep.get('fails', '?')})")
     return 0
 
@@ -246,14 +246,14 @@ def _site_config():
 
 
 def _self_update():
-    """A newer signed NetieDeck.exe on the company server is swapped in for the next start (never blocks the start)."""
+    """A newer signed DeckStudio.exe on the company server is swapped in for the next start (never blocks the start)."""
     if not getattr(sys, "frozen", False) or not os.environ.get("DECK_STUDIO_KB_PACK_URL"):
         return
     try:
         from deck_engine.studio import kb_pack
         r = kb_pack.app_update(Path(sys.executable), kb_pack.build_version())
         if r.get("changed"):
-            print(f"NetieDeck {r['version']} downloaded. It starts next time you open NetieDeck.")
+            print(f"Deck Studio {r['version']} downloaded. It starts next time you open Deck Studio.")
     except Exception as e:  # offline or a bad download: keep working on this version
         print(f"App update skipped: {type(e).__name__}")
 
@@ -268,7 +268,7 @@ def main() -> int:
         from deck_engine.studio.dsh_plugin.install import main as dsh_main
         extra = [x for x in sys.argv[1:] if x != "--dsh-install"]
         return dsh_main(["install", *extra])
-    ap = argparse.ArgumentParser(prog="NetieDeck")
+    ap = argparse.ArgumentParser(prog="DeckStudio")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--merge", metavar="FOLDER", help="owner: merge the zips colleagues gave back into a new cases-pack")
     ap.add_argument("--port", type=int)
@@ -314,14 +314,14 @@ def main() -> int:
             what = tray.take_over(store, port, version if FROZEN else "dev")
             if what == "old":
                 _splash_off()
-                tray.ask(tray.T("An older NetieDeck is still open. Close its black window first, then press OK.", "还开着一个旧版 NetieDeck。请先关掉它的黑色窗口，再点确定。"))
+                tray.ask(tray.T("An older Deck Studio is still open. Close its black window first, then press OK.", "还开着一个旧版 Deck Studio。请先关掉它的黑色窗口，再点确定。"))
                 time.sleep(1)
                 what = "open" if _studio_at(port) else "start"
             if what != "start":
                 print(f"Deck Studio is already running: http://127.0.0.1:{port}/")
                 _splash_off()
                 if what == "busy":
-                    tray.ask(tray.T("The older NetieDeck is still making something. Open this one again when it is done.", "旧版 NetieDeck 还在做东西。等它做完，再打开这个新版。"))
+                    tray.ask(tray.T("The older Deck Studio is still making something. Open this one again when it is done.", "旧版 Deck Studio 还在做东西。等它做完，再打开这个新版。"))
                 if not a.no_browser:
                     page(port)
                 time.sleep(2)
@@ -334,7 +334,7 @@ def main() -> int:
         return 1
     _self_update()
     os.environ.setdefault("DECK_STUDIO_GET_FFMPEG", "1" if FROZEN else "0")
-    print(f"NetieDeck {version}: Deck Studio on http://127.0.0.1:{port}/")
+    print(f"Deck Studio {version}: Deck Studio on http://127.0.0.1:{port}/")
     if os.environ.get("DECK_STUDIO_KB_PACK_URL"):
         print(f"Shared templates: kept up to date from {os.environ['DECK_STUDIO_KB_PACK_URL']}")
     else:

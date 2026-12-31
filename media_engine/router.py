@@ -128,7 +128,7 @@ def info():
 
 @router.post("/api/media/ffmpeg")
 def get_ffmpeg():
-    """Fetch ffmpeg now (it also comes by itself after NetieDeck.exe opens)."""
+    """Fetch ffmpeg now (it also comes by itself after DeckStudio.exe opens)."""
     j = getff.job(deck)
     return {"job": j["id"] if j else None, "ffmpeg": bool(film.ffmpeg())}
 

@@ -142,7 +142,7 @@
       p.append(choice(L("Language", "语言"), [["zh", "中文"], ["en", "English"]], lang, (v) => { said = v; put("ds-lang", v); close(); if (english) return location.reload(); mount(); dispatchEvent(new CustomEvent("ds-lang", { detail: v })); }),
         choice(L("Look", "外观"), [["light", L("Light", "浅色")], ["auto", L("System", "跟随系统")], ["dark", L("Dark", "深色")]], () => get("ds-theme") || "auto", setTheme));
       const a = el("a", "", L("Connect a model", "连接模型")); a.href = "/#/connect"; a.onclick = close; p.append(a);
-      const u = el("a", "", L("Usage", "用量")); u.href = "/#/usage"; u.onclick = close; p.append(u); };
+      const u = el("a", "", L("Usage", "用量")); u.href = "/#/usage"; u.dataset.guide = "usage"; u.onclick = close; p.append(u); };
     r.append(btn, more); f.append(r); paint(); return f;
   }
   /** Puts the shell into a page that has <nav class="engines">. */

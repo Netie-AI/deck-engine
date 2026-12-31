@@ -1,14 +1,14 @@
 # Offline handoff (VPN laptop, Ascend only)
 
-Take a built NetieDeck.exe and its kit onto a company laptop that can reach only the Huawei Ascend
+Take a built DeckStudio.exe and its kit onto a company laptop that can reach only the Huawei Ascend
 Model Plaza. No internet, no Gemini, no Cursor, no Tailscale, no bridge to the public net.
 
 ## What you copy
 
 From the machine that built the kit (USB, NAS share on the intranet, or a folder already on the laptop):
 
-1. `NetieDeck.exe`
-2. `NetieDeck-Kit.zip` from `python packaging/make_kit.py --exe NetieDeck.exe [--templates SEED] -o NetieDeck-Kit.zip`
+1. `DeckStudio.exe`
+2. `DeckStudio-Kit.zip` from `python packaging/make_kit.py --exe DeckStudio.exe [--templates SEED] -o DeckStudio-Kit.zip`
 
 KB-derived templates (`--templates`, from `kb_polish export` or `kb_structure`) stay colleague-only.
 They are not in git. A kit without `--templates` still runs; it uses the built-in looks.
@@ -38,7 +38,7 @@ set `DECK_STUDIO_LLM_BASE_URL` to a public host. Do not set `GEMINI_API_KEY`, `D
 In the folder that holds the exe:
 
 ```
-NetieDeck.exe --selftest
+DeckStudio.exe --selftest
 ```
 
 It writes `selftest.txt` there. Exit 0 means the exe, the front page, skills, playbook and a 2-slide
@@ -46,7 +46,7 @@ PPTX are intact. It does not call the plaza.
 
 ## Smoke run (Ascend)
 
-1. Start `NetieDeck.exe`. The tray opens `http://127.0.0.1:8795/` (or the next free port in 8795-8814).
+1. Start `DeckStudio.exe`. The tray opens `http://127.0.0.1:8795/` (or the next free port in 8795-8814).
 2. Connections: Ascend is active. A failed plaza ping is a plaza or VPN problem, not a missing internet path.
 3. New chat. Drop the invented papers from the kit (or any mix of Word, PDF, pictures, Excel). Do not pick a mode.
 4. Type one line (for example a weekly report or a DTRb). Accept the card.

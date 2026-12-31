@@ -365,7 +365,7 @@ User guide: `python docs/guide/build.py` (zh and en, invented data, pictures in 
   (docs/KB-BUNDLE.md). Runs where the files are, in time-boxed resumable runs (`--budget`).
 - `studio/kb_pack.py` shares the KB with every user (docs/KB-DISTRIBUTION.md): de-identified pages only (no text,
   no file names, no photos), leak gate over every part, ed25519-signed versioned releases, delta by content hash,
-  served as static files from the company server (`deploy/kb-server/`). The studio and NetieDeck.exe update at start
+  served as static files from the company server (`deploy/kb-server/`). The studio and DeckStudio.exe update at start
   and daily, import `kb-pack-*.zip` found on disk, and the exe swaps in a newer signed build.
 - `studio/kb_deck.py` rebuilds a bound deck on KB templates (pick by slot fit, fill every slot, native
   blocks in the template's chart and table slots, `fill_native` for the editable slide).

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "deck_engine/studio/static"
 G = json.loads((STATIC / "guide.json").read_text("utf-8"))
 STEPS = [(x["id"], i, s) for x in G["levels"] for i, s in enumerate(x["steps"])]
-PAGES = "\n".join((STATIC / f).read_text("utf-8") for f in ("work.js", "shell.js", "connect.js"))
+PAGES = "\n".join((STATIC / f).read_text("utf-8") for f in ("work.js", "shell.js", "connect.js", "usage.js", "knowledge.js", "edit/edit.js", "walk.js"))
 
 
 def lit(s: dict) -> set[str]:
@@ -30,6 +30,40 @@ def on_a_control(name: str) -> bool:
     if name.startswith("tab-"):
         return '"data-guide": "tab-" + k' in PAGES and re.search(rf"\bT = \{{[^\n]*\b{name[4:]}: ", PAGES) is not None
     return f'"data-guide": "{name}"' in PAGES or f'dataset.guide = "{name}"' in PAGES
+
+
+def test_a_model_level_does_not_open_edit_when_there_is_no_key():
+    """Without a key, First steps used to send him to /edit/ with no file and hang there (own level)."""
+    js = (STATIC / "guide.js").read_text("utf-8")
+    i = js.index("function elsewhere")
+    assert "s.model && !ready()" in js[i:js.index("function park")]
+    extras = js[js.index("function extras"):js.index("const last")]
+    assert "step(cur.l.steps.length)" in extras
+
+
+def test_the_look_step_names_the_sample_figures():
+    """The owner can tell whether the finished example is right: the numbers sit in the light, not only in a file."""
+    exp = json.loads((ROOT / "examples/walkthrough/expected.json").read_text("utf-8"))
+    look = next(x for x in G["levels"] if x["id"] == "look")
+    text = look["steps"][-1]["expect"]["zh"] + look["steps"][-1]["expect"]["en"]
+    assert all(f in text for f in exp["deck"]["figures"])
+    own = next(x for x in G["levels"] if x["id"] == "own")
+    assert own["model"] and all(s.get("model") and s.get("bare") for s in own["steps"])
+    assert [x["id"] for x in G["levels"][:4]] == ["look", "change", "take", "project"]
+    assert all(not x.get("model") for x in G["levels"][:4])
+    src = (STATIC / "edit/edit.js").read_text("utf-8")
+    assert '"data-guide": "put-back"' in src and "fromChat" in src
+    html = (STATIC / "edit.html").read_text("utf-8") + (STATIC / "knowledge.html").read_text("utf-8")
+    assert "walk.js" in html and "guide.css" in html
+
+
+def test_put_back_stays_beside_download_on_a_phone():
+    """On 390px Put it back sat off-screen to the left of sticky Download."""
+    js = (STATIC / "edit/edit.js").read_text("utf-8")
+    css = (STATIC / "edit/edit.css").read_text("utf-8")
+    assert 'class: "e-end"' in js
+    phone = css.split("@media (max-width:720px)")[1]
+    assert ".e-end" in phone and "sticky" in phone
 
 
 def test_every_control_a_step_uses_is_there():
@@ -193,7 +227,7 @@ def test_all_levels_can_be_played_without_a_key(site, size, lang):
     pg.click(".gd-hello .btn.primary")
     said = play(pg, lambda p, _: p.url.endswith("#/first") and p.query_selector(".gd-last"))
     x = state(pg)
-    assert set(x["done"]) == {"look", "change", "take", "project"} and set(x["later"]) == {"key", "same"} and x["at"] == ""      # what needs a key is not ticked
+    assert set(x["done"]) == {"look", "change", "take", "project"} and set(x["later"]) == {"key", "same", "own"} and x["at"] == ""      # what needs a key is not ticked
     assert len(said) >= 30 and pg.locator(".gd-list .gd-no.on").count() == 4 and pg.locator(".gd-last button").count() == 3 and not pg.faults
     home = pg.evaluate("fetch('/api/work').then((r) => r.json())")
     assert len(home["projects"]) == 1 and len(home["recipes"]) == 1                        # done for real, not clicked through
@@ -212,7 +246,7 @@ def test_leave_in_the_middle_and_go_on(site):
     new = site()                                                  # another browser: only the store remembers
     assert not new.locator(".gd-hello:not([hidden])").count()     # he has begun: the card does not come back
     new.wait_for_selector(".sh-first")
-    assert "1/6" in new.inner_text(".sh-first")
+    assert "1/7" in new.inner_text(".sh-first")
     new.click(".sh-first")
     new.click(".gd-list .btn.primary")
     new.wait_for_selector(".gd-hole")

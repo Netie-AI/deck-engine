@@ -1,6 +1,6 @@
 # Project decks: papers in, the team's own deck out
 
-Page `/cases/` in the studio and in NetieDeck.exe. Everything runs and stays on the user's computer. No model is needed;
+Page `/cases/` in the studio and in DeckStudio.exe. Everything runs and stays on the user's computer. No model is needed;
 with an allowed one (`INTAKE_PROVIDERS`, default ascend) it finds more and rewords old sentences.
 
 ## What a person does

@@ -686,7 +686,7 @@ def test_pack_drops_dotdot_src_and_sqlite_uri(isolated):
 
 
 def test_studio_starts_without_loading_variation(tmp_path, monkeypatch):
-    """NetieDeck --selftest builds the app first. learnkit must not import variation then."""
+    """DeckStudio --selftest builds the app first. learnkit must not import variation then."""
     import sys
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
     monkeypatch.setenv("DECK_STUDIO_ENV", "off")

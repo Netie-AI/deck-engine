@@ -133,7 +133,7 @@ def body() -> list:
 
 
 def spec() -> dict:
-    return {"kind": "doc", "meta": {"lang": "zh", "title": TITLE, "short_title": TITLE, "subtitle": "海报、图片、视频、配音 / Posters, pictures, clips, voice", "org": "NetieDeck", "date": "2026-12",
+    return {"kind": "doc", "meta": {"lang": "zh", "title": TITLE, "short_title": TITLE, "subtitle": "海报、图片、视频、配音 / Posters, pictures, clips, voice", "org": "Deck Studio", "date": "2026-12",
                                     "source": "图中内容为虚构示例 / Invented examples"}, "style": {"pack": "memo"}, "body": body()}
 
 

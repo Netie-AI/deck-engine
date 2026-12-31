@@ -1,5 +1,5 @@
-"""Starts the built NetieDeck.exe the way a person does and uses it: no window, an icon, the film tool fetched by itself, a film
-with a measured time left, a second start that opens the first, and a clean stop. Windows CI runs it: python packaging/try_exe.py dist/NetieDeck.exe
+"""Starts the built DeckStudio.exe the way a person does and uses it: no window, an icon, the film tool fetched by itself, a film
+with a measured time left, a second start that opens the first, and a clean stop. Windows CI runs it: python packaging/try_exe.py dist/DeckStudio.exe
 """
 from __future__ import annotations
 

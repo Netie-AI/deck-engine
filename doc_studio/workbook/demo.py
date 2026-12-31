@@ -107,7 +107,7 @@ README = """表格和看板 演示包（数据全部虚构）
   .html 双击用浏览器打开，不用联网
 
 二、现场做一遍（大约 5 分钟）
-  1. 打开 NetieDeck.exe，或者在 deck-engine 文件夹里运行：python -m deck_engine studio --open
+  1. 打开 DeckStudio.exe，或者在 deck-engine 文件夹里运行：python -m deck_engine studio --open
   2. 浏览器进入 http://127.0.0.1:8795/doc/workbook/
   3. 点「示例」里的任何一个，文件和要求自动放好
   4. 点「读文件，问清楚」，回答几句，点「开始做」

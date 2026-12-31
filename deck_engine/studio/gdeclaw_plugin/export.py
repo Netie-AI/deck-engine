@@ -32,9 +32,10 @@ echo Installing to %DEST%
 if exist "%DEST%" rmdir /s /q "%DEST%"
 xcopy /e /i /q /y "%PACK%plugin\deck-studio" "%DEST%" >nul || goto fail
 echo.
-set "EXE=%USERPROFILE%\Downloads\NetieDeck.exe"
-if not exist "%EXE%" set /p "EXE=Full path of NetieDeck.exe (download it from kb.netie.ai first): "
-if not exist "%EXE%" echo NetieDeck.exe not found. Install it, then run this again. & goto fail
+set "EXE=%USERPROFILE%\Downloads\DeckStudio.exe"
+if not exist "%EXE%" set "EXE=%USERPROFILE%\Downloads\NetieDeck.exe"
+if not exist "%EXE%" set /p "EXE=Full path of DeckStudio.exe (download it from kb.netie.ai first): "
+if not exist "%EXE%" echo DeckStudio.exe not found. Install it, then run this again. & goto fail
 > "%DEST%\engine.json" echo {"exe": "%EXE:\=\\%"}
 echo.
 set /p "KEY=Upload key from kb.netie.ai account page (kbk_..., Enter to skip): "
@@ -62,7 +63,7 @@ README_ZH = """# Netie Claw Pack 安装说明
 以及团队资料库的脱敏文本 (kb/ 文件夹)。不含任何原文件。
 
 ## 一键安装 (推荐, 约 3 分钟)
-1. 先在 kb.netie.ai 的 下载工具 页下载 NetieDeck.exe, 放在 下载 文件夹。
+1. 先在 kb.netie.ai 的 下载工具 页下载 DeckStudio.exe, 放在 下载 文件夹。
 2. 在 kb.netie.ai 登录, 账户 页点 生成新钥匙, 复制 kbk_ 开头的钥匙。
 3. 解压本包, 双击 claw 文件夹里的 install-claw.cmd, 按提示粘贴钥匙。
 4. 重启 GDE Claw, 点窗口里的 Deck。

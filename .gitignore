@@ -23,10 +23,11 @@ assets/huawei-refs/**
 assets/project-review-refs/
 assets/launcher/
 
-# NetieDeck build output (packaging/build.sh)
+# Deck Studio build output (packaging/build.sh). Old NetieDeck.spec still ignored.
 /build/
 /dist/
 /NetieDeck.spec
+/DeckStudio.spec
 
 # battle test: company files and results never enter git
 battletest/drop/*

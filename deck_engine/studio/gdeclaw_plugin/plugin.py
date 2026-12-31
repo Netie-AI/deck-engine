@@ -46,7 +46,7 @@ def _engine_cfg() -> dict:
 
 
 def engine_exe() -> Path | None:
-    """NetieDeck.exe, for colleagues who have the program and no source checkout."""
+    """DeckStudio.exe (or an old NetieDeck.exe still on disk), for colleagues who have the program and no source checkout."""
     raw = (os.environ.get("NETIEDECK_EXE") or str(_engine_cfg().get("exe") or "")).strip()
     return Path(raw) if raw else None
 
@@ -86,12 +86,12 @@ def ensure_studio() -> dict:
     root = engine_root()
     py = root / ".venv" / "Scripts" / "python.exe"
     exe = engine_exe()
-    if not py.is_file() and exe and exe.name.lower() == "netiedeck.exe" and exe.is_file():
+    if not py.is_file() and exe and exe.name.lower() in ("deckstudio.exe", "netiedeck.exe") and exe.is_file():
         subprocess.Popen([str(exe), "--port", str(PORT), "--no-browser"], cwd=str(exe.parent), close_fds=True)
-        return {"up": False, "started": True, "url": url, "via": "NetieDeck.exe"}
+        return {"up": False, "started": True, "url": url, "via": exe.name}
     if py.name.lower() != "python.exe" or not py.is_file():
         return {"up": False, "started": False, "url": url,
-                "error": "Deck Studio is not installed: no deck-engine .venv and no NetieDeck.exe"}
+                "error": "Deck Studio is not installed: no deck-engine .venv and no DeckStudio.exe"}
     subprocess.Popen(
         [str(py), "-m", "deck_engine", "studio", "--port", str(PORT)],
         cwd=str(root),
@@ -303,7 +303,7 @@ def _write_kb(url: str, key: str, env_file: Path | None = None) -> Path:
 def install(home: Path | None = None, pack: Path | None = None, exe: Path | None = None,
             kb_url: str = "", kb_key: str = "", env_file: Path | None = None) -> Path:
     """Copy this plugin into the Claw home and, from an unzipped NetieClawPack (its claw/ folder), every skill
-    and style. Writes engine.json (repo root or NetieDeck.exe) and, when given, the KB link for the studio."""
+    and style. Writes engine.json (repo root or DeckStudio.exe) and, when given, the KB link for the studio."""
     root = repo_root_from(HERE / "plugin.py")
     dest = (home or Path.home() / ".gdeclaw") / "plugins" / "deck-studio"
     dest.mkdir(parents=True, exist_ok=True)
@@ -348,7 +348,7 @@ def main(argv=None) -> int:
     import argparse
     ap = argparse.ArgumentParser(description="Install Deck Studio, the team skills and styles into GDE Claw")
     ap.add_argument("--pack", help="the claw folder of an unzipped NetieClawPack.zip")
-    ap.add_argument("--exe", help="NetieDeck.exe, when there is no deck-engine checkout")
+    ap.add_argument("--exe", help="DeckStudio.exe, when there is no deck-engine checkout")
     ap.add_argument("--kb-url", default="", help="https://kb.netie.ai")
     ap.add_argument("--kb-key", default="", help="kbk_... from the kb.netie.ai account page")
     a = ap.parse_args(argv)

@@ -1,9 +1,9 @@
 """ffmpeg, fetched once in the background after the studio has opened. Films and moving posters need it, nothing else does.
 
-It is not inside NetieDeck.exe: 88 MB unpacked at every start for something many people never use, and it is GPL, so it
+It is not inside DeckStudio.exe: 88 MB unpacked at every start for something many people never use, and it is GPL, so it
 comes from its own publisher (the imageio-ffmpeg package) and is run as a separate program. The file is pinned by size and
 sha256: any mirror may serve it, and a file that is not exactly that one is thrown away. It lands in <store>/tools, needs no
-admin rights, and is fetched again only when it is gone. Offline: put the .whl next to NetieDeck.exe or in Downloads.
+admin rights, and is fetched again only when it is gone. Offline: put the .whl next to DeckStudio.exe or in Downloads.
 """
 from __future__ import annotations
 

@@ -7,13 +7,13 @@ shows a name, a customer or a page of the original content. Code: `deck_engine/s
 ## The picture
 
 ```
-owner laptop (MSI)                         company server (intranet only)          every user (NetieDeck.exe)
+owner laptop (MSI)                         company server (intranet only)          every user (DeckStudio.exe)
 originals + full KB                        static files, nginx                     ~/.deck-studio/kb/shared
   kb_extract  -> ~/.deck-studio/kb    -->   latest.json                       -->   on start, then daily:
   kb_pack build (scrub, gate, sign)         releases/<version>/manifest+sig         read latest.json
   kb_pack publish -> copy to server         objects/<sha256>.<ext> (immutable)      fetch only new objects
-                                            app/NetieDeck.exe + signed app.json     check signature + sha256
-originals never leave this machine          NetieDeck.exe, netiedeck.json           switch in one rename
+                                            app/DeckStudio.exe + signed app.json    check signature + sha256
+originals never leave this machine          DeckStudio.exe, netiedeck.json          switch in one rename
 ```
 
 Three things move, all signed by one key that only the owner holds:
@@ -21,7 +21,7 @@ Three things move, all signed by one key that only the owner holds:
 1. **KB pack**: blank page pictures, editable blank slides, slot specs. Versioned `YYYY.MM.DD-N`.
 2. **Delta**: a release lists every object by sha256; a client downloads only the objects it lacks. The same is
    available as a zip (`kb-pack-<old>-to-<new>.zip`) for machines with no network to the server.
-3. **The app**: a new `NetieDeck.exe` with a signed `app.json`; the running exe swaps it in for the next start.
+3. **The app**: a new `DeckStudio.exe` with a signed `app.json`; the running exe swaps it in for the next start.
 
 ## What a shared page keeps and loses
 
@@ -90,22 +90,22 @@ python -m deck_engine.studio.kb_pack publish --release D:\kb-releases\2026.12.15
 python -m deck_engine.studio.kb_pack verify-site --site \\192.168.1.20\netie-kb
 ```
 
-## Publish a new NetieDeck.exe
+## Publish a new DeckStudio.exe
 
-CI builds it (`.github/workflows/netiedeck.yml`, artifact `NetieDeck`), with its version stamped in
+CI builds it (`.github/workflows/netiedeck.yml`, artifact `DeckStudio`), with its version stamped in
 `deck_engine/build_info.json`. Then:
 ```
-python -m deck_engine.studio.kb_pack publish-app --exe NetieDeck.exe --site \\192.168.1.20\netie-kb --key %USERPROFILE%\.deck-studio\kb-pack.key --version 2026.12.15.0930
+python -m deck_engine.studio.kb_pack publish-app --exe DeckStudio.exe --site \\192.168.1.20\netie-kb --key %USERPROFILE%\.deck-studio\kb-pack.key --version 2026.12.15.0930
 ```
 Use the version from the exe's `build_info.json`. Running copies download it on their next start, check the
 signature and sha256, and use it from the start after.
 
 ## Onboard a user
 
-1. Put `netiedeck.json` next to `NetieDeck.exe` on the server (from `netiedeck.example.json`): the server URL and
+1. Put `netiedeck.json` next to `DeckStudio.exe` on the server (from `netiedeck.example.json`): the server URL and
    the public key (the `pub` value in any `releases/<version>/manifest.sig`). Pinning the key here means a pack
    signed by anyone else is refused, even on the first run.
-2. The user downloads both files into one folder and opens `NetieDeck.exe`. On start it imports any
+2. The user downloads both files into one folder and opens `DeckStudio.exe`. On start it imports any
    `kb-pack-*.zip` it finds next to the exe, in Downloads or on the Desktop, then asks the server.
 3. Offline machines: copy `kb-pack-<version>-full.zip` (and later the delta zips) next to the exe.
 4. Check: `GET http://127.0.0.1:<port>/api/kb/pack` shows the version; the template picker lists `shared` pages.
