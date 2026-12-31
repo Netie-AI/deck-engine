@@ -1067,7 +1067,7 @@ class KeyIn(BaseModel):
 
 class ConnectIn(BaseModel):
     base: str = Field("", max_length=300)
-    keys: dict[str, str] = Field(default_factory=dict, max_length=4)       # slot -> key; only the ones typed now
+    keys: dict[str, str] = Field(default_factory=dict, max_length=4)       # box (free, def, max) -> key; only the ones typed now
     paste: str = Field("", max_length=12000)                               # one or several plaza keys without a label
     proxy: bool | None = None
 
