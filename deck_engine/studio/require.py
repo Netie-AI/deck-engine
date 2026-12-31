@@ -49,7 +49,8 @@ def _split_terms(text: str) -> list[str]:
     return [p.strip() for p in re.split(r"[、,，/]|和|与", text or "") if 0 < len(p.strip()) < 20]
 
 
-def _parse_rules(request: str) -> dict:
+def parse(request: str) -> dict:
+    """What the request asks for in so many words: steps, columns, pages, formats, bans."""
     t = request or ""
     named = []
     stop = re.compile(r"^(用|再给|列|不要|每行|Excel|excel)")
@@ -94,48 +95,6 @@ def _parse_rules(request: str) -> dict:
         "terms": named[:] + [c for c in cols if c not in named],
         "raw": t,
     }
-
-
-def parse(request: str, ask=None) -> dict:
-    """Named steps and xlsx columns. Rules first; a model answer is kept only when every named term is in it."""
-    rules = _parse_rules(request)
-    if ask is None:
-        return rules
-    from . import ask_schema
-    prompt = (
-        "Read the user request. Return the named steps and the Excel columns.\n"
-        + (request or "") + "\n" + ask_schema.prompt_of("request")
-    )
-    try:
-        raw = ask("Parse the request into JSON. Do not invent steps or columns.", prompt, "request")
-    except TypeError:
-        try:
-            raw = ask("Parse the request into JSON. Do not invent steps or columns.", prompt, "request", None)
-        except Exception:
-            return rules
-    except Exception:
-        return rules
-    got = ask_schema.unwrap(raw, "request")
-    if not isinstance(got, dict):
-        return rules
-    named = [str(x).strip() for x in (got.get("named") or []) if str(x).strip()]
-    cols = [str(x).strip() for x in (got.get("xlsx_cols") or []) if str(x).strip()]
-    blob = " ".join(named + cols)
-    missing = [t for t in (rules.get("named") or []) + (rules.get("xlsx_cols") or []) if t and t not in blob]
-    if missing:
-        named = list(dict.fromkeys(named + [t for t in rules["named"] if t not in named]))
-        cols = list(dict.fromkeys(cols + [t for t in rules["xlsx_cols"] if t not in cols]))
-        blob = " ".join(named + cols)
-        missing = [t for t in (rules.get("named") or []) + (rules.get("xlsx_cols") or []) if t and t not in blob]
-        if missing:
-            return rules
-    out = dict(rules)
-    if named:
-        out["named"] = named
-    if cols:
-        out["xlsx_cols"] = cols
-    out["terms"] = list(dict.fromkeys((out.get("named") or []) + (out.get("xlsx_cols") or [])))
-    return out
 
 
 def _pptx_shapes(shapes):
@@ -239,36 +198,6 @@ def check(text: str, req: dict, names: list[str] | None = None, produced: list[s
         if "Excel was asked for and was not made" not in fails:
             fails.append("Excel was asked for and was not made")
     return fails
-
-
-def check_pages(pages: list[str], req: dict) -> list[str]:
-    """Each named step sits on the slides. A step missing from every page is a fail."""
-    fails = []
-    blob = "\n".join(pages or [])
-    for step in req.get("named") or []:
-        if not step:
-            continue
-        hits = [i for i, p in enumerate(pages or [], 1) if step in (p or "")]
-        if not hits:
-            fails.append(f"step {step} missing from every page")
-        elif req.get("step_pages") and isinstance(req.get("step_pages"), dict):
-            want = req["step_pages"].get(step)
-            if want and want not in hits:
-                fails.append(f"step {step} missing from page {want}")
-    for i, page in enumerate(pages or [], 1):
-        if re.search(r"模板旧句|请在此填写|此处原是样例", page or ""):
-            fails.append(f"page {i} leftover template sentence")
-    if req.get("named") and not blob:
-        fails.append("no page text")
-    return fails
-
-
-def quarter_of(iso: str) -> str:
-    m = re.match(r"(20\d{2})-(\d{2})", iso or "")
-    if not m:
-        return iso or ""
-    q = (int(m.group(2)) - 1) // 3 + 1
-    return f"{m.group(1)}年{q}季度"
 
 
 def facts_xlsx(facts: list[dict], title: str = "Facts") -> bytes:

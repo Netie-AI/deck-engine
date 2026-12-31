@@ -15,7 +15,7 @@ import secrets
 from collections.abc import Callable
 from types import SimpleNamespace
 
-from . import same_map
+from . import page_flaws, same_map
 from .deck_like import EMU, A, Sample, _side, height, width
 
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -53,6 +53,7 @@ def _text(p) -> str:
 
 def _write(p, text: str) -> None:
     """New words in the runs a paragraph has. A bold name before a colon stays the bold name."""
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)          # what is bold is decided by the runs that are there, stars are no words
     runs = p.findall(A + "r")
     for x in [*p.findall(A + "br"), *p.findall(A + "fld")]:
         p.remove(x)
@@ -274,6 +275,9 @@ class Hand:
                         out[(n, "tall", x.was[0][:16])] = (q[3] - x.rect[3], f"\"{x.was[0][:16]}\" needs {q[3]:.0f} pt and has {x.rect[3]:.0f}")
                     if q[2] > x.rect[2] + 4 and x.shape.text_frame._txBody.find(A + "bodyPr").get("wrap") == "none":
                         out[(n, "wide", x.was[0][:16])] = (q[2] - x.rect[2], f"\"{x.was[0][:16]}\" is {q[2]:.0f} pt wide in a box of {x.rect[2]:.0f}")
+        for f in page_flaws.flaws(self.blob):
+            if f["kind"] != "hollow":
+                out[(f["page"], *f["key"])] = (99, f"\"{f['words'][:16]}\": {f['why']}")
         return out
 
 
@@ -300,10 +304,10 @@ def _need(x, i: int) -> float:
 
 
 def _settle(d: Hand, x) -> None:
-    """Rows give back the air they do not need, so the table ends where it ended or at least on the page."""
+    """Rows give back the air they do not need, so the table ends on the page."""
     rows = list(x.shape.table.rows)
     need, have = [_need(x, i) for i in range(len(rows))], [r.height / EMU for r in rows]
-    room = max(x.rect[3], min(d.s.H * .985 - x.rect[1], sum(have)))
+    room = min(d.s.H * .985 - x.rect[1], max(x.rect[3], sum(have)))
     want = [max(n, h) for n, h in zip(need, have, strict=True)]
     if rows and rows[0]._tr.find(f"{A}tc/{A}tcPr/{A}noFill") is not None:      # arrows are drawn behind this head: it keeps its height
         need[0] = want[0]
@@ -500,6 +504,7 @@ def row(d: Hand, page, do, at, cells=None):
                 nx.attrib.pop("vMerge", None)
                 nx.set("rowSpan", str(int(tc.get("rowSpan")) - 1))
                 nx.replace(nx.find(A + "txBody"), copy.deepcopy(tc.find(A + "txBody")))
+                _look_of(nx, tc)
         tr.getparent().remove(tr)
         told = f"去掉了「{at}」这一行" if d.lang == "zh" else f"the row \"{at}\" is gone"
     elif do in ("add", "set"):
@@ -519,7 +524,8 @@ def row(d: Hand, page, do, at, cells=None):
                         raise HandError(f"a new group has to follow the last row of \"{_text_of(o)[:20]}\"")
                     tc.attrib.pop("rowSpan", None)
                     if own:
-                        tc.attrib.pop("vMerge", None)
+                        if tc.attrib.pop("vMerge", None):
+                            _look_of(tc, o)
                         if not _paras(tc.find(A + "txBody")):
                             tc.replace(tc.find(A + "txBody"), copy.deepcopy(o.find(A + "txBody")))
                     else:
@@ -540,6 +546,14 @@ def row(d: Hand, page, do, at, cells=None):
         raise HandError("do: add, set or drop")
     _settle(d, x)
     return told
+
+
+def _look_of(tc, seen) -> None:
+    """A cell that was covered by the one above it has a fill and lines nobody ever saw: it takes those of a cell that was seen."""
+    for old in tc.findall(A + "tcPr"):
+        tc.remove(old)
+    if (new := seen.find(A + "tcPr")) is not None:
+        tc.append(copy.deepcopy(new))
 
 
 def _text_of(tc) -> str:
@@ -690,6 +704,64 @@ def lane(d: Hand, page, do, name, after="", take=None, cards=None, below=None):
     return f"加了一列「{name}」" if d.lang == "zh" else f"new lane \"{name}\""
 
 
+def most_cards(lanes: list[dict], name: float = 0) -> int:
+    """How many cards may stand side by side and still have six characters on a line, and a name of this many characters over them."""
+    x, right = min(q["x"] for q in lanes), max(q["x"] + q["w"] for q in lanes)
+    z = max(max(k["size"] for k in c["body"].looks.values()) for q in lanes for c in q["cards"])
+    big = max(max(k["size"] for k in c["name"].looks.values()) for q in lanes for c in q["cards"])
+    return int((right - x) * .94 // max(NARROW, 6.2 * z + 8, name * big * .95 + 1))
+
+
+def relane(d: Hand, page: int, counts: list[int]) -> None:
+    """The lanes of a page as many as the matter has, each with as many cards: before anything is written. The words are still the sample's."""
+    lanes = d.lanes(page)
+    if not lanes or [len(q["cards"]) for q in lanes] == counts:
+        return
+    if not 1 <= len(counts) <= 6 or min(counts) < 1:
+        raise HandError("1 to 6 lanes, each with a card")
+    was, (gap, right), left = d.blob, _span(lanes), min(q["x"] for q in lanes)
+    tree = lanes[0]["els"][0].getparent()
+    copies = lambda c: {**c, "els": _twin(c["els"])}      # noqa: E731
+    try:
+        for q in lanes[len(counts):]:
+            for e in [*q["els"], *(e for c in q["cards"] for e in c["els"])]:
+                e.getparent().remove(e)
+        lanes = lanes[:len(counts)]
+        while len(lanes) < len(counts):
+            like = lanes[-1]
+            new = {**like, "els": _twin(like["els"]), "cards": [copies(c) for c in like["cards"]]}
+            for e in [*new["els"], *(e for c in new["cards"] for e in sorted(c["els"], key=lambda e: tree.index(e)))]:      # cards lie on their lane
+                tree.append(e)
+            lanes.append(new)
+        for q, n in zip(lanes, counts, strict=True):
+            for c in q["cards"][n:]:
+                for e in c["els"]:
+                    e.getparent().remove(e)
+            q["cards"] = q["cards"][:n]
+            while len(q["cards"]) < n:
+                c = copies(q["cards"][-1])
+                for e in sorted(c["els"], key=lambda e: tree.index(e)):
+                    tree.append(e)
+                q["cards"].append(c)
+        _lay(lanes, gap, right, left)
+        d.save()
+        for x in [x for q in d.lanes(page) for x in (q["head"], *q["under"], *(c["name"] for c in q["cards"]))]:      # how many words fit is read from the words that stand there
+            z = max(k["size"] for k in x.looks.values())
+            for q in _paras(x.shape.text_frame._txBody):
+                t = _text(q)
+                while len(t) > 2 and width(t, z) > x.rect[2] - 6:
+                    t = t[:-1]
+                if t != _text(q):
+                    _write(q, t)
+        d.save()
+        if [len(q["cards"]) for q in d.lanes(page)] != counts:
+            raise HandError("the page does not read as these lanes any more")
+    except HandError:
+        d.blob = was
+        d.load()
+        raise
+
+
 # ------------------------------------------------------------------ a page more
 
 def _names(d: Hand) -> dict[str, tuple[str, object]]:
@@ -720,9 +792,20 @@ def _cell(like, lines: list[str], names: dict | None = None):
         body.remove(p)
     for t in lines or [""]:
         p, two = copy.deepcopy(look), t.split("\t")
-        _write(p, two[0] if len(p.findall(A + "r")) > 1 else t)
-        lead = re.match(r"(.{1,24}?)[：:]", t)
+        _write(p, two[0])
+        lead = re.match(r"(.{1,24}?)[：:]\s*", two[0])
         rs = p.findall(A + "r")
+        if lead and len(rs) == 1:                           # the words it was copied from had no name in front: the name is set bold here
+            rs.append(copy.deepcopy(rs[0]))
+            rs[0].addnext(rs[1])
+            pr = rs[0].find(A + "rPr")
+            if pr is None:
+                pr = rs[0].makeelement(A + "rPr", {})
+                rs[0].insert(0, pr)
+            pr.set("b", "1")
+            rs[0].find(A + "t").text, rs[1].find(A + "t").text = two[0][:lead.end()], two[0][lead.end():]
+        elif not lead and len(two) > 1:
+            rs[0].find(A + "t").text = t
         if lead and len(rs) > 1:
             for q in two[1:]:                               # a second thing on the same line, at the tab
                 cut = (re.match(r".{1,24}?[：:]\s*", q) or re.match("", q)).end()
@@ -912,6 +995,9 @@ def page(d: Hand, page, do, title="", columns=None, rows=None, **k):
             a.fill.solid()
             a.fill.fore_color.theme_color = MSO_THEME_COLOR.ACCENT_1
         frame._element.addprevious(a._element)
+    whole = _flat("".join(_text_of(tc) for tc in tbl._tbl.iter(A + "tc")))
+    if lost := [q for _, c in lines for t_ in c for q in t_.split("\n") if _flat(q) not in whole]:
+        raise HandError(f"these lines did not get onto the page: {'; '.join(lost[:4])}")
     return f"后面加了一页「{title}」" if d.lang == "zh" else f"a new page after it: \"{title}\""
 
 

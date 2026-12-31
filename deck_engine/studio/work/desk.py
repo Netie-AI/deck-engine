@@ -319,9 +319,13 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
             else:
                 b["kind"] = ap["id"]
                 b["kind_name"] = ap.get("zh") or picked.get("zh") or b.get("kind_name") or ""
-    if b.get("way") == "same" and B.page_count(b.get("pages")) == 2:
+    if b.get("way") == "same" and B.page_count(b.get("pages")) in (2, 3):
         b["kind"], b["kind_name"] = "", ""
         b["questions"] = [q for q in b.get("questions") or [] if "评委" not in str(q.get("q") or "")]
+    if b.get("way") == "same" and ready():                     # what only the person knows and what changes the pages, asked before a word is written
+        from .. import plan_pack
+        own = plan_pack.questions(plan_pack.paper_files(d, {"files": [f for f in p["files"] if f["id"] not in {b.get("sample"), b.get("offer_deck")}]}), text, None, b.get("lang") or "zh")
+        b["questions"] = [*own, *b["questions"]][:3]
     if b["kind"]:                       # the skill's own questions come after what the message left open
         sk = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")
         grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731
@@ -663,9 +667,12 @@ def _done(r: dict) -> str:
     if R.get("kind") == "plan-pack":
         off = [x if isinstance(x, str) else x.get("name", "") for x in R.get("off_pages") or []]
         tail = (f"没上胶片的 {len(off)} 件：{'、'.join(off[:8])}，都在 Excel 里。" if off else "计划里的每件事，胶片和 Excel 都有。") if R.get("things") else ""
+        tail += f"有 {len(R['cut'])} 行页面放不下，拿掉了，下面列着。" if R.get("cut") else ""
         if not R.get("ok"):
             return f"文件做出来了，还有 {len(R.get('fails') or [])} 处没通过检查，请先看这里：" + "；".join(map(str, (R.get("fails") or [])[:5])) + "。" + tail + miss
-        return f"做好了：2 页胶片和 1 份 Excel，用了 {r['seconds']} 秒。" + tail + miss
+        if (R.get("model") or {}).get("model") == "none":
+            return f"没有连模型，这是按规则排的草稿：{R.get('pages') or 2} 页胶片和 1 份 Excel。连上模型再做一次，字和版面才是写出来的。" + tail + miss
+        return f"做好了：{R.get('pages') or 2} 页胶片和 1 份 Excel，用了 {r['seconds']} 秒。" + tail + miss
     if not R.get("ok"):
         return "没有做成：" + ("；".join(_faults(R)) or "检查未通过") + "。" + miss
     extra = ""
@@ -774,10 +781,10 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
                 _write(sf, {**_read(sf), "sha": f["sha"]})
         else:
             sid = b["sample_lib"]
-        same_plan = B.page_count(b.get("pages")) == 2
+        same_plan = B.page_count(b.get("pages")) in (2, 3)
         guide = "" if same_plan else _guide(store, b.get("kind"), b.get("make") or "deck", b.get("request") or "", b["lang"])
         saved = (b.get("said") or b.get("request") or want).strip()
-        if told and not same_plan:
+        if told:
             saved = (saved + f"\nAnswers of the person:\n{told}").strip()
         run = same.make(store, pid, same.Make(sample=sid, request=(saved + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=B.page_count(b.get("pages"))), log, known, meta, skip=skip_f, how=how)
         return run["id"]

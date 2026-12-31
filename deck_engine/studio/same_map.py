@@ -57,6 +57,11 @@ def kin(slots: list, inset) -> dict | None:
             t = by[i]
             under = [x for x in texts if x.id not in named | inner and x.id != i and abs(x.rect[0] - t.rect[0]) < 10 and abs(x.rect[2] - t.rect[2]) < 14 and x.rect[1] >= t.rect[1] + t.rect[3] - 6]
             cols[i] = {"cards": sorted(mine, key=lambda k: by[k].rect[0]), "under": [x.id for x in sorted(under, key=lambda x: x.rect[1])]}
+    if len(cols) > 1:                                       # a row runs through the lanes: a box that stands under one of them by chance belongs to another part of the page
+        level = lambda k, i: abs(by[k].rect[1] - by[i].rect[1]) < 8      # noqa: E731
+        shared = {i for c in cols.values() for i in c["under"] if sum(any(level(k, i) for k in q["under"]) for q in cols.values()) > len(cols) / 2}
+        for c in cols.values():
+            c["under"] = [i for i in c["under"] if i in shared]
     rows = []
     if cols:
         left = min(by[i].rect[0] for i in cols)

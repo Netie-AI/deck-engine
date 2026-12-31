@@ -1,27 +1,19 @@
-"""Two stand-ins for the model of a plan pack. They read the question they get and answer in the form it asks for; nothing here knows the plan.
+"""Stand-ins for the model of a plan pack. They read the question they get and answer in the form it asks for; nothing here knows the plan.
 
-Tidy answers well the first time. Clumsy makes the mistakes light models make: a wrong year, an unproved figure, a code for a name, one box far too long,
-rows left out, a state its line does not give. It puts right what it is told to and nothing else; `stubborn` keeps the long box long."""
+Tidy answers well the first time: the rules of plan_floor for the plan and the words, and a layout, stages, a page by time and an editor's reading on top. Clumsy makes the
+mistakes light models make: a wrong year, an unproved figure, a code for a name, one box far too long, a thing left out, a state its line does not give. It puts right what
+it is told to and nothing else; `stubborn` keeps the long box long, whoever asks."""
 from __future__ import annotations
 
 import json
 import re
 
-from deck_engine.studio.deck_like import width
+from deck_engine.studio.plan_floor import Floor, cut
+
+LONG = "这一行说得太长太长太长太长太长太长太长太长太长太长"
 
 
-def _cut(t: str, n: float) -> str:
-    while t and width(t, 1) > n:
-        t = t[:-1]
-    return t.rstrip("，、：（(；")
-
-
-def _cells(line: str) -> dict:
-    return dict(p.split(": ", 1) if ": " in p else (str(k), p) for k, p in enumerate(q.strip() for q in line.lstrip("|").split(" | ") if q.strip()))
-
-
-class Tidy:
-    clumsy = False
+class Tidy(Floor):
     stubborn = False
 
     def __init__(self):
@@ -30,105 +22,74 @@ class Tidy:
 
     def __call__(self, system, prompt, need, images=None):
         self.asked.append((need, prompt))
-        return self.sort(system, prompt) if need == "sort" else self.page(prompt)
-
-    # ---- sorting
-    def date(self, text: str, span: tuple[str, str]) -> str:
-        m = re.search(r"(20\d\d)\D(\d{1,2})\D(\d{1,2})", text)
-        if m:
-            return f"{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}"
-        m = re.search(r"(?<!\d)(\d{1,2})[-/月](\d{1,2})(?!\d)", text)
-        if not m:
-            return ""
-        md = f"{int(m[1]):02d}-{int(m[2]):02d}"
-        return next((f"{y}-{md}" for y in (int(span[0][:4]), int(span[1][:4]), int(span[0][:4]) - 1) if span[0] <= f"{y}-{md}" <= span[1] or y < int(span[0][:4])), "")
-
-    def group(self, prompt: str, n: int) -> str:
-        m = re.search(r"([^\s、，按]+(?:/[^\s/，、]+)+) [三四]步", prompt)
-        return m[1].split("/")[n % (m[1].count("/") + 1)] if m else ""
-
-    def sort(self, system: str, prompt: str) -> dict:
-        span = re.search(r"runs from (\S+) to (\S+?):", system).groups()
-        room = float(re.search(r"at most (\d+) Chinese", system)[1])
-        lines = dict(re.findall(r"^(L\d+) (.+)$", prompt, re.M))
-        again = "have faults" in prompt or "used nowhere" in prompt
-        head, things, gaps, skip = "", {}, [], []
-        for i, t in lines.items():
-            if t.startswith("#"):
-                head = t[2:]
-            if not t.startswith("|"):
-                continue
-            c = _cells(t)
-            vals = list(c.values())
-            if "能力" in c or "起止" in c:
-                gaps.append({"about": vals[0], "now": vals[1], "wanted": vals[-1], "src": [i]})
-                continue
-            when = next((v for v in vals[1:] + vals[:1] if self.date(v, span)), "")
-            name = _cut(next((v for v in vals if v != when and not re.fullmatch(r"[\d.]+", v)), vals[0]), room)
-            what = "，".join(v for v in vals if v not in (when,) and not re.fullmatch(r"\d+", v))[:60]
-            done = "已完成" in t + head or "已通过" in t
-            step = {"what": what, "due": when, "date": self.date(when, span), "status": "done" if done else "todo", "proof": "", "src": [i]}
-            things.setdefault(name, {"name": name, "group": c.get("步骤") or self.group(system + prompt, len(things)) or ("已经做的" if done else "接下来"), "steps": []})["steps"].append(step)
-        got = {"title": "培养计划", "goal": {"text": "独立承担工作", "src": []}, "people": [{"name": n, "role": "新人"} for n in re.findall(r"(?:新人|导师)[:：]\s*([^\s，]+)", prompt)][:2],
-               "gaps": gaps, "things": list(things.values()), "skip": skip}
-        if again:
-            named = set(re.findall(r'^\{"name": "([^"]*)"', prompt, re.M))
-            free = set(re.findall(r"^(L\d+) ", prompt.split("used nowhere", 1)[1].split("All things")[0], re.M)) if "used nowhere" in prompt else set()
-            got["things"] = [t for t in got["things"] if t["name"] in named or free & {i for s in t["steps"] for i in s["src"]} or "P01" in named]
-        for name in set(re.findall(r"- (\S+) is a person's name", prompt)):      # told that the request wants no names, it says the thing without
-            for q in [q for t in got["things"] for q in t["steps"]]:
-                q["what"] = q["what"].replace("，" + name, "").replace(name, "同事")
-        return self.spoil(got, again)
+        if need == "sort":
+            again = "have faults" in prompt or "used nowhere" in prompt or "wants no names" in prompt
+            return self.spoil(self.sort(system, prompt), again)
+        return {"slots": lambda: self.page(prompt), "layout": lambda: self.layout(system, prompt), "calls": lambda: self.edit(prompt), "questions": lambda: self.questions(prompt),
+                "which": lambda: self.which(prompt), "stages": lambda: self.stages(system, prompt), "timepage": lambda: self.timepage(system, prompt)}[need]()
 
     def spoil(self, got: dict, again: bool) -> dict:
         return got
-
-    # ---- pages
-    def page(self, prompt: str) -> dict:
-        slots = {q["id"]: q for q in (json.loads(ln) for ln in re.findall(r'^\{"id": .+$', prompt, re.M))}
-        cards = [json.loads(ln) for ln in re.findall(r'^\{"card": .+$', prompt, re.M)]
-        kind = {n: t.split("：", 1)[0] for _, n, t in re.findall(r"^(H\d+) \[\w+\] (?:\S+ )?【(.+?)】(.*)$", prompt, re.M)}
-        facts = [(i, n, t.split("：", 1)[-1]) for i, n, t in re.findall(r"^(H\d+) \[\w+\] (?:\S+ )?【(.+?)】(.*)$", prompt, re.M)]
-        only = set(re.findall(r"^([tg]\d+(?:\+t\d+)?)$", prompt.split("Return ONLY", 1)[1], re.M)) if "Return ONLY" in prompt else None
-        out, k = {"slots": {}, "cards": {}}, 0
-        for c in cards:
-            i, name, said = facts[k % len(facts)]
-            k += 1
-            if only is None or c["card"] in only:
-                first = re.split(r"[（；，]", said)
-                out["cards"][c["card"]] = self.box(c["card"], {"name": name, "lines": [_cut(q, c["chars_per_line"]) for q in first if len(q) > 1][:c["lines_max"]] or [name], "src": [i]}, prompt)
-        for n, q in enumerate(slots.values()):
-            if only is not None and q["id"] not in only:
-                continue
-            i, name, said = facts[(k + n) % len(facts)]
-            if q["kind"] == "table":
-                cols = len(q["rows"][0]["c"])
-                body = q["rows"][1:]
-                miss = re.search(r"stand on neither page: (.+?)\. Give", prompt)
-                rows, share = [{"like": 0, "keep": True}], max(1, -(-len(facts) // len(body)))
-                for r, b in enumerate(body):
-                    mine = facts[r * share:(r + 1) * share] or [facts[r % len(facts)]]
-                    text = "\n".join(m[1] for m in mine)
-                    cells = [None if b["c"][c] is None else self.label(kind, mine) if c == 0 else text if c == 1 else "负责跟进" for c in range(cols)]
-                    rows.append({"like": b["row"], "c": cells, "src": [m[0] for m in mine]})
-                self.missed = bool(miss)
-                out["slots"][q["id"]] = rows
-            else:
-                text = "培养计划全景" if q.get("title") else _cut(f"{name}接着做", q["max_chars"])
-                out["slots"][q["id"]] = self.box(q["id"], [{"look": "a", "text": text, "src": [i]}], prompt)
-        return out
-
-    def label(self, kind: dict, mine: list) -> str:
-        return "、".join(dict.fromkeys(kind[m[1]] for m in mine))
 
     def box(self, key: str, answer, prompt: str):
         self.last[key] = answer
         return answer
 
+    def questions(self, prompt: str) -> dict:
+        return {"questions": [{"q": "谁看这两页？", "options": ["主管", "人事"]}, {"q": "没有选项的问题", "options": ["只有一个"]}]}
+
+    def names(self, prompt: str) -> list[str]:
+        return re.findall(r"^- (.+?) \(.*?\): ", prompt.split("Things:")[1].split("Gaps:")[0], re.M)
+
+    def layout(self, system: str, prompt: str) -> dict:
+        names = self.names(prompt)
+        one, many = re.search(r"one lane with exactly (\d+)", system), re.search(r"at most (\d+) cards in all", system)
+        most = int((one or many)[1])
+        cards = names[:most]
+        n = 1 if one else min(4, max(2, len(cards) // 3))
+        share = -(-len(cards) // n)
+        rows = int((re.search(r"exactly (\d+) \(the sample says", system) or [0, 0])[1])
+        room, lines = map(int, re.search(r"At most (\d+) rows, and (\d+) things", system).groups())
+        placed = names[-lines:] if lines else []
+        per = -(-len(placed) // max(1, room))
+        return {"lanes": [{"name": f"第{'一二三四'[k]}类", "things": cards[k * share:(k + 1) * share]} for k in range(n)], "rows": [{"label": f"问{'甲乙丙丁'[k]}", "says": "已经做了什么"} for k in range(rows)],
+                "boxes": [{"box": i, "about": "怎么做到"} for i in dict.fromkeys(re.findall(r"(t\d+) \((?:label|heading|page 2)", system))], "main": cards[:2], "columns": [],
+                "table": [{"group": "工作", "rows": [{"kind": "跟进", "things": placed[k:k + per]}]} for k in range(0, len(placed), max(1, per))]}
+
+    def edit(self, prompt: str) -> dict:
+        return {"calls": [], "open": [], "done": True}
+
+    def which(self, prompt: str) -> dict:
+        """The longer version, wherever it stands."""
+        a, b = prompt.split("Version A\n")[1].split("Version B\n")
+        return {"differ": [], "better": "A" if len(a) >= len(b) else "B"}
+
+    def stages(self, system: str, prompt: str) -> dict:
+        a, b = re.search(r"\((\d{4}-\d\d-\d\d) to (\d{4}-\d\d-\d\d)\)", system).groups()
+        half = sorted(re.findall(r"\| (\d{4}-\d\d-\d\d) \|", prompt))
+        mid = next(d for d in half[len(half) // 2:] if d > a)
+        import datetime as dt
+        before = (dt.date.fromisoformat(mid) - dt.timedelta(days=1)).isoformat()
+        got = {"stages": [{"name": "阶段一", "about": "打基础", "from": a, "to": before}, {"name": "阶段二", "about": "独立做", "from": mid, "to": b}], "along": {"name": "贯穿全程", "about": "一直做", "things": []}, "undated": [], "rows": []}
+        steps, name = {}, ""
+        for ln in prompt.split("Things and their steps:")[1].split("JSON only")[0].split("Your last answer")[0].splitlines():
+            if m := re.match(r"  - (.+) \| (.+?) \| (.*)$", ln):
+                steps.setdefault(name, []).append((m[1], "" if not re.match(r"\d{4}-", m[2]) else "阶段二" if m[2] >= mid else "阶段一"))
+            elif ln.strip():
+                name = ln.strip()
+        for name, mine in steps.items():
+            last = max([at for _, at in mine if at] or ["阶段一"], key=["阶段一", "阶段二"].index)      # an open step goes on as long as its thing
+            got["undated"] += [{"thing": name, "what": what, "stage": last} for what, at in mine if not at]
+            got["rows"] += [{"stage": at, "thing": name, "does": "照计划做", "done": "有记录"} for at in dict.fromkeys(at or last for _, at in mine)]
+        return got
+
+    def timepage(self, system: str, prompt: str) -> dict:
+        names = re.search(r"stands on the page: (.+)\.", system)[1].split("、")
+        half = -(-len(names) // 2)
+        return {"title": "两个阶段走完", "rows": [{"name": "工作", "cells": ["\n".join(names[k * half:(k + 1) * half][:20]) or "跟进" for k in range(2)]}, {"name": "怎么量", "cells": ["有记录", "有结果"]}]}
+
 
 class Clumsy(Tidy):
-    clumsy = True
-
     def __init__(self, stubborn: bool = False):
         super().__init__()
         self.stubborn, self.long, self.coded = stubborn, "", ""
@@ -149,8 +110,11 @@ class Clumsy(Tidy):
         if "+" in key and not again and not self.long:
             self.long = key
         if key == self.long and (not again or self.stubborn):
-            answer = {**answer, "lines": ["这一行说得太长太长太长太长太长太长太长太长太长太长" for _ in range(6)]}
+            answer = {**answer, "lines": [LONG for _ in range(9)]}
         elif "+" in key and not again and not self.coded:
             self.coded = key
             answer = {**answer, "lines": ["P07 " + answer["lines"][0], *answer["lines"][1:]]}
         return super().box(key, answer, prompt)
+
+
+__all__ = ["LONG", "Clumsy", "Tidy", "cut", "json"]
