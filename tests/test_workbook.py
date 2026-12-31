@@ -395,3 +395,12 @@ def test_the_front_page_leads_here_and_back():
     assert '"/doc/workbook/"' in (static / "shell.js").read_text("utf-8")
     page = (ROOT / "doc_studio" / "workbook" / "static" / "studio.html").read_text("utf-8")      # the way back is the shared navigation
     assert '<nav class="engines"></nav>' in page and "/static/shell.js" in page and '"chat", "/"' in (static / "shell.js").read_text("utf-8")
+
+
+def test_a_half_is_shown_the_way_excel_shows_it_whatever_the_last_bit_is():
+    """210.5 percent was 210% on one computer and 211% on another: the sums of two SQLite versions differ in the last bit."""
+    from doc_studio.workbook.book import shown
+    for v in (2.105, 2.1049999999999995, 2.1050000000000004):
+        assert shown(v, "pct") == "211%"
+    assert [shown(2.5, "int"), shown(-2.5, "dint"), shown(1234.5, "int"), shown(0.25, "num1"), shown(1.005, "num")] == ["3", "-3", "1,235", "0.3", "1.01"]
+    assert [shown(-0.001, "pct"), shown(0.2, "dint"), shown(-0.2, "int"), shown(0.031, "dpct"), shown(0.0, "pct1")] == ["0%", "0", "0", "+3%", "0.0%"]

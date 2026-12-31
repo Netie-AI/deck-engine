@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import re
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import xlsxwriter
@@ -33,6 +34,12 @@ def wide(v) -> float:
     return sum(1.95 if ord(ch) > 0x2E7F else 1.05 for ch in str(v))
 
 
+def _half_up(v: float, n: int) -> Decimal:
+    """Excel's rounding: the 15 digits it keeps, and a half goes away from zero. Python's own takes 2.5 to 2, and 210.49999999999997 (one
+    SQLite's sum) and 210.5 (another's) to two different figures."""
+    return Decimal(f"{v:.15g}").quantize(Decimal(1).scaleb(-n), ROUND_HALF_UP) + 0        # + 0: never "-0"
+
+
 def shown(v, fmt) -> str:
     """The value the way Excel prints it, for widths, tiles and the dashboard."""
     if v is None or v == "":
@@ -42,17 +49,18 @@ def shown(v, fmt) -> str:
     if fmt == "ym":
         return f"{int(v) // 100}-{int(v) % 100:02d}"
     if fmt in ("pct", "pct1", "dpct"):
-        t = f"{v * 100:{'+' if fmt == 'dpct' and round(v * 100) else ''},.{1 if fmt == 'pct1' else 0}f}%"
-        return "0%" if t in ("-0%", "+0%") else t
+        n = 1 if fmt == "pct1" else 0
+        d = _half_up(v * 100, n)
+        return f"{d:{'+' if fmt == 'dpct' and d else ''},.{n}f}%" if d or n else "0%"
     if fmt == "int":
-        return f"{v:,.0f}"
+        return f"{_half_up(v, 0):,.0f}"
     if fmt == "dint":
-        return f"{v:+,.0f}" if round(v) else "0"
+        return f"{d:+,.0f}" if (d := _half_up(v, 0)) else "0"
     if fmt == "dnum":
-        return f"{v:+,.1f}"
+        return f"{_half_up(v, 1):+,.1f}"
     if fmt in ("num1", "num2", "num3"):
-        return f"{v:,.{fmt[-1]}f}"
-    return f"{v:,.2f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
+        return f"{_half_up(v, int(fmt[-1])):,.{fmt[-1]}f}"
+    return f"{_half_up(v, 2):,.2f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
 
 
 def lines(v, width) -> int:
