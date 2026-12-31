@@ -577,3 +577,85 @@ def test_eighty_pages_open_and_take_a_letter_quickly(tmp_path):
     word_steps.apply(f, {"do": "text", "p": 900, "ops": [[0, 0, "快"]]})
     done = time.perf_counter() - t
     assert seen < 3 and done < .8, (seen, done)
+
+
+# ---------------------------------------------------------------- AI: figures are held, nothing is written before he says so
+
+@pytest.mark.parametrize("was,now,bad,note", [
+    ("本周完成 12 个站点，占 71.7%", "本周完成了 12 个站点（71.7%）", False, False),
+    ("本周完成 12 个站点", "本周完成 13 个站点", True, False),
+    ("本周完成 3 个站点", "本周完成五个站点", True, False),
+    ("本周完成 3 个站点", "本周完成三个站点", False, False),
+    ("收入 1.2 亿元", "Revenue of 120 million yuan", False, False),
+    ("收入 1.2 亿元", "Revenue of 12 million yuan", True, False),
+    ("2026年12月31日前", "by 31 December 2026", False, False),
+    ("2026年12月31日前", "by 30 December 2026", True, False),
+    ("计划 40 个，完成 31 个", "计划 31 个，完成 40 个", False, True),
+    ("计划 40 个，完成 31 个", "计划 40 个", False, True),
+    ("Two sites are late", "Three sites are late", True, False),
+])
+def test_a_changed_figure_stops_a_line_and_a_missing_one_is_pointed_out(was, now, bad, note):
+    from deck_engine.studio.edit import word_ai
+    b, n = word_ai.judge(was, now)
+    assert (bool(b), bool(n)) == (bad, note)
+
+
+def test_a_wish_becomes_steps_that_keep_notes_and_bold(doc):
+    from deck_engine.studio.edit import word_ai
+    i, j = doc.find("占计划的"), doc.find("见脚注")
+    seen = {}
+
+    def model(prompt):
+        seen["p"] = prompt
+        return {"lines": {"1": "本周做完 12 个 站点，累计 86 个，占计划的 71.7%。", "2": "书签里的字，日期 2027-12-31，见脚注[[1]]。"}}
+    r = word_ai.say(doc.f, {"wish": "更口语", "a": [i, 0], "b": [j, len(doc.texts()[j])]}, model)
+    assert "[[1]]" in seen["p"] and "WISH: 更口语" in seen["p"]
+    assert [bool(c["bad"]) for c in r["changes"]] == [False, True]
+    doc.only()
+    doc.step(do="many", steps=[r["changes"][0]["step"]])
+    assert doc.texts()[i].startswith("本周做完 12 个")
+    b = [r for r in doc.ps()[i].iter(F.R) if r.find(f"{F.RPR}/{F.q('w:b')}") is not None]
+    assert "12 个" in "".join(b[0].itertext())
+    r = word_ai.say(doc.f, {"wish": "翻成英文", "a": [j, 0], "b": [j, len(doc.texts()[j])]}, lambda p: {"lines": {"1": "Words in a bookmark, date 2026-12-31, see note[[1]]."}})
+    doc.step(do="many", steps=[c["step"] for c in r["changes"]])
+    assert doc.texts()[j] == f"Words in a bookmark, date 2026-12-31, see note{F.OBJ}."
+    doc.valid()
+
+
+def test_a_table_out_of_text_and_more_text_and_a_question(doc):
+    from deck_engine.studio.edit import word_ai
+    i = doc.find("占计划的")
+    sel = {"wish": "整理成表格", "a": [i, 0], "b": [i, len(doc.texts()[i])]}
+    r = word_ai.say(doc.f, sel, lambda p: {"rows": [["项目", "数"], ["本周完成", "12 个"], ["累计", "86 个"], ["占计划", "71.7%"]]})
+    doc.step(do="many", steps=r["steps"])
+    assert doc.texts()[i:i + 4] == ["项目", "数", "本周完成", "12 个"]
+    doc.valid()
+    r = word_ai.say(doc.f, sel | {"b": [i, 1]}, lambda p: {"rows": [["a"], ["999"]]})
+    assert r["steps"] is None and "999" in r["bad"]
+    k = doc.find("负责人")
+    r = word_ai.say(doc.f, {"wish": "接着写", "a": [k, 0], "b": [k, 2]}, lambda p: {"add": ["下周继续。", "请大家配合。"]})
+    doc.step(do="many", steps=r["steps"])
+    assert doc.texts()[k + 1:k + 3] == ["下周继续。", "请大家配合。"]
+    assert word_ai.say(doc.f, sel, lambda p: {"ask": "哪一种？", "choices": ["甲", "乙"]}) == {"ask": "哪一种？", "choices": ["甲", "乙"]}
+
+
+def test_the_whole_document_goes_part_by_part_without_the_contents_table(tmp_path, doc):
+    from deck_engine.studio.edit import word_ai
+    seen = []
+    r = word_ai.say(doc.f, {"wish": "更正式", "from": 0}, lambda p: seen.append(p) or {"lines": {}})
+    assert r == {"changes": [], "next": None} and "1. 项目周报" in seen[0] and seen[0].count("一、进展") == 1
+    f = File(tmp_path, W.long(6))
+    n, at = 0, 0
+    while at is not None:
+        r = word_ai.say(f.f, {"wish": "x", "from": at}, lambda p: {"lines": {}})
+        assert r["next"] is None or r["next"] > at
+        at, n = r["next"], n + 1
+    assert n > 1
+
+
+def test_without_a_model_the_editor_says_so(web, blob, monkeypatch):
+    from deck_engine.studio.cases import ai
+    monkeypatch.setattr(ai, "ready", lambda: (False, "none"))
+    m = web.post("/api/edit?filename=a.docx", content=blob).json()
+    r = web.post(f"/api/edit/{m['id']}/word/say", json={"wish": "更短", "a": [3, 0], "b": [3, 2]})
+    assert r.status_code == 422 and "首页" in r.json()["detail"]["error"]

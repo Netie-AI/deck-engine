@@ -353,3 +353,58 @@ def test_eighty_pages_open_and_typing_does_not_lag(serve, chrome):
         print("opened", round(seen, 2), "key median", round(lag[len(lag) // 2]), "worst", round(lag[-1]))
     finally:
         p.c.close()
+
+
+def test_a_wish_is_shown_ticked_used_and_undone(pg, monkeypatch):
+    from deck_engine.studio import kb_fill
+    from deck_engine.studio.cases import ai
+    monkeypatch.setattr(ai, "ready", lambda: (True, "ascend"))
+    asked = []
+
+    def model(system, prompt, *a, **k):
+        asked.append(prompt)
+        if len(asked) == 1:
+            return {"ask": "短到什么程度？", "choices": ["一句话", "短一点就行"]}
+        n = {m[2]: m[1] for m in re.finditer(r"^(\d+)\. (.*)$", prompt, re.M)}
+        a_, b_ = next(v for k, v in n.items() if "占计划的" in k), next(v for k, v in n.items() if "书签" in k)
+        return {"lines": {a_: "本周 12 个 站点，累计 86 个，占 71.7%。", b_: "书签，日期 2030-01-01，见脚注[[1]]。"}}
+    monkeypatch.setattr(kb_fill, "ask", model)
+    i = pg.find("占计划的")
+    was = pg.dom()
+    pg.at(i, 0, i + 1, len(was[i + 1]))
+    pg.g.get_by_role("button", name=re.compile("^让 AI 改")).click()
+    pg.g.get_by_role("button", name="更短").click()
+    pg.g.get_by_role("button", name="短一点就行").click()
+    pg.g.wait_for_selector("text=用上选中的")
+    assert "短一点就行" in asked[1]
+    side = pg.g.locator("#side")
+    assert "数字变了" in side.inner_text() and side.locator("input[type=checkbox]:disabled").count() == 1
+    assert pg.dom() == was == pg.file(), "nothing is changed before he says so"
+    pg.g.get_by_role("button", name="用上选中的").click()
+    pg.g.wait_for_timeout(500)
+    t = pg.same()
+    assert t[i] == "本周 12 个 站点，累计 86 个，占 71.7%。" and t[i + 1] == was[i + 1]
+    pg.g.get_by_role("button", name=re.compile("^撤销")).click()
+    pg.g.wait_for_timeout(400)
+    assert pg.same() == was
+
+
+def test_the_phone_layout_and_a_header(serve, chrome):
+    p = Page(serve, chrome, W.rich())
+    try:
+        p.g.locator(".wd .hd").first.dblclick()
+        p.g.locator("#side textarea").first.fill("新的页眉")
+        p.g.locator("#side h2").click()
+        p.g.wait_for_timeout(500)
+        assert "新的页眉" in p.g.locator(".wd .hd").first.inner_text()
+        p.g.set_viewport_size({"width": 390, "height": 800})
+        p.g.reload()
+        p.g.wait_for_selector(".wd.flow p[data-p]")
+        p.g.wait_for_timeout(300)
+        assert p.g.evaluate("() => document.documentElement.scrollWidth") <= 390
+        i = p.find("负责人")
+        p.at(i, 1)
+        p.type("手机")
+        assert p.same()[i].startswith("负手机责人")
+    finally:
+        p.c.close()

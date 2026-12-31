@@ -136,8 +136,8 @@ class Edit:
         a, b = (F.points(t, int(s["a"])), F.points(t, int(s["b"]))) if "b" in s else (0, len(t))
         if s.get("was") is not None and t[a:b] != s["was"]:
             self.same(p, None if t == s["was"] else "\0")
-        cutup = lambda x: re.findall(r"[A-Za-z0-9_\u00c0-\u024f]+|\s+|.", x, re.S)                 # noqa: E731
-        old, new = cutup(t[a:b]), cutup(F.clean(s["now"]))
+        cutup = lambda x: re.findall(r"[A-Za-z0-9_\u00c0-\u024f]+|[ \u3000]+|.", x, re.S)           # noqa: E731
+        old, new = cutup(t[a:b]), cutup(F.OBJ.join(F.clean(x) for x in str(s["now"]).split(F.OBJ)))
         pos = [a]
         for w in old:
             pos.append(pos[-1] + len(w))
@@ -153,7 +153,7 @@ class Edit:
             for k in range(y - 1, x - 1, -1):
                 if k not in keep:
                     cut(p, k, k + 1, self.track)
-            put(p, x, words, self.track)
+            put(p, x, re.sub(r"[\t\n\f]", "", words), self.track)
         return f"改写 {_short(s['now'])} | Rewrote {_short(s['now'])}"
 
     def do_split(self, s: dict) -> str:
