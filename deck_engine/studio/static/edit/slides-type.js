@@ -120,7 +120,7 @@ document.addEventListener("selectionchange", () => { const t = SX.typing, s = ge
 /** What the words are set in now, for the bar. */
 SX.lookNow = () => {
   let n = null, fs = 1; const t = SX.typing;
-  if (t) { const s = getSelection(), a = s.rangeCount && t.tx.contains(s.anchorNode) ? s.anchorNode : null; n = a ? (a.nodeType === 1 ? a.querySelector("span") || a : a.parentElement) : SP.q(".p span", t.tx); fs = t.fs; } else { const e = SX.chosen()[0], td = e && SX.cell && SX.cellsIn(e, SX.cell)[0]; n = e && SP.q(".p [data-r],.p span,.p", td || e); if (n) fs = +((n.closest(".t") || {}).dataset || {}).fs || 1; }
+  if (t) { const s = getSelection(), a = s.rangeCount && t.tx.contains(s.anchorNode) ? s.anchorNode : null; n = a ? (a.nodeType === 1 ? a.querySelector("span") || a : a.parentElement) : SP.q(".p span", t.tx); fs = t.fs; } else { const e = SX.chosen()[0], td = e && SX.cell && SX.cellsIn(e, SX.cell)[0]; n = e && (SP.q(".p [data-r]", td || e) || SP.q(".p span", td || e) || SP.q(".p", td || e)); if (n) fs = +((n.closest(".t") || {}).dataset || {}).fs || 1; }
   if (!n) return null; const c = getComputedStyle(n), p = n.closest(".p"), d = c.textDecorationLine;
   return { font: c.fontFamily.split(",")[0].replace(/['"]/g, ""), sz: Math.round(parseFloat(c.fontSize) * .75 / fs * 2) / 2, b: +c.fontWeight >= 600, i: c.fontStyle === "italic", u: d.includes("underline"), strike: d.includes("line-through"), color: c.color, algn: p ? { left: "l", start: "l", center: "ctr", right: "r", justify: "just" }[getComputedStyle(p).textAlign] : "l", bu: p ? p.dataset.bu || "" : "" };
 };

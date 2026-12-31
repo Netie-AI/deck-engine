@@ -622,6 +622,9 @@ def test_in_the_browser_move_type_chinese_table_and_slides(page):
     g.mouse.up()
     s = by_name(g.prs(), 0, "from")
     assert (s.left, s.top) == (100 * PX, 495 * PX), "3 units off the edge of the box above: it takes the edge"
+    g.mouse.click(*spot_(g, 250, 165))
+    assert g.locator(".tb[aria-label='加粗']").get_attribute("aria-pressed") == "true" and g.locator(".sz").input_value() == "16", "the bar says how the words look"
+    g.wait_for_timeout(500)
     # typing, half a word on the way
     g.mouse.dblclick(*spot_(g, 250, 165))
     g.wait_for_function("!!SX.typing")
