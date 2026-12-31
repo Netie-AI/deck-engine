@@ -200,36 +200,6 @@ def check(text: str, req: dict, names: list[str] | None = None, produced: list[s
     return fails
 
 
-def check_pages(pages: list[str], req: dict) -> list[str]:
-    """Each named step sits on the slides. A step missing from every page is a fail."""
-    fails = []
-    blob = "\n".join(pages or [])
-    for step in req.get("named") or []:
-        if not step:
-            continue
-        hits = [i for i, p in enumerate(pages or [], 1) if step in (p or "")]
-        if not hits:
-            fails.append(f"step {step} missing from every page")
-        elif req.get("step_pages") and isinstance(req.get("step_pages"), dict):
-            want = req["step_pages"].get(step)
-            if want and want not in hits:
-                fails.append(f"step {step} missing from page {want}")
-    for i, page in enumerate(pages or [], 1):
-        if re.search(r"模板旧句|请在此填写|此处原是样例", page or ""):
-            fails.append(f"page {i} leftover template sentence")
-    if req.get("named") and not blob:
-        fails.append("no page text")
-    return fails
-
-
-def quarter_of(iso: str) -> str:
-    m = re.match(r"(20\d{2})-(\d{2})", iso or "")
-    if not m:
-        return iso or ""
-    q = (int(m.group(2)) - 1) // 3 + 1
-    return f"{m.group(1)}年{q}季度"
-
-
 def facts_xlsx(facts: list[dict], title: str = "Facts") -> bytes:
     """A small workbook of the collected facts, when the request asked for Excel beside a deck."""
     import openpyxl

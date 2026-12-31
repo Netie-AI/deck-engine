@@ -118,6 +118,7 @@ def test_a_covered_cell_that_stands_on_its_own_again_shows_no_hidden_colour():
     t = next(x for x in prs.slides[0].shapes if x.has_table).table
     t.rows[2]._tr.getparent().remove(t.rows[1]._tr)        # the row with the seen half of the cell is not used
     t.cell(1, 0).text = "浇水"
+    t.cell(1, 0).text_frame.paragraphs[0].runs[0].font.color.rgb = RGBColor(0x1D, 0x1D, 0x1A)
     deck_like._spans(t)
     b = io.BytesIO()
     prs.save(b)

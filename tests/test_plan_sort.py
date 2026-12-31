@@ -666,7 +666,7 @@ def by_time():
 
 
 @pytest.mark.parametrize(("line", "stage", "wrong"), [
-    ("养花课：40 门课全部学完", 0, True), ("养花课：全部实验课通过", 0, True), ("河东花园：30 棵树种完，完成", 0, True), ("养花课：浇水 6 门学完", 0, False), ("养花课：40 门课继续学", 0, False),
+    ("养花课：40 门课全部学完", 0, True), ("养花课：全部实验课通过", 0, True), ("河东花园：30 棵树种完，完成", 0, True), ("河东花园：完成", 0, True), ("养花课：浇水 6 门学完", 0, False), ("养花课：40 门课继续学", 0, False),
     ("河东花园：土地量好，完成", 0, False), ("养花课：40 门课全部学完", 1, False), ("河东花园：种完 30 棵树，完成", 1, False), ("考试：全部通过", 0, False)])
 def test_nothing_is_called_finished_in_a_stage_before_its_date(line, stage, wrong):
     got, things = by_time()

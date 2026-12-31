@@ -89,7 +89,7 @@ def early(text: str, t: dict, at: str, got: dict) -> str:
             part = text
         best = max(then, key=lambda s: _like(part, s["what"]))
         near = max((_like(part, s["what"] + s["proof"]) for s in now), default=0)
-        if not now or _like(part, best["what"]) > near + .1:
+        if not now or _like(part, best["what"]) > near + .1 or not re.sub(r"[\W_]+", "", CLAIM.sub("", part)):
             return f"\"{part.strip()}\" for {t['name']} in {at}: the plan ends \"{best['what'][:40]}\" {('on ' + best['date']) if best['date'] else 'only when the rest of it is done'}, in {ends_in(best, t, got)}. Say what is really reached in {at}, without calling the rest finished"
     return ""
 
