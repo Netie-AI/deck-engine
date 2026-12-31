@@ -63,6 +63,13 @@ def test_photo_search_falls_back_when_the_first_query_is_empty(monkeypatch, tmp_
     assert all(all(len(w) <= 8 for w in q.split()) for q in queries), queries
 
 
+def test_plain_title_does_not_cut_an_english_phrase():
+    from deck_engine.studio.pagewise import _plain_title
+    t = _plain_title("We propose weekly hydraulic checks for the harbour cranes")
+    assert "hydraulic" in t and not t.endswith("ch"), t
+    assert "weekly" in t
+
+
 def test_dress_written_keeps_the_original_page_when_the_form_misses_the_title(monkeypatch):
     pages = [{
         "title": "停机小时从186降到120",

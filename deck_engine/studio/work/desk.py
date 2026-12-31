@@ -903,6 +903,45 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         notes = "\n".join(t for _, t in same._texts(d, p))
 
         r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
+        packed = json.loads(json.dumps(r["spec"]["slides"], default=str))
+        r["pages"] = _pages_from_spec(r["spec"], r.get("pages") or [])
+        originals = [dict(p0) for p0 in r.get("pages") or []]
+        content_idx = [i for i, pg in enumerate(r["pages"]) if (pg.get("own") or {}).get("layout") not in ("cover", "agenda", "section", "closing", "statement", "quote")]
+        if content_idx:
+            find = FR._finder(d) if FR.wants_pictures(want) else None
+            subset = [r["pages"][i] for i in content_idx]
+            filled, dressed = FR.dress_written(subset, notes, _ask(record), seed, b["lang"], find, log, look)
+            pages = list(r["pages"])
+            for i, pg in zip(content_idx, filled):
+                pages[i] = pg
+            r["pages"] = pages
+            slides = [r["spec"]["slides"][0]]
+            for pg in pages:
+                own = dict(pg.get("own") or {})
+                slides.append({**own, "title": pg.get("title") or "", "subtitle": pg.get("subtitle") or "",
+                               "message": pg.get("message") or "", "blocks": pg.get("blocks") or []})
+            r["spec"] = FR.settle_spec({**r["spec"], "style": {**(r["spec"].get("style") or {}), **look}, "slides": slides}, originals)
+            r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
+            r["report"] = {**r["report"], "how": dressed.get("how") or "formbank",
+                           "forms": dressed.get("forms") or [], "fills": dressed.get("fills") or [],
+                           "fallbacks": dressed.get("fallbacks") or []}
+        # Dense pages keep their packed geometry. KB designs are tried, then the dense spec is kept if finish would unpack them.
+        before_kb = r
+        r = _kb_first(store, r, b["lang"], {}, seed, r["spec"]["meta"].get("source") or "", record, log, render)
+        if r is not before_kb and (r.get("report") or {}).get("kb", {}).get("pages"):
+            r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
+        r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
+        r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
+        r["spec"] = FR.spread_layouts(r["spec"], seed)
+        r["spec"] = FR.settle_spec(r["spec"], originals)
+        r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
+        from .. import dense_mode as DM
+        slides = [dict(s) for s in r["spec"]["slides"]]
+        for i, s in enumerate(slides):
+            if i and i < len(packed) and s.get("layout") not in DM.NOT_CONTENT and DM.page_cjk(s) < DM.PAGE_CHARS[0] and DM.page_cjk(packed[i]) >= DM.PAGE_CHARS[0]:
+                slides[i] = packed[i]
+                log(f"密排这一页填完后字数不够，保持原来的密排页：{i}")
+        r["spec"] = {**r["spec"], "slides": slides}
         r["pages"] = _pages_from_spec(r["spec"], r.get("pages") or [])
         r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
         r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
@@ -954,19 +993,32 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         if not like and r.get("pages"):
             notes = "\n".join(t for _, t in same._texts(d, p))
             find = FR._finder(d) if FR.wants_pictures(want) else None
-            pages, dressed = FR.dress_written(r["pages"], notes, _ask(record), seed, b["lang"], find, log, look)
+            from . import hand
+            kb_done = False
+            if hand.kb_first(store):
+                r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render)
+                kb_done = True
+            pages = list(r.get("pages") or [])
+            idx = [i for i, pg in enumerate(pages) if not str(pg.get("ref") or "").startswith("kb+/")]
+            dressed = {"how": "kb" if kb_done and not idx else "formbank", "forms": [], "fills": [], "fallbacks": []}
+            if idx:
+                filled, dressed = FR.dress_written([pages[i] for i in idx], notes, _ask(record), seed, b["lang"], find, log, look)
+                for i, pg in zip(idx, filled):
+                    pages[i] = pg
             r["pages"] = pages
             rebuilt = pagewise.finish(pages, r["plan"], b["lang"], look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
+            kb_pages = sum(1 for pg in pages if str(pg.get("ref") or "").startswith("kb+/"))
             r = {**r, **rebuilt, "report": {**r["report"], **rebuilt["report"], "how": dressed.get("how") or "formbank",
                                           "forms": dressed.get("forms") or [], "fills": dressed.get("fills") or [],
-                                          "fallbacks": dressed.get("fallbacks") or []}}
+                                          "fallbacks": dressed.get("fallbacks") or [],
+                                          "kb": (r.get("report") or {}).get("kb") or {"pages": kb_pages, "of": len(pages)}}}
             r["spec"] = FR.settle_spec(r["spec"], originals)
         elif not like and r.get("spec"):
             r["spec"] = FR.settle_spec(r["spec"], originals)
         if not p.get("look"):
             change_project(store, pid, look=SU.only(look))
         r["report"]["asks"] = [*asks, *(r["report"].get("asks") or [])]
-        r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
+        r = r if (not like and (r.get("report") or {}).get("kb")) else (_kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r)
         r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
         r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
         r["spec"] = FR.spread_layouts(r["spec"], seed)
@@ -1466,7 +1518,9 @@ def _pages_from_spec(spec: dict, pages: list[dict]) -> list[dict]:
                     "takeaway": prev.get("takeaway") or "", "chapter": prev.get("chapter") or "", "notes": prev.get("notes") or "",
                     "blocks": s.get("blocks") or [], "k": prev.get("k", i), "facts": prev.get("facts") or [],
                     "source": s.get("source", prev.get("source", "")),
-                    "own": {"kicker": "", **{x: v for x, v in s.items() if x not in ("title", "subtitle", "message", "blocks", "source")}}})
+                    "own": {"kicker": "", **{x: v for x, v in s.items() if x not in ("title", "subtitle", "message", "blocks", "source")}},
+                    **({"front": prev["front"]} if prev.get("front") else {}),
+                    **({"ref": prev["ref"]} if prev.get("ref") else {})})
     return out
 
 

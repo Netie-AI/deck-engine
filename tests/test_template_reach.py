@@ -29,7 +29,7 @@ def _overflow_fails(spec: dict) -> list[str]:
     from deck_engine import engine
     rep = engine.preview(spec, shots=[])["report"]
     return [x.get("msg") or x.get("rule") for s in rep.get("slides") or [] for x in s.get("issues") or []
-            if x.get("severity") == "fail" and x.get("rule") in ("overflow", "off_slide", "min_font", "overlap")]
+            if x.get("severity") == "fail" and x.get("rule") in ("overflow", "off_slide", "out_of_bounds", "min_font", "overlap")]
 
 
 def test_kept_and_deleted_forms_tilt_the_local_taste(tmp_path, monkeypatch):
@@ -197,7 +197,9 @@ def test_written_plan_uses_real_fills_and_does_not_overflow(tmp_path, monkeypatc
     content = content_slides(got["spec"])
     assert content, "no content pages"
     ratio = len(real) / max(1, len(pages) or len(content))
-    assert ratio >= 0.5, f"real fill ratio {ratio:.2f} fills={fills} pages={len(pages)} real={len(real)}"
+    assert ratio >= 0.6, f"real fill ratio {ratio:.2f} fills={fills} pages={len(pages)} real={len(real)}"
+    panels = [s for s in content if (s.get("layout") or "") == "panels"]
+    assert len(panels) <= 2, f"panels pages {len(panels)} of {len(content)}"
     real_forms = [p for p in pages if (p.get("front") or {}).get("kind") == "form"]
     assert len(fills) == len(real_forms), (
         f"recorded forms {fills} != real form fills")

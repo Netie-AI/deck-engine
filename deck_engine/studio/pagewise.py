@@ -141,11 +141,30 @@ def _date_only(text: str) -> bool:
 
 
 def _plain_title(text: str, fallback: str = "") -> str:
+    """A page title stays a whole phrase. English is counted in words, never cut at 30 characters."""
     t = _LINE_ID.sub("", str(text or "")).strip()
-    t = re.sub(r"\s+", "", t) if re.search(r"[\u3400-\u9fff]", t) else t.strip()
+    t = re.sub(r"^(?:[-*]\s+|\d+[.)、]\s*)", "", t).strip()
+    zh = bool(re.search(r"[\u3400-\u9fff]", t))
+    t = re.sub(r"\s+", "", t) if zh else re.sub(r"\s+", " ", t)
     if not t or _date_only(t):
         t = _LINE_ID.sub("", str(fallback or "")).strip()
-    return t[:30] or fallback or "按资料推进"
+        zh = bool(re.search(r"[\u3400-\u9fff]", t))
+        t = re.sub(r"\s+", "", t) if zh else re.sub(r"\s+", " ", t)
+    if not t:
+        return fallback or "按资料推进"
+    if zh:
+        if len(t) <= 30:
+            return t
+        cut = t[:30]
+        for mark in "。；;，,、":
+            i = cut.rfind(mark)
+            if i >= 8:
+                return cut[:i]
+        return t
+    words = t.split()
+    if len(words) <= 14:
+        return t
+    return " ".join(words[:14])
 
 
 def prove(pg: dict, pr: deck_like.Proof, where: str, last: bool) -> list[str]:

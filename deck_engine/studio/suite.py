@@ -59,8 +59,9 @@ def make(colour: str, ground: str, pack: str, cover: str, zh: str = "", en: str 
     r = rng or random.Random(f"{hx}{ground}{pack}")
     p = load_pack(pack)                           # a pack says what goes with it: a card style of another pack has labels nobody can read
     may = lambda key, floor: [v for v in p.get(key) or floor if v in floor] or list(floor)
-    style = {"pack": pack, "stage": ground, "cover": cover, "title_style": "bar" if ground in ("mast", "scene") and "bar" in may("title_styles", TITLES) else r.choice(may("title_styles", ("bar", "rule", "kicker"))),
-             "card": r.choice(may("cards", CARDS)), "msg_style": r.choice(may("msg_styles", ("bar", "rail", "line"))), "bg_tone": "white", "callout_style": r.choice(may("callout_styles", ("", "note", "soft"))),
+    style = {"pack": pack, "stage": ground, "cover": cover, "title_style": r.choice(may("title_styles", ("bar", "rule", "kicker"))),
+             "card": r.choice(may("cards", CARDS)), "msg_style": r.choice(may("msg_styles", ("bar", "rail", "line"))),
+             "bg_tone": r.choice(may("bg_tones", ("white", "warm", "cool"))), "callout_style": r.choice(may("callout_styles", ("", "note", "soft"))),
              "chart_style": r.choice(may("chart_styles", ("", "focus", "labels")))}
     if pack == "hw-vivid":
         style["palette"] = "vivid"

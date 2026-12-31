@@ -428,7 +428,11 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
                     if isinstance(slots, dict) and isinstance(cs, list):
                         extra["catalog_slots"] = cs
                     order.append(extra)
-        if not order:
+        polished = [t for t in avail if t.get("polished") or str(t.get("ref") or "").startswith("kb+/")]
+        if polished and os.environ.get("DECK_STUDIO_KB_FIRST", "1") != "0":
+            ranked = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, polished, shelf, "", prev)
+            order = (ranked or polished)[:3]
+        elif not order:
             order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, avail, shelf, "", prev)
             order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]
         taken |= {t["ref"] for t in order}
@@ -439,7 +443,9 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
     def one(x):
         i, base, order = x
         ids = {f for b in base["blocks"] for f in b.get("facts") or []} | set(base.get("facts") or [])
-        got = _onto(base, i + first, len(pages) + first - 1, title, order, [known[f] for f in sorted(ids) if f in known], lang, style, ask, render, log)
+        own = [known[f] for f in sorted(ids) if f in known]
+        rest = [known[f] for f in sorted(known) if f not in ids]
+        got = _onto(base, i + first, len(pages) + first - 1, title, order, own + rest, lang, style, ask, render, log)
         n[0] += 1
         log(f"写好 {n[0]} / {len(todo)} 页")
         return i, got, [t["ref"] for t in order]
