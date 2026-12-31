@@ -37,5 +37,5 @@ def test_kit(tmp_path, text, ok, capsys):
     assert (code == 0) is ok and out.is_file() is ok
     if ok:
         n = set(zipfile.ZipFile(out).namelist())
-        assert {"NetieDeck/NetieDeck.exe", "NetieDeck/版式图册.pdf", "NetieDeck/版式标签.xlsx", "NetieDeck/使用说明.txt", "NetieDeck/做法和规则/周报.md", "NetieDeck/示例资料（虚构）/3 周报/日报.xlsx", "NetieDeck/成品示例（虚构）/周报/周报.docx"} <= n
+        assert {"DeckStudio/DeckStudio.exe", "DeckStudio/版式图册.pdf", "DeckStudio/版式标签.xlsx", "DeckStudio/使用说明.txt", "DeckStudio/做法和规则/周报.md", "DeckStudio/示例资料（虚构）/3 周报/日报.xlsx", "DeckStudio/成品示例（虚构）/周报/周报.docx"} <= n
         assert '"designs": 1' in capsys.readouterr().out

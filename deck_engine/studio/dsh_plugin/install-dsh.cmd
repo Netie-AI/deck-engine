@@ -7,6 +7,10 @@ if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "PYTHONPATH=%ROOT%"
 
 if defined NETIEDECK_EXE if exist "%NETIEDECK_EXE%" goto :exe
+if exist "%HERE%DeckStudio.exe" (
+  set "NETIEDECK_EXE=%HERE%DeckStudio.exe"
+  goto :exe
+)
 if exist "%HERE%NetieDeck.exe" (
   set "NETIEDECK_EXE=%HERE%NetieDeck.exe"
   goto :exe

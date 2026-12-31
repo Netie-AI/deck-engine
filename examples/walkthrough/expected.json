@@ -1,0 +1,23 @@
+{
+  "about": "Invented Bluebay Crane Service / 蓝湾港机服务 and the staffing example. Not a real company.",
+  "company": "蓝湾港机服务",
+  "company_en": "Bluebay Crane Service",
+  "question": "交付评审要哪些资料，谁给？",
+  "answer_must_hold": ["勘察报告", "备件到货清单", "吊装许可"],
+  "roles": {"勘察报告": "勘察工程师", "备件到货清单": "质检工程师", "吊装许可": "安全主管"},
+  "progress": {"factory_items": 48, "to_fix": 6, "fix_by": "1 月 15 日", "review_on": "12月9日"},
+  "deck": {
+    "demo": "a-analysis",
+    "title": "11 月人力分析：加班集中在交付一部",
+    "figures": ["1,001", "696", "47", "25.4"],
+    "pages": [
+      {"n": 1, "title_has": "加班集中在交付一部", "figures": ["47"]},
+      {"n": 2, "title_has": "1,001", "figures": ["1,001", "696", "47", "25.4"]},
+      {"n": 3, "title_has": "加班", "figures": ["1,001"]}
+    ]
+  },
+  "know_deck": {
+    "title": "滨海示例项目 交付评审汇报",
+    "figures": ["48", "6", "1 月 15 日"]
+  }
+}

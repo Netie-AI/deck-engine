@@ -134,7 +134,7 @@ def probe_mcp(py: str, root: Path) -> None:
 
 
 def bundled() -> dict:
-    """Data files the NetieDeck.exe build must ship."""
+    """Data files the DeckStudio.exe build must ship."""
     return {"skill": SKILL_SRC.is_file(), "cmd": CMD_SRC.is_file()}
 
 

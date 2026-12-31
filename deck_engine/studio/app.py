@@ -1943,7 +1943,7 @@ def create_app() -> FastAPI:
         threading.Thread(target=hub.pull_if_due, kwargs={"st": STORE}, daemon=True).start()
 
     from . import kb_pack
-    # shared KB: a pack zip on disk, then the server, then once a day (NetieDeck.exe turns it on; or set the URL)
+    # shared KB: a pack zip on disk, then the server, then once a day (DeckStudio.exe turns it on; or set the URL)
     if os.environ.get("DECK_STUDIO_KB_PACK") == "1" or os.environ.get("DECK_STUDIO_KB_PACK_URL"):
         threading.Thread(target=kb_pack.loop, kwargs={"st": STORE, "log": lambda *_: None}, daemon=True).start()
 

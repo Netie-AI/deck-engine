@@ -127,10 +127,10 @@ def test_site_health_prune_and_app_update(owner, monkeypatch, tmp_path):
     victim.write_bytes(b"{}")
     assert not kb_pack.verify_site(site)["ok"]
     assert kb_pack.prune(site, keep=1, log=lambda *_: None)["releases"] == [b["version"]]
-    exe = tmp / "app" / "NetieDeck.exe"
+    exe = tmp / "app" / "DeckStudio.exe"
     exe.parent.mkdir()
     exe.write_bytes(b"old build")
-    new = tmp / "NetieDeck-built.exe"
+    new = tmp / "DeckStudio-built.exe"
     new.write_bytes(b"new build")
     kb_pack.publish_app(new, site, key, "2026.12.16.0100", log=lambda *_: None)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(site))
@@ -143,7 +143,7 @@ def test_site_health_prune_and_app_update(owner, monkeypatch, tmp_path):
         r = kb_pack.app_update(exe, "2026.12.15.0900", url, user, log=lambda *_: None)
         assert r["changed"] and exe.read_bytes() == b"new build"
         assert kb_pack.app_update(exe, "2026.12.16.0100", url, user, log=lambda *_: None)["changed"] is False
-        assert not exe.with_name("NetieDeck.old.exe").exists()
+        assert not exe.with_name("DeckStudio.old.exe").exists()
     finally:
         srv.shutdown()
 

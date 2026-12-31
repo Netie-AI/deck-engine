@@ -34,7 +34,7 @@
 
   /* ---------- the top: search, then the parts of the page */
   function top() {
-    const box = h("input", { type: "search", value: S.q, "aria-label": L("搜索或提问", "Search or ask"), placeholder: L("搜流程、角色、资料，或者直接问：交付评审要哪些资料，谁给？", "Search a process, a role, a paper, or ask: which papers does a review need?"), autocomplete: "off",
+    const box = h("input", { type: "search", value: S.q, "data-guide": "know-ask", "aria-label": L("搜索或提问", "Search or ask"), placeholder: L("搜流程、角色、资料，或者直接问：交付评审要哪些资料，谁给？", "Search a process, a role, a paper, or ask: which papers does a review need?"), autocomplete: "off",
       oninput: () => { S.q = box.value; clearTimeout(S.timer); if (box.isComposing) return; S.timer = setTimeout(() => typed(), 140); }, onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); ask(); } if (e.key === "ArrowDown") { const a = $("#page a"); if (a) { e.preventDefault(); a.focus(); } } if (e.key === "Escape" && box.value) { box.value = S.q = ""; go("#/"); } } });
     box.addEventListener("compositionstart", () => { box.isComposing = true; }); box.addEventListener("compositionend", () => { box.isComposing = false; S.q = box.value; typed(); });
     const glass = h("span", { style: "display:inline-flex" }); glass.innerHTML = FIND;
@@ -84,7 +84,7 @@
       h("div", { class: "opts" }, q.options.map((o) => h("button", { class: "btn sm", onclick: pick(o.a) }, h("span", {}, name(o), o.say ? h("small", {}, o.say) : null)))));
   }
   function empty() {
-    return h("div", {}, intake(), h("div", { class: "empty", style: "padding:20px" }, L("还没有资料。没有现成的？", "Nothing here yet. Nothing at hand? "), " ", h("button", { class: "btn sm", onclick: act(async () => { watch((await post("/example")).job, () => go("#/")); }) }, L("用虚构的示例试一下", "Try the invented example"))));
+    return h("div", {}, intake(), h("div", { class: "empty", style: "padding:20px" }, L("还没有资料。没有现成的？", "Nothing here yet. Nothing at hand? "), " ", h("button", { class: "btn sm", "data-guide": "know-example", onclick: act(async () => { watch((await post("/example")).job, () => go("#/")); }) }, L("用虚构的示例试一下", "Try the invented example"))));
   }
   function processes() {
     const xs = S.home.processes;
@@ -141,8 +141,8 @@
   }
   function intake() {
     const path = h("input", { class: "field", placeholder: L("文件夹的完整路径，例如 D:\\流程手册", "Full path of a folder, e.g. D:\\process-book"), "aria-label": L("文件夹路径", "Folder path") }), keep = h("input", { type: "checkbox", checked: true });
-    const box = h("div", { class: "kin" }, h("h2", {}, L("放进来", "Put it in")), h("p", {}, L("流程手册、笔记、清单都行：网页（一个文件或一整个文件夹）、Word、Excel、PowerPoint、PDF、Markdown、压缩包，也可以放同事给的知识包。网页里的程序不会运行。", "Process books, notes, lists: web pages (one file or a folder), Word, Excel, PowerPoint, PDF, Markdown, a zip, or a pack from a colleague. Programs inside a page never run.")),
-      h("button", { class: "btn accent", onclick: () => { const i = $("#pick"); i.onchange = () => { const f = [...i.files]; i.value = ""; if (f.length) send(f); }; i.click(); } }, L("选文件", "Choose files")), h("p", {}, L("也可以直接拖到这里。", "Or drop them here.")),
+    const box = h("div", { class: "kin", "data-guide": "know-drop" }, h("h2", {}, L("放进来", "Put it in")), h("p", {}, L("流程手册、笔记、清单都行：网页（一个文件或一整个文件夹）、Word、Excel、PowerPoint、PDF、Markdown、压缩包，也可以放同事给的知识包。网页里的程序不会运行。", "Process books, notes, lists: web pages (one file or a folder), Word, Excel, PowerPoint, PDF, Markdown, a zip, or a pack from a colleague. Programs inside a page never run.")),
+      h("button", { class: "btn accent", "data-guide": "know-drop", onclick: () => { const i = $("#pick"); i.onchange = () => { const f = [...i.files]; i.value = ""; if (f.length) send(f); }; i.click(); } }, L("选文件", "Choose files")), h("p", {}, L("也可以直接拖到这里。", "Or drop them here.")),
       h("form", { class: "kf2", onsubmit: (e) => { e.preventDefault(); act(async () => { if (!path.value.trim()) return path.focus(); watch((await post("/folders", { path: path.value, watch: keep.checked })).job); path.value = ""; })(); } }, path, h("button", { class: "btn", type: "submit" }, L("连接这个文件夹", "Connect this folder"))), h("label", {}, keep, L("盯着这个文件夹，有变化就自动再读", "Watch this folder and read it again when it changes")),
       h("p", {}, L("内容只留在这台电脑上；要模型帮忙时，只发给昇腾平台。新放进来的都是“仅自己”。", "It stays on this computer; when a model helps, it goes to the Ascend plaza only. Everything new is \"Only me\".")));
     box.ondragover = (e) => { e.preventDefault(); box.classList.add("over"); }; box.ondragleave = () => box.classList.remove("over"); box.ondrop = (e) => { e.preventDefault(); box.classList.remove("over");

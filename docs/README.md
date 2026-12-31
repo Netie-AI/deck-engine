@@ -17,7 +17,7 @@ Start with the first table. The rest is for people who change the code.
 
 ## Release / 发布
 
-`python packaging/release.py` on Windows: builds the exe, lets it test itself, makes every example and guide, packs `dist/NetieDeck-Kit.zip`.
+`python packaging/release.py` on Windows: builds the exe, lets it test itself, makes every example and guide, packs `dist/DeckStudio-Kit.zip`.
 With `--templates SEED` the kit holds company pages and is for colleagues only.
 
 ## The engines / 各个引擎 (each file is the contract of its part)

@@ -11,7 +11,8 @@
      "zh": "点 [[看成品]]。不用模型，马上就有。", "en": "Press [[See it finished]]. No model is needed for this.",
      "wait": {"zh": "正在排版，大约半分钟。", "en": "Laying it out, about half a minute."}},
     {"page": "deck", "light": ["view"], "done": {"see": "viewer"},
-     "zh": "做好了。点 [[看和改]]，一页一页翻。", "en": "Ready. Press [[View and edit]] and leaf through it."}]},
+     "zh": "做好了。点 [[看和改]]，一页一页翻。", "en": "Ready. Press [[View and edit]] and leaf through it.",
+     "expect": {"zh": "应看到 1,001 小时、696、47 人、25.4%。", "en": "You should see 1,001 hours, 696, 47 people, 25.4%."}}]},
   {"id": "change", "zh": "说一句就改", "en": "Change it by saying so",
    "end": {"zh": "每改一次是新的一版，旧的还在上面。", "en": "Every change is a new version. The old one is still above."},
    "steps": [
@@ -77,7 +78,25 @@
     {"page": "chat", "light": ["start"], "done": {"run": true}, "model": true, "long": true,
      "zh": "「样子」那行写着照谁做。只借格式，内容换成新的。点 [[开始做]]。", "en": "The line \"Look\" says which file it follows. Only the format is borrowed. Press [[Make it]].",
      "bare": {"zh": "「样子」那行写着照谁做，只借格式。连上模型以后，在这里点 [[开始做]]。", "en": "The line \"Look\" says which file it follows. Once a model is connected, press [[Make it]] here."},
-     "wait": {"zh": "正在照着做，要几分钟。你先看别的，好了叫你。", "en": "This takes a few minutes. Do something else, you will be called."}}]}
+     "wait": {"zh": "正在照着做，要几分钟。你先看别的，好了叫你。", "en": "This takes a few minutes. Do something else, you will be called."}}]},
+  {"id": "own", "zh": "自己改、用量、知识", "en": "Edit, usage, knowledge", "model": true,
+   "end": {"zh": "改过的会回到对话。知识问一次，出处就在答案里。", "en": "Edits go back into the chat. Ask Knowledge once: the answer names its source."},
+   "steps": [
+    {"page": "deck", "light": ["hand"], "done": {"path": "^/edit"}, "model": true,
+     "zh": "点 [[自己动手改]]，像改真的 PowerPoint。", "en": "Press [[Edit by hand]]. It is a real PowerPoint you can change.",
+     "bare": {"zh": "连上模型后，点 [[自己动手改]]。", "en": "Once a model is connected, press [[Edit by hand]]."},
+     "expect": {"zh": "打开后能改每一页。左边也能开 Excel、Word 和图。", "en": "Every page is editable. Excel, Word and pictures open from the left too."}},
+    {"page": "edit", "light": ["put-back"], "done": {"click": "put-back"}, "model": true,
+     "zh": "改完点 [[放回对话]]。这是对话里最新的一版。", "en": "When you are done, press [[Put it back]]. That version is now the newest in the chat.",
+     "bare": {"zh": "连上模型后，在编辑页点 [[放回对话]]。", "en": "Once a model is connected, press [[Put it back]] on the editor page."}},
+    {"page": "usage", "light": ["usage", "compare"], "done": {"click": "compare"}, "model": true,
+     "zh": "点 [[用量]]，再点 [[比一比我的 key]]。", "en": "Press [[Usage]], then [[Compare my keys]].",
+     "bare": {"zh": "连上模型后，在 [[用量]] 里点 [[比一比我的 key]]。", "en": "Once a model is connected, press [[Compare my keys]] under [[Usage]]."},
+     "expect": {"zh": "测试价目上配额应为 0。", "en": "Quota on the test price list is 0."}},
+    {"page": "know", "light": ["know-example", "know-drop", "nav-knowledge"], "done": {"click": "know-example"}, "model": true,
+     "zh": "点 [[用虚构的示例试一下]]，再问一句。", "en": "Press [[Try the invented example]], then ask one question.",
+     "bare": {"zh": "连上模型后，打开 [[知识]]，点 [[用虚构的示例试一下]]。", "en": "Once a model is connected, open [[Knowledge]] and press [[Try the invented example]]."},
+     "expect": {"zh": "问「交付评审要哪些资料」。须有勘察报告、备件清单、吊装许可。", "en": "Ask which papers a delivery review needs. Survey, spare-parts list, lift permit."}}]}
  ],
  "hints": {
   "project": {"level": "project", "zh": "一件事的资料、对话和记忆都放在一个项目里，下次不用从头交代。项目和项目之间互不相通。", "en": "One matter, one project: its papers, chats and memory stay together, so you explain it once. Projects never see each other."},

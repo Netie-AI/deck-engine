@@ -4,8 +4,8 @@ Run with GDE Claw's own Python:
 
     "%ProgramFiles%\\GDEClaw\\python.exe" install_claw.py
 
-NetieDeck.exe beside this file, or in Downloads, is recorded and copied next
-to the plugin. A different exe name is ignored.
+DeckStudio.exe beside this file, or in Downloads, is recorded and copied next
+to the plugin. An old NetieDeck.exe is still found. A different exe name is ignored.
 """
 from __future__ import annotations
 
@@ -15,13 +15,14 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-EXE_NAME = "netiedeck.exe"
+EXE_NAMES = ("deckstudio.exe", "netiedeck.exe")
 
 
 def find_exe() -> Path | None:
-    names = [HERE / "NetieDeck.exe", Path.home() / "Downloads" / "NetieDeck.exe"]
+    names = [HERE / "DeckStudio.exe", HERE / "NetieDeck.exe",
+             Path.home() / "Downloads" / "DeckStudio.exe", Path.home() / "Downloads" / "NetieDeck.exe"]
     for path in names:
-        if path.name.lower() == EXE_NAME and path.is_file():
+        if path.name.lower() in EXE_NAMES and path.is_file():
             return path
     return None
 
@@ -34,7 +35,7 @@ def main() -> int:
     exe = find_exe()
     copied = False
     if exe is not None:
-        target = dest / "NetieDeck.exe"
+        target = dest / "DeckStudio.exe"
         if exe.resolve() != target.resolve():
             shutil.copy2(exe, target)
             copied = True
@@ -50,7 +51,7 @@ def main() -> int:
     print(json.dumps({
         "plugin": str(dest),
         "version": plugin.VERSION,
-        "exe": str(dest / "NetieDeck.exe") if (dest / "NetieDeck.exe").is_file() else "",
+        "exe": str(dest / "DeckStudio.exe") if (dest / "DeckStudio.exe").is_file() else str(dest / "NetieDeck.exe") if (dest / "NetieDeck.exe").is_file() else "",
         "exe_copied": copied,
         "styles": list(plugin.DECK_STYLES),
     }, indent=2))

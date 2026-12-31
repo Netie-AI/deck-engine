@@ -169,7 +169,7 @@ def _lower(bs: list) -> list:
 
 
 def spec(tmp: Path) -> dict:
-    return {"kind": "doc", "meta": {"lang": "zh", "title": TITLE, "short_title": TITLE, "subtitle": "照着做就能做出一样的胶片、文档、表格、应用和海报 / Follow the steps and get the same slides, documents, workbooks, apps and posters", "org": "NetieDeck", "date": "2026-12",
+    return {"kind": "doc", "meta": {"lang": "zh", "title": TITLE, "short_title": TITLE, "subtitle": "照着做就能做出一样的胶片、文档、表格、应用和海报 / Follow the steps and get the same slides, documents, workbooks, apps and posters", "org": "Deck Studio", "date": "2026-12",
                                     "source": "图中内容为虚构示例 / Invented examples"}, "style": {"pack": "memo"}, "toc": True, "body": body(tmp)}
 
 

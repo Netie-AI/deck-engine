@@ -112,9 +112,14 @@ def test_netiedeck_exe_starts_when_there_is_no_checkout(monkeypatch, tmp_path):
     out = plugin.ensure_studio()
     assert out["started"] and out["via"] == "NetieDeck.exe"
     assert launched == [[str(exe), "--port", "8795", "--no-browser"]]
-    monkeypatch.setattr(plugin, "engine_exe", lambda: tmp_path / "other.exe")   # only NetieDeck.exe is ever run
+    monkeypatch.setattr(plugin, "engine_exe", lambda: tmp_path / "other.exe")   # only DeckStudio.exe or an old NetieDeck.exe is ever run
     launched.clear()
     assert plugin.ensure_studio()["started"] is False and launched == []
+    ds = tmp_path / "DeckStudio.exe"
+    ds.write_bytes(b"MZ")
+    monkeypatch.setattr(plugin, "engine_exe", lambda: ds)
+    out = plugin.ensure_studio()
+    assert out["started"] and out["via"] == "DeckStudio.exe"
 
 
 def test_main_never_prints_the_key(monkeypatch, tmp_path, capsys):

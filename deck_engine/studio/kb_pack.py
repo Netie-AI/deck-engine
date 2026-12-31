@@ -8,7 +8,7 @@ company server, and from there to every colleague's Deck Studio, is a pack built
     publish  copy a release into the server folder and move latest.json to it (rollback = point it back)
     update   (client) read latest.json, fetch only the objects it does not have (or the delta zip), check every
              sha256 and the manifest signature, unpack into <store>/kb/shared, switch atomically, keep the last one
-    import   (client) the same from a zip on disk (USB, download, mail): NetieDeck.exe finds kb-pack-*.zip itself
+    import   (client) the same from a zip on disk (USB, download, mail): DeckStudio.exe finds kb-pack-*.zip itself
 
 What a shared page keeps: the blank picture (no words), the editable blank slide (text emptied, slot shapes
 named S3 header ...), the slot specs (role, box, char budget, size, colour), counts, archetype and the library's
@@ -28,7 +28,7 @@ when the gate itself cannot run. Nothing is shared on a warning.
     python -m deck_engine.studio.kb_pack status | rollback
     python -m deck_engine.studio.kb_pack verify-site --site /srv/netie/kb      (server health; exit 1 when broken)
     python -m deck_engine.studio.kb_pack prune --site /srv/netie/kb --keep 5
-    python -m deck_engine.studio.kb_pack publish-app --exe NetieDeck.exe --site /srv/netie/kb --key pack.key --version 2026.12.15.0930
+    python -m deck_engine.studio.kb_pack publish-app --exe DeckStudio.exe --site /srv/netie/kb --key pack.key --version 2026.12.15.0930
 """
 from __future__ import annotations
 
@@ -754,7 +754,7 @@ def loop(st: Path | None = None, every: float = 86400, log=print):
         time.sleep(every)
 
 
-# ---------------------------------------------------------------- the app itself (NetieDeck.exe)
+# ---------------------------------------------------------------- the app itself (DeckStudio.exe)
 def build_version() -> str:
     f = Path(__file__).resolve().parents[1] / "build_info.json"     # written by packaging/build.sh
     try:
@@ -764,11 +764,12 @@ def build_version() -> str:
 
 
 def publish_app(exe: Path, site: Path, key_file: Path, version: str, log=print) -> dict:
-    """Put a NetieDeck.exe on the server with a signed app.json (version, file, sha256); users get it on next start."""
+    """Put a DeckStudio.exe on the server with a signed app.json (version, file, sha256); users get it on next start."""
+    from deck_engine.product import EXE, EXE_WIN
     data = exe.read_bytes()
     d = site / "app"
     d.mkdir(parents=True, exist_ok=True)
-    name = f"NetieDeck-{version}.exe"
+    name = f"{EXE}-{version}.exe"
     (d / name).write_bytes(data)
     info = {"version": version, "file": f"app/{name}", "sha256": _oid(data), "bytes": len(data),
             "published": dt.datetime.now().isoformat(timespec="seconds")}
@@ -777,13 +778,13 @@ def publish_app(exe: Path, site: Path, key_file: Path, version: str, log=print) 
     tmp = d / "app.json.tmp"
     tmp.write_bytes(body)
     tmp.replace(d / "app.json")
-    shutil.copy2(d / name, site / "NetieDeck.exe")            # the plain download link for new users
-    log(f"published NetieDeck {version} ({len(data) // 1_000_000} MB)")
+    shutil.copy2(d / name, site / EXE_WIN)            # the plain download link for new users
+    log(f"published Deck Studio {version} ({len(data) // 1_000_000} MB)")
     return info
 
 
 def app_update(exe: Path, current: str, url: str | None = None, st: Path | None = None, log=print) -> dict:
-    """Swap in a newer NetieDeck.exe from the server. Windows lets a running exe be renamed but not overwritten, so:
+    """Swap in a newer DeckStudio.exe from the server. Windows lets a running exe be renamed but not overwritten, so:
     download next to it, check the signature and sha256, rename the running one to .old, put the new one in place.
     The new version runs from the next start; .old is removed then."""
     st = st or store()
@@ -803,12 +804,12 @@ def app_update(exe: Path, current: str, url: str | None = None, st: Path | None 
         return {"ok": True, "changed": False, "version": current}
     data = _fetch(f"{url}/{info['file']}", 600)
     if _oid(data) != info["sha256"]:
-        raise ValueError("the downloaded NetieDeck does not match its sha256")
+        raise ValueError("the downloaded Deck Studio does not match its sha256")
     new = exe.with_name(exe.stem + ".new.exe")
     new.write_bytes(data)
     exe.rename(old)
     new.rename(exe)
-    log(f"NetieDeck {current} -> {info['version']}: restart to use it")
+    log(f"Deck Studio {current} -> {info['version']}: restart to use it")
     return {"ok": True, "changed": True, "from": current, "version": info["version"]}
 
 
@@ -879,7 +880,7 @@ def find_zips(roots: list[Path] | None = None) -> list[Path]:
 
 
 def auto(st: Path | None = None, log=print) -> dict:
-    """What NetieDeck.exe does on start: a newer pack zip on disk is imported; then the server is asked."""
+    """What DeckStudio.exe does on start: a newer pack zip on disk is imported; then the server is asked."""
     st = st or store()
     have = status(st).get("version") or ""
     out = {"imported": None, "server": None}

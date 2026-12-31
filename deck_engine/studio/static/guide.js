@@ -23,8 +23,8 @@
   const talkNow = () => (here() && S.v && S.v.chat && here() === `${S.v.id}/${S.v.chat.id}` ? S.v : null);
   const isDeck = (v) => (v.runs || []).some((r) => r.ext === "pptx" && r.how === "new");
   const runs = () => { const v = talkNow(); return v ? v.chat.messages.filter((m) => m.run).length : 0; };
-  const PAGES = { play: () => /^#\/play/.test(location.hash), home: () => !location.hash || location.hash === "#/", connect: () => location.hash === "#/connect", project: () => /^#\/p\//.test(location.hash), chat: () => !!here() && (!cur.chat || cur.chat === here()), deck: () => { const v = talkNow(), p = tab.get("park"); return !!v && (isDeck(v) || !!v.busy && !(p && p.chat === here())); } };
-  const ADDRESS = { play: "#/play", home: "#/", connect: "#/connect" };
+  const PAGES = { play: () => /^#\/play/.test(location.hash), home: () => !location.hash || location.hash === "#/", connect: () => location.hash === "#/connect", usage: () => /^#\/usage/.test(location.hash), project: () => /^#\/p\//.test(location.hash), chat: () => !!here() && (!cur.chat || cur.chat === here()), deck: () => { const v = talkNow(), p = tab.get("park"); return !!v && (isDeck(v) || !!v.busy && !(p && p.chat === here())); }, edit: () => location.pathname.startsWith("/edit"), know: () => location.pathname.startsWith("/knowledge") };
+  const ADDRESS = { play: "#/play", home: "#/", connect: "#/connect", usage: "#/usage" };
   /** A chat with a deck to practise on: the last one used here, else one of the last chats. */
   async function deck() {
     if (PAGES.deck()) return here();
@@ -70,6 +70,7 @@
       const t = (find(d.filled) || {}).value || ""; if (t !== cur.typed) { cur.typed = t; cur.typedAt = Date.now(); }
       return !!(v && v.busy) || !!t.trim() && (cur.wrote || Date.now() - cur.typedAt > 1300);
     }
+    if (d.path) return new RegExp(d.path).test(location.pathname + location.hash);
     if (d.click) return cur.clicked.has(d.click) && (!d.shut || !document.querySelector(".modal"));
     if (d.ready) return ready();
     if (d.inside) return !!v && !v.loose;
@@ -109,16 +110,19 @@
     const out = [];
     if (s.fill && !((find(s.done.filled) || {}).value || "").trim()) { const r = last(), f = ((r && r.report && r.report.forms) || [])[1] || [], line = s.fill[lang()].find(([x]) => !x || f.includes(x))[1]; out.push([line, () => { const b = find("say-box"); if (!b) return; b.value = line; b.dispatchEvent(new Event("input")); cur.wrote = true; }, true]); }
     if (s.none) out.push([T(s.none), () => { cur.skipped = true; step(cur.i + 1); cur.auto = true; }, false, true]);
-    if (s.model && !ready()) out.push([L("知道了", "I see"), () => { cur.skipped = true; step(cur.i + 1); }, true, true]);
+    if (s.model && !ready()) out.push([L("知道了", "I see"), () => { cur.skipped = true; step(cur.l.steps.length); }, true, true]);
     return out;
   }
   const last = () => { const v = talkNow(), m = v && [...v.chat.messages].reverse().find((x) => x.run); return m && v.runs.find((r) => r.id === m.run); };
   /** The step belongs to another page. At the start of a level he is taken there; later he is asked, he may still be reading. */
   function elsewhere(s) {
+    if (s.model && !ready()) return paint("away", null, T(s.bare || s), extras(s));
     if (cur.going) return;
     const there = async () => {
       if (cur.going) return; const me = cur; me.going = true;
       try {
+        if (s.page === "know") { location.href = "/knowledge/"; return; }
+        if (s.page === "edit") { location.href = "/edit/"; return; }
         let to = ADDRESS[s.page] || (s.page === "chat" ? me.chat && "#/c/" + me.chat : s.page === "project" ? me.chat && "#/p/" + me.chat.split("/")[0] : "");
         if (s.page === "deck") { const x = await deck(); if (cur !== me) return; if (!x) { me.empty = true; return; } to = "#/c/" + x; }
         if (!to) { step(0); me.auto = true; return; }
@@ -162,6 +166,7 @@
       tip = h("div", { class: "gd-tip", role: "region", "aria-label": L("入门", "First steps") },
         h("div", { class: "gd-top" }, h("span", {}, T(l)), h("i", { class: "gd-dots", "aria-label": `${cur.i + 1} / ${l.steps.length}` }, l.steps.map((_, i) => h("i", { class: i < cur.i ? "was" : i === cur.i ? "now" : null }))), h("button", { class: "mini", "aria-label": L("先不走了", "Leave the tour"), title: L("先不走了（Esc），下次从这里接着", "Leave (Esc). You go on from here next time"), html: ICON.x, onclick: () => stop() })),
         note ? h("p", { class: "gd-note" }, note) : null, h("p", { "aria-live": "polite" }, name === "wait" ? h("i", { class: "gd-spin" }) : null, named(text)),
+        l.steps[cur.i] && l.steps[cur.i].expect && name !== "wait" ? h("p", { class: "gd-expect" }, T(l.steps[cur.i].expect)) : null,
         h("div", { class: "gd-btns" }, buttons.map(([t, on, first]) => h("button", { class: "btn sm" + (first ? " primary" : ""), onclick: on }, t)), ["wait", "close", "menu", "empty"].includes(name) || buttons.some((b) => b[3]) ? null : h("button", { class: "gd-skip", onclick: () => { if (name !== "none") cur.skipped = true; step(cur.i + 1); cur.auto = true; } }, L("跳过", "Skip"))));
       document.body.append(tip); cur.scrolled = false;
       const a = document.activeElement; if (n && (!a || a === document.body)) n.focus({ preventScroll: true });
@@ -234,5 +239,13 @@
   }
   addEventListener("pointerdown", (e) => { if (pop && !pop.contains(e.target) && !e.target.closest(".gd-q")) closePop(); }, true);
   addEventListener("hashchange", closePop);
+  loaded.then(() => {
+    try {
+      if (!sessionStorage.getItem("gd-resume") || !state || !state.at) return;
+      sessionStorage.removeItem("gd-resume");
+      const [id, n] = state.at.split(":");
+      if (id) start(id, +n || 0);
+    } catch (e) { /* private window: he presses First steps */ }
+  });
   window.dsGuide = { start, stop, page, welcome, hint };
 })();

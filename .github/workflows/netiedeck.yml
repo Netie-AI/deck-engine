@@ -1,7 +1,7 @@
-# NetieDeck.exe: Deck Studio as one Windows program (packaging/netiedeck.py).
+# DeckStudio.exe: Deck Studio as one Windows program (packaging/netiedeck.py).
 # Built on windows-latest, then the built exe runs --selftest (studio pages, providers page,
 # a real 2-slide render through the runner's Chrome) before it is uploaded as the artifact
-# NetieDeck. The NAS (tracker/deploy-kb.sh) fetches the newest artifact for kb.netie.ai's download tab.
+# DeckStudio. The NAS (tracker/deploy-kb.sh) fetches the newest artifact for kb.netie.ai's download tab.
 # No keys and no private files: the checkout holds only the public repo (law 2, law 3).
 
 name: netiedeck
@@ -37,13 +37,13 @@ jobs:
       - name: selftest the built exe
         shell: bash
         run: |
-          rc=0; ./dist/NetieDeck.exe --selftest || rc=$?           # this shell stops at the first failure, and the reason was never printed
+          rc=0; ./dist/DeckStudio.exe --selftest || rc=$?           # this shell stops at the first failure, and the reason was never printed
           cat selftest.txt || echo "no selftest.txt"               # it has no console: what it says is in the file
           echo "selftest exit code $rc"
-          grep -q "^OK NetieDeck" selftest.txt
-          ls -la dist/NetieDeck.exe
+          grep -q "^OK Deck Studio" selftest.txt
+          ls -la dist/DeckStudio.exe
       - name: use the built exe like a person does
-        run: python packaging/try_exe.py dist/NetieDeck.exe
+        run: python packaging/try_exe.py dist/DeckStudio.exe
       - uses: actions/upload-artifact@v4
         if: failure()                                            # the picture of the desktop is for finding a fault
         continue-on-error: true
@@ -59,8 +59,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
         continue-on-error: true
         with:
-          name: NetieDeck
-          path: dist/NetieDeck.exe
+          name: DeckStudio
+          path: dist/DeckStudio.exe
           retention-days: 3
       - name: say it when the file was not kept
         if: steps.keep.outcome == 'failure'

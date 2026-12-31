@@ -48,10 +48,12 @@ async function home() {
   location.href = `/#/c/${o.pid}/${o.cid}`;
 }
 function bar() {
-  const m = ed.m, due = m.origin && m.origin.cid && m.now && m.now !== m.back;      // changes the chat does not have yet
+  const m = ed.m, fromChat = !!(m.origin && m.origin.cid), due = fromChat && m.now && m.now !== m.back;      // due: changes the chat does not have yet; Put it back is always there when it came from a chat
+  const put = fromChat ? h("button", { type: "button", class: "btn sm" + (due ? " accent" : ""), "data-guide": "put-back", onclick: () => home().catch(oops) }, L("放回对话", "Put it back")) : null;
+  const dl = h("a", { class: "btn sm" + (due ? "" : " accent"), "data-guide": "download", href: `/api/edit/${ed.id}/file`, onclick: async (e) => { if (ed.on && ed.on.save) { e.preventDefault(); return ed.on.save(e.currentTarget); } if (ed.on && ed.on.flush) ed.on.flush(); if (!ed.busy) return; e.preventDefault(); await ed.line; location.href = `/api/edit/${ed.id}/file`; } }, L("下载", "Download"));
   $("#top").replaceChildren(ibtn(EI.back, L("返回", "Back"), () => home().catch(oops)), h("span", { class: "name", title: m.name }, m.name),
     ibtn(EI.undo, m.undo ? L("撤销：", "Undo: ") + both(m.undo) : L("撤销", "Undo"), () => ed.by(-1).catch(oops), { disabled: !m.undo }), ibtn(EI.redo, m.redo ? L("重做：", "Redo: ") + both(m.redo) : L("重做", "Redo"), () => ed.by(1).catch(oops), { disabled: !m.redo }), ibtn(EI.hist, L("历史", "History"), () => ($("#side .e-hist") ? ed.side(null) : hist())),
-    ...((ed.on && ed.on.tools) || []), h("span", { class: "sp" }), h("span", { class: "saved" + (ed.bad ? " bad" : ""), role: "status" }, ed.busy ? L("正在保存", "Saving") : ed.bad ? L("上一步没有存上", "The last step was not saved") : L("已保存", "Saved")), ...(due ? [h("button", { type: "button", class: "btn sm accent", onclick: () => home().catch(oops) }, L("放回对话", "Put it back"))] : []), h("a", { class: "btn sm" + (due ? "" : " accent"), href: `/api/edit/${ed.id}/file`, onclick: async (e) => { if (ed.on && ed.on.save) { e.preventDefault(); return ed.on.save(e.currentTarget); } if (ed.on && ed.on.flush) ed.on.flush(); if (!ed.busy) return; e.preventDefault(); await ed.line; location.href = `/api/edit/${ed.id}/file`; } }, L("下载", "Download")));
+    ...((ed.on && ed.on.tools) || []), h("span", { class: "sp" }), h("span", { class: "saved" + (ed.bad ? " bad" : ""), role: "status" }, ed.busy ? L("正在保存", "Saving") : ed.bad ? L("上一步没有存上", "The last step was not saved") : L("已保存", "Saved")), h("span", { class: "e-end" }, put, dl));
   if (!ed.busy) ed.bad = null;
 }
 const oops = (e) => toast(e.message, true);
