@@ -521,6 +521,25 @@ function dragBoxes(e, hd, R) {
     for (const el of els) if (el) el.style.transform = "";
     if (frame) { frame.style.transform = ""; if (frame0) Object.assign(frame.style, { left: frame0.l, top: frame0.t, width: frame0.w, height: frame0.h }); }
     if (!moved || !last || !last.d) return;
+    const hit = document.elementFromPoint(last.clientX, last.clientY);
+    const thumb = hit && hit.closest(".film button");
+    if (!hd && thumb && thumb.parentElement) {
+      const to = [...thumb.parentElement.querySelectorAll("button:not(.fadd)")].indexOf(thumb);
+      if (to >= 0 && to !== S.slide && ED.spec.slides[to]) {
+        const from = S.slide, moving = ids.map((i) => clone(s.boxes[i]));
+        const left = s.boxes.filter((_, i) => !ids.includes(i));
+        const dest = [...(ED.spec.slides[to].boxes || []), ...moving];
+        commit("Move to slide", [
+          { op: "replace", path: `/slides/${to}/boxes`, value: dest },
+          { op: "replace", path: `/slides/${from}/boxes`, value: left },
+        ], [
+          { op: "replace", path: `/slides/${from}/boxes`, value: clone(s.boxes) },
+          { op: "replace", path: `/slides/${to}/boxes`, value: clone(ED.spec.slides[to].boxes || []) },
+        ]);
+        goSlide(to);
+        return;
+      }
+    }
     const d = last.d;
     editSlide(hd ? "Resize" : "Move", (sl) => {
       if (d.now) d.now.forEach((r) => Object.assign(sl.boxes[r.i], { x: r4(r.x), y: r4(r.y), w: r4(r.w), h: r4(r.h) }));

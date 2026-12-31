@@ -66,6 +66,13 @@ class Named(BaseModel):
     name: str = Field("", max_length=24)
 
 
+class BlockMove(BaseModel):
+    page: int
+    block: int = 0
+    to: int
+    chat: str = Field("", max_length=12)
+
+
 class Hand(BaseModel):
     page: int = 0
     do: str = Field("", max_length=10)
@@ -334,6 +341,11 @@ def build(store, pool, render) -> APIRouter:
         except (KeyError, TypeError, ValueError):
             raise HTTPException(422, {"error": "改动的格式不对"}) from None
         return job(x.chat, hand.edit, pid, x.chat or None, rid, x.page, sets, rows, render=render)
+
+    @r.post("/api/work/projects/{pid}/runs/{rid}/block")
+    def block_move(pid: str, rid: str, x: BlockMove):
+        pdir(pid)
+        return job(x.chat, hand.move_block, pid, x.chat or None, rid, x.page, x.block, x.to, render=render)
 
     @r.post("/api/work/projects/{pid}/runs/{rid}/page")
     def page(pid: str, rid: str, x: Hand):

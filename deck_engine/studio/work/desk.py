@@ -1649,6 +1649,11 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         _keep(store, pid, x["ext"], x["report"], {"title": x["title"], "make": "poster", "skill": "", "brief": r.get("brief"), "parent": rid, "what": text[:80]}, r["request"], [], t0, x["previews"], nd)
         _stamp(store, pid, nd.name, r.get("brief"), rid)
         return _tell(store, pid, cid, nd.name, _done(_read(nd / "run.json")), kept=list(kept))
+    if g:
+        from . import edits
+        got = edits.handle(store, pid, cid, rid, text, files, log, render, kept)
+        if got:
+            return got
     if r["kind"] == "film":
         nd = _new_run(store, pid)
         try:
@@ -1678,6 +1683,17 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
             return _tell(store, pid, cid, _again(store, pid, rid, left, g, r, f"删掉第 {'、'.join(map(str, nums))} 页", [], t0, log, render), f"删掉了第 {'、'.join(map(str, nums))} 页。")
     if not ready():
         raise Err("改内容要用模型。没有模型时可以点图形换样式，或说「删掉第 5 页」「换个样子」")
+    was_pages = copy.deepcopy(g["pages"]) if g else None
+    try:
+        return _change_model(store, pid, cid, rid, r, rd, g, text, log, kept, render, files, t0, record, was_pages)
+    except Exception as e:
+        if g:
+            log(f"这次没有改成：{type(e).__name__}: {str(e)[:100]}")
+            return _tell(store, pid, cid, rid, "这次没有改成，文件还是原样。" if g.get("lang") == "zh" else "This change was not made. The file is as it was.", kept=list(kept))
+        raise
+
+
+def _change_model(store, pid, cid, rid, r, rd, g, text, log, kept, render, files, t0, record, was_pages):
     ask = _ask(record)
     if not g and r["kind"] == "deck" and (rd / "out.pptx").is_file() and (done := _same_hands(store, pid, cid, rid, r, text, ask, record, t0, log, render, kept)):
         return done
@@ -1691,6 +1707,8 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         _stamp(store, pid, rid2, b)
         return _tell(store, pid, cid, rid2, "按你说的重新做了一版。", kept=list(kept))
     pages, d = g["pages"], _dir(store, "projects", pid)
+    nums = B.page_of(text)
+    first, last = g["first"] + 1, g["first"] + len(g["pages"])
     K = _how_more(store, pid, rd, r, text, g["lang"])
     try:
         facts, lines = _facts(store, pid, log, record, skip=_leave(r.get("brief") or {"without": r.get("without")})[0])
@@ -1741,6 +1759,9 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     elif (d2 := _hands(store, pid, g, facts, lines, text, ask, todo, log)) and d2.steps:      # the harness: tools first, each step measured
         r["report"]["dropped"] = []
         before = " | ".join(f"{n}:{pages[n - first].get('title') or ''}" for n in todo)
+        from . import edits
+        if bad := edits.guard_after(d2.pages, {"pages": was_pages or pages}, facts, lines):
+            return _tell(store, pid, cid, rid, f"这个数字资料里没有：{bad}。没有改，文件还是原样。", pages=todo, kept=list(kept))
         nr = _again(store, pid, rid, d2.pages, g, r, text[:80], record, t0, log, render, style=d2.style, tries=0)
         if d2.style != g["style"]:
             change_project(store, pid, look=d2.style)
@@ -1768,6 +1789,9 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
             pages[n - first] = new
             off += o
         after = " | ".join(f"{n}:{pages[n - first].get('title') or ''}" for n in todo)
+    from . import edits
+    if bad := edits.guard_after(pages, {"pages": was_pages or []}, facts, lines):
+        return _tell(store, pid, cid, rid, f"这个数字资料里没有：{bad}。没有改，文件还是原样。", pages=todo, kept=list(kept))
     r["report"]["dropped"] = off[:20]
     nr = _again(store, pid, rid, pages, g, r, text[:80], record, t0, log, render)
     ask_keep = _ask_keep(store, pid, before, after, text)
