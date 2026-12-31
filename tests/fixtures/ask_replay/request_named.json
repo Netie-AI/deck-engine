@@ -1,0 +1,4 @@
+{
+  "need": "request",
+  "raw": "```json\n{\"named\": [\"摸底\", \"跟岗\", \"独立上站\", \"复盘\"], \"xlsx_cols\": [\"编号\", \"步骤\", \"事项\", \"季度\", \"状态\"], \"n_steps\": 4, \"quarters\": true, \"wants_xlsx\": true, \"tool\": \"xlsx\"}\n```"
+}

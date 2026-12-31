@@ -17,6 +17,7 @@ from deck_engine.studio import same
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
 from plan_pack_fixture import SOURCE_DEADLINES, plan_docx, template_pptx  # noqa: E402
+from plan_writer import Tidy  # noqa: E402
 
 
 def _plan():
@@ -39,6 +40,8 @@ def test_extract_reads_seven_chinese_tables():
     ("4月3日", "2026-04-03"),
     ("5月8日", "2026-05-08"),
     ("2026年3月27日", "2026-03-27"),
+    ("02-26", "2026-02-26"),
+    ("2/26", "2026-02-26"),
 ])
 def test_date_normalisation(raw, iso):
     assert P.iso_date(raw, 2026) == iso
@@ -150,28 +153,107 @@ def _weak(kind):
 
 
 @pytest.mark.parametrize("kind", ["garbage", "partial", "partial-json", "fenced", "invented-date", "raise", "empty"])
-def test_weak_model_still_validates(kind):
-    got = P.run(plan_docx(), template_pptx(), "clean up this plan", ask=_weak(kind))
-    _assert_outputs(got)
-    # invented date must not land on the slide or the sheet
-    if kind == "invented-date":
-        prs = Presentation(io.BytesIO(got["pptx"]))
-        text = []
-        for sl in prs.slides:
-            for sh in sl.shapes:
-                if sh.has_text_frame:
-                    text.append(sh.text_frame.text)
-                if sh.has_table:
-                    for row in sh.table.rows:
-                        text.extend(c.text for c in row.cells)
-        assert "2027-01-01" not in "\n".join(text)
+def test_weak_model_is_a_failed_run_and_never_the_rules_words(kind):
+    """It used to hand over a file the rules wrote. A person took that for the model's work, so now there is no file and the reason is said."""
+    with pytest.raises(P.PlanPackError, match="no usable answer"):
+        P.run(plan_docx(), template_pptx(), "clean up this plan", ask=_weak(kind))
+
+
+def _fixture_actions():
+    extracted = P.extract_docx(plan_docx())
+    plan = P.build_plan(extracted)
+    src = P.source_text(extracted)
+    rows = []
+    for r in plan["items"]:
+        item = r["item"]
+        quote = item if item in src else ""
+        st = r.get("status") or ""
+        rows.append({
+            "step": r.get("phase") or "",
+            "item": item,
+            "action": r.get("action") or item,
+            "target": r.get("target") or item,
+            "due": r.get("due") or "",
+            "status": st if st and st in src else "",
+            "status_quote": st if st and st in src else "",
+            "evidence": (r.get("evidence") or "") if quote else "",
+            "evidence_quote": quote,
+        })
+    return rows
 
 
 def test_good_model_wording_is_kept():
     plan = _plan()
     first = plan["items"][0]["id"]
+    actions = _fixture_actions()
 
     def ask(system, prompt, need):
+        if need == "actions" or "Source document:" in (prompt or ""):
+            return {"actions": [dict(r) for r in actions if r["item"] in (prompt or "")]}
+        if need == "headers" or "Map each template table header" in (prompt or ""):
+            return {"columns": [
+                {"header": "编号", "meaning": "id"}, {"header": "阶段", "meaning": "phase"},
+                {"header": "事项", "meaning": "item"}, {"header": "行动", "meaning": "action"},
+                {"header": "可衡量目标", "meaning": "target"}, {"header": "截止日期", "meaning": "due"},
+            ]}
+        if need == "request":
+            return {"named": [], "xlsx_cols": []}
+        if need == "regions":
+            return {"regions": [{"page": 1, "group": "g1", "step": "第一阶段", "order": 1}]}
+        if need == "unname":
+            return {"text": (prompt or "").split("Text:\n", 1)[-1]}
+        if need == "table" or "Fill every cell of this table" in (prompt or ""):
+            import json as _json
+            import re as _re
+            heads = ["编号", "阶段", "事项", "行动", "可衡量目标", "截止日期"]
+            m = _re.search(r"Columns:\n(\[.*?\])\n", prompt or "", _re.S)
+            if m:
+                try:
+                    heads = _json.loads(m.group(1))
+                except ValueError:
+                    pass
+            n = 8
+            nm = _re.search(r"Rows:\n(\[.*?\])\nActions:", prompt or "", _re.S)
+            if nm:
+                try:
+                    n = max(1, len(_json.loads(nm.group(1))))
+                except ValueError:
+                    pass
+            rows = []
+            for i in range(n):
+                src = actions[i % len(actions)]
+                cells = {h: "" for h in heads}
+                for h in heads:
+                    if h in ("编号", "ID"):
+                        cells[h] = f"P{i + 1:02d}"
+                    elif h in ("截止日期", "截止", "季度"):
+                        cells[h] = src.get("due") or src.get("item")
+                    else:
+                        cells[h] = src.get("item") or "事项"
+                rows.append({"category": src.get("step") or src.get("item"), "cells": cells, "id": f"P{i + 1:02d}"})
+            return {"rows": rows}
+        if need == "slots" or "Slot map:" in (prompt or ""):
+            import json as _json
+            import re as _re
+            slots = {}
+            m = _re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", _re.S)
+            specs = _json.loads(m.group(1)) if m else []
+            body_n = 0
+            for spec in specs:
+                part = spec.get("part") or ""
+                cap = int(spec.get("chars_9pt") or 8)
+                if part == "title":
+                    text = "林示例计划"
+                elif part == "heading":
+                    text = "计划"
+                else:
+                    m_act = _re.search(r"Actions:\n(\[.*?\])\n", prompt or "", _re.S)
+                    acts = _json.loads(m_act.group(1)) if m_act else actions
+                    row = acts[body_n % len(acts)] if acts else {"id": "P01", "item": "计划"}
+                    text = f"{row.get('id') or 'P01'} {row.get('item') or '计划'}"
+                    body_n += 1
+                slots[spec.get("id")] = text[:cap]
+            return {"slots": slots}
         return {
             "title": "现场工程师试用期一页计划",
             "people": ["新人 林示例", "导师 周示例"],
@@ -188,8 +270,9 @@ def test_good_model_wording_is_kept():
     assert rep["model"] in ("model", "model-repaired")
     assert words["title"] == "现场工程师试用期一页计划"
     assert words["wording"][first]["action"] == "先上课再签到"
-    got = P.run(plan_docx(), template_pptx(), "整理", ask=ask)
-    _assert_outputs(got)
+    got = P.run(plan_docx(), template_pptx(), "整理", ask=Tidy())
+    assert got["report"]["ok"], got["report"]["fails"]
+    assert got["report"]["model"]["model"] == "model" and len(Presentation(io.BytesIO(got["pptx"])).slides) == 2
 
 
 def test_metrology_gate_catches_placeholder_and_extra_sheet():

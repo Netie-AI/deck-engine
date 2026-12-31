@@ -7,6 +7,8 @@ Works offline. A vision model, when present, is extra evidence on top of this, n
 from __future__ import annotations
 
 import collections
+import copy
+import hashlib
 import io
 import re
 import statistics
@@ -18,9 +20,27 @@ from PIL import Image
 NUM = re.compile(r"^-?\d+(?:\.\d+)?%?$")
 
 
+_PAGE_CACHE: dict[bytes, dict] = {}
+
+
 def page(png: bytes, size: tuple[float, float] | None = None, *, lines: list | None = None,
          fills: list | None = None, photos: list | None = None) -> dict:
     """What stands on one picture. `lines`/`fills`/`photos` are extras measured from a PDF, in the same units as `size`."""
+    if size is None and lines is None and fills is None and photos is None:
+        key = hashlib.sha256(png).digest()
+        hit = _PAGE_CACHE.get(key)
+        if hit is not None:
+            return copy.deepcopy(hit)
+        got = _page(png)
+        if len(_PAGE_CACHE) >= 64:
+            _PAGE_CACHE.clear()
+        _PAGE_CACHE[key] = got
+        return copy.deepcopy(got)
+    return _page(png, size, lines=lines, fills=fills, photos=photos)
+
+
+def _page(png: bytes, size: tuple[float, float] | None = None, *, lines: list | None = None,
+          fills: list | None = None, photos: list | None = None) -> dict:
     im = Image.open(io.BytesIO(png)).convert("RGB")
     W, H = size or im.size
     arr = np.asarray(im)

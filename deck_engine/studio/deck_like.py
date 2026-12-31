@@ -126,6 +126,7 @@ class Slot:
     trim: float = 0                 # narrower than its box, because a logo stands in the corner
     scale: float = 1                # the sample's own shrink on overflow
     wide: float = 0                 # points until the next thing on the right
+    head: bool = False              # another box with words of its own lies on it: its words stay above that box
     at: int = 0                     # which shape of the slide it is, counted through the groups
 
 
@@ -273,6 +274,7 @@ class Sample:
             sid = f"{'g' if getattr(s, 'has_table', False) else 't'}{len(self.slots) + 1}"
             if getattr(s, "has_table", False) and s.has_table:
                 slot = Slot(sid, "table", s, r, was=[self._row(row) for row in s.table.rows], room=max(r[3], min(r[3] + _free(r, [o for o in rects if o is not r], self.H), (self.H * .87 if self.W > self.H else self.H * .97) - r[1])))
+                slot.room = max(slot.room * .8, min(slot.room, self.H * .98 - r[1]))      # a sample that runs to the very edge is no reason to do the same
                 slot.airs = {i: max([_air(p, c.text_frame)[0] for c in row.cells for p in c.text_frame.paragraphs] or [1]) for i, row in enumerate(s.table.rows)}
                 slot.looks = {i: round(min([_size(p, c.text_frame, 12) for p in c.text_frame.paragraphs] or [12]), 1) for i, row in enumerate(s.table.rows) for c in list(row.cells)[:1]}
             elif s.has_text_frame and s.text_frame.text.strip():
@@ -432,7 +434,7 @@ class Sample:
             gap = _free(r, [o for o in rects if o is not r], self.H)
             out.room = max(r[3], min(out.room, r[3] + gap * .95))
         n0 = len(_plain(out.was[0]))
-        blank = all(BLANK.fullmatch(_plain(t).strip()) for t in out.was[-1:])       # "xx" stands for whatever fits the box
+        blank = all(BLANK.fullmatch(_plain(t).strip()) or re.search(r"(?<![a-z])x{2,}(?![a-z])", t, re.I) for t in out.was[-1:])       # "xx", alone or in a title, stands for whatever fits the box
         if len(tall) == 1 and not blank and (need <= z * LINE * 1.2 * k or n0 < 14 and r[3] < z * LINE * 1.9):      # a one-line label stays one line, and about as long
             out.cap = max(n0, min(int(out.rect[4] // z), int(n0 * 1.2)))
             out.room = z * LINE * 1.1 * k + tall[0][3]
@@ -1420,11 +1422,12 @@ def prove(s: Sample, page: dict, got: dict, pr: Proof, pics: dict, new: bool, jo
                 rows = [r for r in rows if r.get("keep")] + _rows_from_src(pr, srcs or (job or {}).get("facts") or [], x)
             fix += [f"{x.id}: \"{o['text'][:60]}\" {o['why']}" for o in pr.off[n0:]]
             if x.shape is not None:
-                over = table_height(x, rows) / max(1, x.room)
+                z = float(min(x.looks.values(), default=11))
+                over = table_height(x, rows, max(min(9.0, z), z * .9)) / max(1, x.room)      # a step smaller is allowed, as in a box
                 if over > 1.02:
-                    fix.append(f"{x.id}: the table is {over:.1f} times as tall as its room: shorter cells or fewer rows")
+                    fix.append(f"{x.id}: the table is {over:.1f} times as tall as its room, about {max(1, round((over - 1) * x.room / (z * LINE)))} lines too many: shorter cells or fewer lines in the tallest rows")
             data = [r for r in rows if not r.get("keep") and r.get("like") and any(str(c or "").strip() for c in _cells(r.get("c")))]
-            wanted = [y for y in _table_items(v, cols) if y.get("c") and any(str(c or "").strip() for c in _cells(y.get("c")))]
+            wanted = [y for y in _table_items(v, cols) if y.get("like") != 0 and y.get("c") and any(str(c or "").strip() for c in _cells(y.get("c")))]      # a head in new words is not a row of data
             if wanted and len(data) < len(wanted):
                 fix.append(f"{x.id}: table dropped rows the notes still hold")
             vals[x.id] = rows if (data or any(r.get("keep") for r in rows)) else {"drop": True}
@@ -1873,7 +1876,7 @@ def _fill_text(shape, x: Slot, items: list[dict]) -> None:
     if wrap or (bp.get("wrap") == "none" and longest * k > box_w > 0 and not x.vertical):
         bp.set("wrap", "square")
     tall = fits(x, items, k) * x.room * 1.05
-    if tall > x.rect[3] and bp.get("anchor") in ("ctr", "b"):       # more lines than the box is high: they grow down, not up over the title
+    if (tall > x.rect[3] or x.head) and bp.get("anchor") in ("ctr", "b"):       # more lines than the box is high: they grow down, not up over the title
         bp.set("anchor", "t")
     for p, y in zip(f.paragraphs, items):
         _set_par(p, y["text"])
@@ -1945,6 +1948,31 @@ def _names_row(r: dict, x: Slot) -> bool:
     return nums * 2 <= len(cs) and head_n * 2 <= max(1, len(head))
 
 
+def _spans(t) -> None:
+    """Rows were left out, used twice or put in another order: a merged cell covers the cells under it that belong to it and no more, a covered
+    cell without one stands on its own again, and nothing is written where nobody sees it."""
+    trs = [r._tr.findall(A + "tc") for r in t.rows]
+    for c in range(max(map(len, trs), default=0)):
+        top = None
+        for tcs in trs:
+            tc = tcs[c] if c < len(tcs) else None
+            if tc is None:
+                top = None
+            elif tc.get("vMerge") and top is not None:
+                top.set("rowSpan", str(int(top.get("rowSpan", 1)) + 1))
+                for w in tc.iter(A + "t"):
+                    w.text = ""
+            else:
+                tc.attrib.pop("vMerge", None)
+                top = tc if int(tc.get("rowSpan", 1)) > 1 else None
+                tc.attrib.pop("rowSpan", None)
+                if top is not None:
+                    top.set("rowSpan", "1")
+        for tcs in trs:
+            if c < len(tcs) and tcs[c].get("rowSpan") == "1":
+                tcs[c].attrib.pop("rowSpan")
+
+
 def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
     """Rows of the sample copied and filled. Returns the height the table takes."""
     t = shape.table
@@ -1963,6 +1991,7 @@ def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
     _widths(t, x, rows)
     for r in rows:
         t._tbl.append(copy.deepcopy(proto[r["like"]]))
+    _spans(t)
     spare = max(0.0, min(x.rect[3], x.room) - table_height(x, rows, size))      # a form keeps its height
     loose = min(spare / max(1, sum(not r.get("keep") for r in rows)), 16)
     for i, r in enumerate(rows):
@@ -1987,12 +2016,10 @@ def _fill_table(shape, x: Slot, rows: list[dict]) -> float:
                 pr.set("indent", "0")
             for p in f.paragraphs[1:]:
                 f._txBody.remove(p._p)
-            for n, ln in enumerate(v.split("\n")):
-                p = first if not n else f.add_paragraph()
-                if n:
-                    pr = first._p.find(A + "pPr")
-                    if pr is not None:
-                        p._p.insert(0, copy.deepcopy(pr))
+            look = copy.deepcopy(first._p)
+            for _ in v.split("\n")[1:]:                     # every line of a cell has the look of the first, letters and all
+                f._txBody.append(copy.deepcopy(look))
+            for p, ln in zip(f.paragraphs, v.split("\n")):
                 _set_par(p, ln)
                 for run in p.runs:
                     run.font.size = Pt(base)
@@ -2471,6 +2498,29 @@ def _ask_slots(ask, system, prompt, images=None):
         return ask(system, prompt, "slots")
 
 
+def _tongue(lang: str) -> str:
+    return "Simplified Chinese, with the English beside a heading where the sample has both" if lang == "zh" else "English"
+
+
+def brief(s: Sample, pr: Proof, plan: dict, todo: list[dict], n: int, lang: str, shown: str = "") -> tuple[str, str]:
+    """(system, question) for page n of the plan: its slots with their measured room, how they hang together, its facts."""
+    from . import same_map
+    p = todo[n - 1]
+    page, new = s.pages[p["like"] - 1], bool(p.get("new"))
+    whole = " / ".join(f"{i}. {q.get('title')}" for i, q in enumerate(todo, 1))
+    use = [f for f in p.get("facts") or [] if f in pr.facts]
+    mine = "\n".join(f"{i} [{pr.facts[i]['type']}] {pr.facts[i]['when'] + ' ' if pr.facts[i]['when'] else ''}{pr.facts[i]['text']}" for i in dict.fromkeys(use + [i for i, f in pr.facts.items() if f["type"] == "person"][:8]))
+    slots = [x for x in s.outline(page) if not new or x["id"] == page["title"]]
+    low = max([x.rect[1] + (x.rect[3] if x.kind != "table" else max(x.rect[3], 8 * 30)) for x in page["slots"] if not x.guide or x.kind == "table"] or [0]) if not new else s.H * .15
+    room = free_below(s, low)[3] / s.H
+    gone, cards, say = same_map.ask(page) if not new else (set(), [], "")
+    slots = [x for x in slots if x["id"] not in gone] + cards
+    system = WRITE.replace("LANG", _tongue(lang)).replace("CONFIRM", CONFIRM[lang]).replace("FORMS\n", "\n".join(f"  {visuals.SHAPES[f]}" for f in FORMS) + "\n")
+    base = (f"Deck: {plan.get('story')}\nPages: {whole}\nThis page: {n}. {p.get('title')}\nMessage: {p.get('point')}\n{'It is a new page.' if new else ''}\n\nSlots:\n" + "\n".join(json.dumps(x, ensure_ascii=False) for x in slots)
+            + (f"\n\n{say}" if say else "") + f"\n\nFacts:\n{mine}\n\nPictures:\n" + ("\n".join(ln for ln in shown.split("\n") if ln.split(" ")[0] in (p.get("pics") or [])) or "none for this page"))
+    return system.replace("FREE", f"about {round(room * 100)}% of the page height is empty there" if room > .12 else "there is no such part on this page"), base
+
+
 def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", extra: int = 0, log=lambda t: None, facts: list[dict] | None = None, pages: int | None = None, prior: dict | None = None, only_pages: list[int] | None = None, shots: list | None = None) -> dict:
     """{"pptx", "report"}. facts: collected before (the same papers for a second deck), so they are not read twice.
     prior + only_pages: repair only those pages. shots: rendered pictures of the failing pages."""
@@ -2485,7 +2535,6 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     if not facts:
         raise DeckLikeError("nothing in these papers fits the request: say in one line what the deck is for")
     pr, pics = Proof(facts, lines, lang), pictures(photos)
-    tongue = "Simplified Chinese, with the English beside a heading where the sample has both" if lang == "zh" else "English"
     told = "\n".join(f"{f['id']} [{f['type']}] {f['when'] + ' ' if f['when'] else ''}{f['text']}" for f in facts)
     shown = "\n".join(f"{k} {p['name']} ({p['size']}): {p['about']}" for k, p in pics.items()) or "none"
     log("planning the pages")
@@ -2495,12 +2544,10 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
     if prior and isinstance(prior.get("plan"), dict):
         plan = prior["plan"]
     else:
-        plan = ask(PLAN.replace("LANG", tongue).replace("EXTRA", str(extra)), f"Request: {want}\n\nSample pages:\n{json.dumps(sample, ensure_ascii=False)}\n\nLines on most pages:\n{json.dumps(s.frame, ensure_ascii=False)}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
+        plan = ask(PLAN.replace("LANG", _tongue(lang)).replace("EXTRA", str(extra)), f"Request: {want}\n\nSample pages:\n{json.dumps(sample, ensure_ascii=False)}\n\nLines on most pages:\n{json.dumps(s.frame, ensure_ascii=False)}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
     todo, like_bad = _take_plan(plan, s, facts, extra, pages)
     if not todo:
         raise DeckLikeError("the plan names no page of the sample: try again")
-    system = WRITE.replace("LANG", tongue).replace("CONFIRM", CONFIRM[lang]).replace("FORMS\n", "\n".join(f"  {visuals.SHAPES[f]}" for f in FORMS) + "\n")
-    whole = " / ".join(f"{i}. {p.get('title')}" for i, p in enumerate(todo, 1))
     jobs: list[dict] = []
     for n, p in enumerate(todo, 1):
         page, new = s.pages[p["like"] - 1], bool(p.get("new"))
@@ -2510,23 +2557,14 @@ def write(blob: bytes, files: list[tuple[str, str]], photos: list[tuple[str, byt
         if not new and (page["n"] == len(s.pages) and not p.get("facts") and n == len(todo) or not page["slots"]):
             jobs.append({"n": n, "p": p, "done": {"like": p["like"], "new": False, "as_is": True, "slots": {}, "add": [], "notes": ""}})
             continue
-        use = [f for f in p.get("facts") or [] if f in pr.facts]
-        mine = "\n".join(f"{i} [{pr.facts[i]['type']}] {pr.facts[i]['when'] + ' ' if pr.facts[i]['when'] else ''}{pr.facts[i]['text']}" for i in dict.fromkeys(use + [f["id"] for f in facts if f["type"] == "person"][:8]))
-        slots = [x for x in s.outline(page) if not new or x["id"] == page["title"]]
-        low = max([x.rect[1] + (x.rect[3] if x.kind != "table" else max(x.rect[3], 8 * 30)) for x in page["slots"] if not x.guide or x.kind == "table"] or [0]) if not new else s.H * .15
-        room = free_below(s, low)[3] / s.H
-        gone, cards, say = same_map.ask(page) if not new else (set(), [], "")
-        slots = [x for x in slots if x["id"] not in gone] + cards
         if only_pages and prior and n not in only_pages:
             old = (prior.get("pages") or [None] * n)[n - 1] if n <= len(prior.get("pages") or []) else None
             if isinstance(old, dict):
                 jobs.append({"n": n, "p": p, "done": old})
                 continue
         shot = shots[n - 1] if shots and n <= len(shots) else None
-        base = (f"Deck: {plan.get('story')}\nPages: {whole}\nThis page: {n}. {p.get('title')}\nMessage: {p.get('point')}\n{'It is a new page.' if new else ''}\n\nSlots:\n" + "\n".join(json.dumps(x, ensure_ascii=False) for x in slots)
-                + (f"\n\n{say}" if say else "") + f"\n\nFacts:\n{mine}\n\nPictures:\n" + ("\n".join(ln for ln in shown.split("\n") if ln.split(" ")[0] in (p.get("pics") or [])) or "none for this page")
-                + ("\n\nThe attached picture is the rendered page. Fix only the slots that fail on it." if shot else ""))
-        sy = system.replace("FREE", f"about {round(room * 100)}% of the page height is empty there" if room > .12 else "there is no such part on this page")
+        sy, base = brief(s, pr, plan, todo, n, lang, shown)
+        base += "\n\nThe attached picture is the rendered page. Fix only the slots that fail on it." if shot else ""
         jobs.append({"n": n, "p": p, "page": page, "new": new, "sy": sy, "base": base, "shot": shot})
     work, count = [j for j in jobs if "done" not in j], [0]
 
