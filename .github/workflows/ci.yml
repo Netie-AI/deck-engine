@@ -57,9 +57,11 @@ jobs:
         with:
           python-version: "3.13"
       - name: fonts
+        timeout-minutes: 15                                       # a mirror that stops answering held one part for 40 minutes
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation ffmpeg
+          get() { sudo timeout -k 10 240 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; }
+          get update || get update
+          for try in 1 2 3; do get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation ffmpeg && break; sudo dpkg --configure -a; [ $try -lt 3 ]; done
           sudo cp docker/fonts.conf /etc/fonts/conf.d/65-deck-engine-cjk.conf
           fc-cache -f
       - name: install
