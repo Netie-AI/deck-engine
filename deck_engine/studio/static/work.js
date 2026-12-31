@@ -221,10 +221,15 @@ function usedRow(pid, cid, xs, drop) {
   const rows = (xs || []).filter((x) => x && x.open);
   if (!rows.length) return null;
   const kind = { memory: L("记忆", "memory"), file: L("资料", "paper"), sample: L("样例", "sample") };
-  return h("details", { class: "used2", open: true }, h("summary", {}, L(`用了这 ${rows.length} 条`, `I used these ${rows.length}`)),
-    h("div", { class: "usedrow" }, rows.map((x) => h("span", { class: "fchip" }, h("span", { title: x.name }, `${kind[x.kind] || x.kind} · ${x.name}`),
-      h("a", { href: x.open, target: /^https?:|^\/api\//.test(x.open || "") ? "_blank" : null, rel: "noopener noreferrer" }, L("打开", "Open")),
-      h("button", { "aria-label": L("去掉 ", "Remove ") + x.name, onclick: act(async () => { await drop(x); await talk(pid, cid); }) }, L("去掉", "Remove"))))));
+  // seventeen places of one paper are one paper: the places are there when somebody wants them
+  const one = (x, name) => h("span", { class: "fchip" }, h("span", { title: x.name }, name),
+    h("a", { href: x.open, target: /^https?:|^\/api\//.test(x.open || "") ? "_blank" : null, rel: "noopener noreferrer" }, L("打开", "Open")),
+    h("button", { "aria-label": L("去掉 ", "Remove ") + x.name, onclick: act(async () => { await drop(x); await talk(pid, cid); }) }, L("去掉", "Remove")));
+  const by = new Map();
+  for (const x of rows) { const [, src, at] = x.name.match(/^(.+?\.\w{2,5}) (p \d+: .*)$/s) || [null, x.name, ""]; if (!by.has(src)) by.set(src, { whole: null, at: [] }); if (at) by.get(src).at.push([x, at]); else by.get(src).whole = x; }
+  const card = ([src, g]) => (g.at.length < 2 ? [g.whole, ...g.at.map(([x]) => x)].filter(Boolean).map((x) => one(x, `${kind[x.kind] || x.kind} · ${x.name}`))
+    : [g.whole ? one(g.whole, `${kind[g.whole.kind] || g.whole.kind} · ${src}`) : null, h("details", { class: "places" }, h("summary", {}, g.whole ? L(`其中 ${g.at.length} 处`, `${g.at.length} places in it`) : L(`${src} 里的 ${g.at.length} 处`, `${g.at.length} places in ${src}`)), h("div", { class: "usedrow" }, g.at.map(([x, at]) => one(x, at))))]);
+  return h("details", { class: "used2", open: true }, h("summary", {}, L(`用了这 ${by.size} 份`, `I used these ${by.size}`)), h("div", { class: "usedrow" }, [...by].map(card)));
 }
 function kept(m, pid) {
   if (!m.kept || !m.kept.length) return null;
