@@ -148,12 +148,15 @@ It never rewrites an answer, and an answer that makes the pages worse is not tak
 4. **Edit** (`plan_pages.edit`), up to 4 rounds: an editor reads the finished pages box by box (and what a model that sees pictures says about them) against a short list, and changes single
    boxes with the tools of `same_hand`. A step that breaks the page, loses a name or brings a figure from nowhere is taken back. What still does not hold is told to the person.
    Words that do not fit are named with their exact room. What no round solved loses whole lines at its end, each one named in the answer: nothing spills, nothing is set smaller than the sample's smallest words.
+   A page whose list still does not hold is held against what it was before: fewer faults win, then two questions to the model with the two versions in changed places; the new one stays only when both say so.
+   `studio/page_flaws.py` reads the file for what a reader sees at once: format signs printed as words, words that cannot be told from their fill, letters or lines on each other, a column half
+   empty. The writer and the editor are asked about them, a tool that leaves one is taken back, and a file that keeps one is not reported as done.
 5. **By time** (`plan_stage`), only when asked for ("按阶段", "多加一页"): the model names the stages with first and last day; a step belongs to the stage its date lies in. One page more with a
-   column for each stage, and the workbook sorted by stage.
+   column for each stage, and the workbook sorted by stage. A cell that holds only things of another kind than its row is asked about once.
 6. **Workbook** (`plan_book`): a summary with one row a thing (by stages: a thing in each stage) and a tracking sheet with one row a step, tied by the name (merged cell, hidden helper columns).
    Status dropdown, live progress, next step, and under which heading of which page the thing stands. No codes or ids unless the request asks for a numbered column.
 
-A run is 6 to 10 questions, 3 more by stages; no question is asked twice in the same words. Dates stay as the model wrote them; quarters only when the request or the memory asks for
+A run is 8 to 14 questions, 2 to 4 more by stages; no question is asked twice in the same words. Dates stay as the model wrote them; quarters only when the request or the memory asks for
 them. Persons' names go only when the request says so ("keep the names" is not a ban), and a file that still holds one is not handed over. Any other fault: the file is there,
 the report is not ok and the answer says which box to look at. A model that gives nothing usable gives no file. Without any model `plan_floor` answers the same questions by rules and the answer calls it a draft.
 
@@ -167,5 +170,6 @@ Demo, invented data: `python -m deck_engine.studio.plan_pack --demo -o out/plan-
 room, workbook forms and merges, SQL safety, the HTTP flow, no model.
 `tests/test_same_mode.py`: local vision fallback, fidelity, variations, learning into a type or style, export/install, topic grouping, needs list.
 `tests/test_plan_sort.py`: what holds for any answer of the model, with two stand-in writers (`plan_writer.py`) on three plans and layouts.
+`tests/test_page_flaws.py`: each flaw is found on an invented page that has it and not on the same page without it.
 `tests/test_plan_pack.py`: which papers it takes, a weak model, the files of a SAME MODE run.
 `tests/test_same_faults.py`: requirement gate, deck plus Excel, done only when the report is ok, repair keeps the higher score, the model sees the page picture, shape count, page count, text under 9pt.
