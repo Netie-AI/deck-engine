@@ -17,6 +17,8 @@ and a menu for language and look. Under 900 px the side is a drawer behind one b
 - The Deck, Doc and App editors were written in English. `static/zh.js` holds their labels in Chinese; only a whole label is replaced,
   never somebody's content. A label without a line there stays English.
 
+- What was used stands under each result in one line and on `/#/usage` (menu "..."): docs/SPEND.md.
+
 ## The first minute: the keys
 
 While no model is connected the home page shows `static/connect.js` `keyCard()`, the same card as the top of `/#/connect`: three boxes (free,

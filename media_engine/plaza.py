@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from deck_engine.studio import autoconnect, provider
+from deck_engine.studio import autoconnect, provider, spend
 
 IMAGE_MODEL = "qwen-image-2.1"
 VIDEO_MODEL = "minimax-h3"
@@ -74,7 +74,7 @@ def model_id(kind: str) -> str:
 def keys(model: str, paid: bool = True) -> list[str]:
     """Names of the keys to try for this model, free first. A tier the person pinned is the only one used."""
     have = [n for n in autoconnect.SLOTS.values() if os.environ.get(n)]
-    pinned = provider._ASCEND_TIER.get((os.environ.get("ASCEND_API_TIER") or "").strip().upper())
+    pinned = spend.pin() or provider._ASCEND_TIER.get((os.environ.get("ASCEND_API_TIER") or "").strip().upper())
     if pinned:
         have = [n for n in have if n == pinned]
     else:
@@ -121,16 +121,22 @@ def _send(path: str, body: dict, model: str, paid: bool, timeout: float):
             key, tries = os.environ[name], 0
             while True:
                 tries += 1
+                spend.go_on()
+                t0, turn = time.monotonic(), "retry" if tries > 1 else "key" if passed else "first"
+                note = lambda why="": spend.call("ascend", name, model, time.monotonic() - t0, why=why, turn=turn, task=True)      # noqa: B023, E731
                 try:
                     r = c.post(base() + path, json=body, headers={"Authorization": f"Bearer {key}"})
                 except (httpx.ConnectError, httpx.ConnectTimeout):
+                    note("offline")
                     if tries < 3:
                         time.sleep(_pause(tries))
                         continue
                     raise PlazaError("cannot reach the model plaza: connect the VPN or the office network, then try again", "offline") from None
                 except httpx.HTTPError:
+                    note("unsure")
                     raise PlazaError("the plaza did not confirm the order. It may have taken it, so it is not sent again: look in "
                                      "the plaza's task list first, then try again here", "unsure") from None
+                note("" if r.status_code < 300 else str(r.status_code))
                 if r.status_code < 300:
                     return r, name, passed
                 why = _why(r, key)

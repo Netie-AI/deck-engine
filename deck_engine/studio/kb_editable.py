@@ -45,7 +45,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import learn
+from . import learn, spend
 
 PICTURE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 TRIES = 3
@@ -432,7 +432,7 @@ def picture_pages(bundle: Path, c: sqlite3.Connection, ask, rounds: int = 3, wor
             return r, do_image(bundle, r, ask, rounds, layout), None
         except Exception as e:  # noqa: BLE001  (one page never stops the run)
             return r, None, f"{type(e).__name__}: {str(e)[:300]}"
-    with cf.ThreadPoolExecutor(max(1, workers)) as ex:
+    with spend.Pool(max(1, workers)) as ex:
         for f in cf.as_completed([ex.submit(one, r) for r in rows]):
             r, row, err = f.result()
             if row is None and err is None:

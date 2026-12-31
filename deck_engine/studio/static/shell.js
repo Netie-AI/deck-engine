@@ -56,8 +56,8 @@
   }
 
   /* ---------- what runs, on any page */
-  const WHERE = { chat: (j) => `/#/c/${j.project}/${j.chat}`, deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}`, setup: () => "/media/", cases: (j) => `/cases/#${j.kind === "learn" ? "t" : "p"}/${j.project}` };
-  const NAME = { chat: ["Chat", "对话"], deck: ["Slides", "胶片"], doc: ["Document", "文档"], workbook: ["Workbook", "表格"], app: ["App", "应用"], media: ["Poster and video", "海报和视频"], film: ["Film", "短片"], setup: ["Film tool", "短片工具"], cases: ["Project deck", "项目胶片"] };
+  const WHERE = { chat: (j) => `/#/c/${j.project}/${j.chat}`, deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}`, usage: (j) => `/#/usage/${j.project}`, setup: () => "/media/", cases: (j) => `/cases/#${j.kind === "learn" ? "t" : "p"}/${j.project}` };
+  const NAME = { chat: ["Chat", "对话"], deck: ["Slides", "胶片"], doc: ["Document", "文档"], workbook: ["Workbook", "表格"], app: ["App", "应用"], media: ["Poster and video", "海报和视频"], film: ["Film", "短片"], usage: ["Comparing keys", "比较 key"], setup: ["Film tool", "短片工具"], cases: ["Project deck", "项目胶片"] };
   const name = (j) => L(...(NAME[j.engine] || NAME.deck)), where = (j) => (WHERE[j.engine] || WHERE.deck)(j);
   let rows = [], known = null, btn = null, pop = null, timer = 0;
   const since = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min`; };
@@ -133,7 +133,8 @@
     more.onclick = () => { const p = openPop("menu", r); if (!p) return;
       p.append(choice(L("Language", "语言"), [["zh", "中文"], ["en", "English"]], lang, (v) => { said = v; put("ds-lang", v); close(); if (english) return location.reload(); mount(); dispatchEvent(new CustomEvent("ds-lang", { detail: v })); }),
         choice(L("Look", "外观"), [["light", L("Light", "浅色")], ["auto", L("System", "跟随系统")], ["dark", L("Dark", "深色")]], () => get("ds-theme") || "auto", setTheme));
-      const a = el("a", "", L("Connect a model", "连接模型")); a.href = "/#/connect"; a.onclick = close; p.append(a); };
+      const a = el("a", "", L("Connect a model", "连接模型")); a.href = "/#/connect"; a.onclick = close; p.append(a);
+      const u = el("a", "", L("Usage", "用量")); u.href = "/#/usage"; u.onclick = close; p.append(u); };
     r.append(btn, more); f.append(r); paint(); return f;
   }
   /** Puts the shell into a page that has <nav class="engines">. */

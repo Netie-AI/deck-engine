@@ -107,6 +107,8 @@ gradients with per-stop alpha, dashed and see-through borders, box-shadow as a n
   `log` or `stage` ("wrote 3 of 8 pages": the count gives the time). `static/live.js` draws the one card; a page never draws its own.
 - `packaging/tray.py` is the Windows icon; `netiedeck.py` starts the server in a thread and has no console: no `input()`, no black windows, `tray.ask` to say something.
   `packaging/try_exe.py` runs the built exe in CI. `media_engine/getff.py` fetches ffmpeg (GPL, never inside the exe), pinned by sha256.
+- `studio/spend.py` (docs/SPEND.md) writes one line for every question to a chat model, in `provider._post`. A thread that asks a model comes from `spend.Pool` or
+  `spend.carry`, never from a bare pool: that loses the job, the pinned key and the stop. `studio/compare.py` makes one example with every key.
 - `/cases/` is written in Chinese; `static/cases-en.js` is its English. New text there needs a line in it (tests/test_cases_english.py).
 
 ## Deck Studio (the editor UI)

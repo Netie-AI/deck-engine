@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import any_sample, deck_like, edit, look_up, pagewise, same, skillbook
+from .. import any_sample, deck_like, edit, look_up, pagewise, same, skillbook, spend
 from .. import agent as AG
 from .. import recipe as RC
 from .. import suite as SU
@@ -367,6 +367,8 @@ def used_of(store: Path, pid: str, b: dict | None = None) -> list[dict]:
 def _stamp(store: Path, pid: str, rid: str, b: dict | None = None, parent: str = "") -> None:
     rd = _dir(store, "projects", pid) / "runs" / rid
     r = _read(rd / "run.json")
+    if spend.job_id():                      # what this result used is read off the ledger by its job
+        r["job"] = spend.job_id()
     if parent:
         was = _read(_dir(store, "projects", pid) / "runs" / parent / "run.json", {})
         r["used"], r["without"] = was.get("used") or used_of(store, pid, b), was.get("without") or (b or {}).get("without") or []
@@ -441,7 +443,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     m = next((m for m in c["messages"] if m["id"] == mid and m.get("kind") == "plan"), None)
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
-    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks", "recipe", "dense")}}
+    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks", "recipe", "dense", "seed")}}
     b["pages"] = B.page_count(b.get("pages"))
     if b.get("looks") or B.LOOKS.search(str(b.get("said") or b.get("request") or "")):
         b["make"], b["sure"], b["looks"] = "deck", True, True
@@ -624,6 +626,11 @@ def _done(r: dict) -> str:
     return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + extra + miss
 
 
+def _seed(b: dict) -> int:
+    """The design is dealt by chance, unless the caller names the seed (compare.py: the same for every key)."""
+    return b["seed"] % 1000 if isinstance(b.get("seed"), int) else random.randrange(1000)
+
+
 def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     d = _dir(store, "projects", pid)
     p = _held(store, pid, b)
@@ -712,7 +719,7 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         return _form(store, pid, form, b, want, known, meta, record, t0, log, render)
     if b["make"] == "deck" and b["way"] != "same" and not b.get("recipe") and (b.get("dense") or os.environ.get("DECK_STUDIO_DENSE") == "1"):
         from .. import dense_mode                           # the long way: every section and every table of the papers gets a page, packed like the house examples
-        p, seed = _held(store, pid, b), random.randrange(1000)
+        p, seed = _held(store, pid, b), _seed(b)
         r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], B.page_count(b.get("pages")), seed, log)
         rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(dense_mode.STYLE), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
         suites(store, pid, rid, log, render, ask=_ask(record))
@@ -722,14 +729,14 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     if b["make"] == "deck":
         last = d / "runs" / (b.get("like_run") or "-") / "pages.json"
         like = _read(last) if b["way"] == "same" else None
-        seed = like["seed"] if like else random.randrange(1000)
+        seed = like["seed"] if like else _seed(b)
         look = (like or {}).get("style") or b.get("look") or p.get("look")
         asks: list[str] = []
         if b.get("recipe"):                                 # a way of working: its design, its pages, and which paper feeds which page
             rc, mine, where = RC.load(store, b["recipe"]), RC.files_of(d, p), RC.lines_of(d, p)
             m = RC.match(rc, mine)
             like, asks = RC.like(rc, m, facts, where), RC.questions(rc, m, b["lang"])
-            seed, look = random.randrange(1000), rc["style"]
+            seed, look = _seed(b), rc["style"]
         if not like:
             from . import front as FR
             got = FR.try_deck(d, p, facts, want, _ask(record), b, seed, log)
