@@ -20,7 +20,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from . import connectors
+from . import connectors, spend
 
 LINK = re.compile(r"https://[^\s<>\"'，。；、）)】》]+", re.I)
 WANT = re.compile(
@@ -411,7 +411,7 @@ def _call_ask(ask, system: str, prompt: str, need: str, sec: float | None = None
         except Exception as e:
             err.append(e)
 
-    t = threading.Thread(target=run, daemon=True)
+    t = threading.Thread(target=spend.carry(run), daemon=True)       # the question still belongs to this job
     t.start()
     t.join(ASK_SEC if sec is None else sec)
     if t.is_alive() or err or not box:

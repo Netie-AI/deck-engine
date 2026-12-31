@@ -26,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import from_image, jsonfix, kb_editable, kb_fill as K, provider
+from . import from_image, jsonfix, kb_editable, kb_fill as K, provider, spend
 
 KINDS = ("diagram", "chart", "kpi", "table", "device", "illustration", "text", "other")
 COLS = ("ref", "status", "slide", "moment", "doc_types", "when_to_use", "relation", "needs", "pattern", "keywords", "look", "rounds", "source", "level", "quality", "note", "at")
@@ -264,7 +264,7 @@ def run(kb: Path, state: Path, mask: K.Masker, workers: int = 6, limit: int = 0,
             return polish(r, kb, state, mask, rounds, drawn=drawn)
         except Exception as e:      # noqa: BLE001  (one page never stops the run)
             return {"ref": r["ref"], "status": "error", "note": f"{type(e).__name__}: {str(e)[:300]}"}
-    with cf.ThreadPoolExecutor(max(1, workers)) as ex:
+    with spend.Pool(max(1, workers)) as ex:
         for f in cf.as_completed([ex.submit(one, r) for r in rows]):
             row = f.result()
             if row is None:
