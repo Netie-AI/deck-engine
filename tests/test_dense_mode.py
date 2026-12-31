@@ -173,6 +173,21 @@ def test_every_section_and_table_gets_a_page(monkeypatch):
     assert shown == len(inv["tables"])
 
 
+def test_write_page_keeps_shared_metrics_unchanged():
+    inv = _inv(COLD)
+    ms = _ms(inv)
+    ex = _ex(inv, ms)
+    M = {m["id"]: m for m in ms}
+    before = dict(M)
+    ranking = next(s for s in inv["secs"] if s["tables"])
+    p = {"chapter": "x", "title": ranking["head"], "secs": [ranking["id"]], "lines": list(ranking["lines"]),
+         "exhibits": list(ranking["exhibits"][:1]), "form": "evidence", "recipe": "ranking"}
+    ask, _ = _stub()
+    D.write_page(p, inv, ex, M, "zh", ask, "deck", 0)
+    assert M == before
+    assert any(mid.startswith(ranking["tables"][0] + ".") for mid in p["_mids"])
+
+
 # ------------------------------------------------------------------ writer contract / faults
 
 

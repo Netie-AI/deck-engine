@@ -1874,6 +1874,8 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
 
 
 def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str, tab: int) -> dict:
+    # Pages are written side by side. Table tiles belong to this page, so they go on a copy.
+    M = dict(M)
     secs = {s["id"]: s for s in inv["secs"]}
     tabs = [t for s in p["secs"] for t in secs[s]["tables"]]
     borrowed = [ex[e] for e in p["exhibits"] if ex[e]["sec"] not in p["secs"]]
