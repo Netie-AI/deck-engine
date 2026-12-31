@@ -92,58 +92,61 @@ def build(got: dict, spots: dict[str, list[str]], lines: dict, lang: str = "zh",
                 t.cell(k, i).number_format = "yyyy-mm-dd"
     pick = DataValidation(type="list", formula1='"' + ",".join(w["states"]) + '"', allow_blank=True, showErrorMessage=True, error=w["pick"])
     pick.add(f"G4:G{end + spare}")
-    own = DataValidation(type="list", formula1=f"'{a.title}'!$B$5:$B${4 + len(things)}", allow_blank=True)
-    own.add(f"B{r}:B{end + spare}")
     t.add_data_validation(pick)
-    t.add_data_validation(own)
     for c in "JK":
         t.column_dimensions[c].outlineLevel = 1
         t.column_dimensions[c].hidden = True
     t.freeze_panes = "D4"
-    # ---- one row a thing
+    # ---- one row a thing: the columns the request names stand first, in its order and its words
     pages = max((len(v) for v in spots.values()), default=0)
-    names, more = _named([*w["sum"][:7], *(w["page"].format(i + 1) for i in range(pages)), w["sum"][7]], asked or [])
+    plain = dict(zip(("group", "name", "goal", "when", "bar", "state", "next", "proof"), zip(w["sum"], (14, 17, 40, 14, 10, 12, 40, 30))))
+    plain.update({f"p{i}": (w["page"].format(i + 1), 20) for i in range(pages)})
+    order = _order([*(k for k in plain if k != "proof"), "proof"], asked or [])
+    at = {k: i for i, (k, _) in enumerate(order, 1)}
+    of = {k: L(i) for k, i in at.items()}
     a["A1"], a["A2"] = got["title"], got["goal"]["text"]
     late = f'COUNTIFS({due},"<"&TODAY(),{due},">0",{st},"<>{state["done"]}",{st},"<>{state["ongoing"]}")'
     real = f'(COUNTIF({st},"?*")-{count("ongoing")})'
     a["A3"] = w["head"].format(d=count("done"), n=real, k=count("ongoing"), l=late)
     a["A1"].font, a["A2"].font, a["A3"].font = font(18, True, BLUE), font(11, True), font(11)
-    heads(a, 4, names + more, [14, 17, 40, 14, 10, 12, 40, *[20] * pages, 30, *[12] * len(more)])
+    heads(a, 4, [h or plain[k][0] for k, h in order], [plain[k][1] if k in plain else 12 for k, _ in order])
     for r, x in enumerate(things, 5):
-        key = f"{name},$B{r}"
-        ok, on = (f'COUNTIFS({key},{st},"{state[k]}")' for k in ("done", "ongoing"))
-        going = f'COUNTIFS({key},{st},"{state["doing"]}")'
+        me = f"${of['name']}{r}"
+        key = f"{name},{me}"
+        ok, on, going = (f'COUNTIFS({key},{st},"{state[k]}")' for k in ("done", "ongoing", "doing"))
         tot, behind = f"(COUNTIFS({key})-{on})", late.replace("COUNTIFS(", f"COUNTIFS({key},")
         days = [s["date"] for s in x["steps"] if s["date"]]
         fine = max(x["steps"], key=lambda s: s["date"]) if days else x["steps"][-1]
-        vals = [None, x["name"], x["steps"][-1]["what"], when(fine, True, lang) if quarters else day(max(days)) if days else fine["due"] or None,
-                f'=IF({tot}=0,"{w["keep"]}",{ok}/{tot})',
-                f'=IF({behind}>0,"{w["late"]}",IF({tot}=0,"{state["ongoing"]}",IF({ok}={tot},IF({on}>0,"{state["ongoing"]}","{state["done"]}"),IF({ok}+{going}>0,"{state["doing"]}","{state["todo"]}"))))',
-                f'=IFERROR(INDEX({what},MATCH(1,INDEX(({name}=$B{r})*({st}<>"{state["done"]}"),0),0)),"{w["all"]}")',
-                *(q or "" for q in spots.get(x["name"], [""] * pages)), "；".join(dict.fromkeys(s["proof"] for s in x["steps"] if s["proof"])) or None]
-        if pages and not any(spots.get(x["name"], [])):
-            vals[7] = w["none"]
-        vals += [r - 4 if re.search(ASKED[1][1], q, re.I) else None for q in more]
-        for i, v in enumerate(vals, 1):
-            c = a.cell(r, i, v)
-            c.font, c.border, c.alignment = font(10.5, i <= 2), box, mid("left" if i in (3, 7, len(names)) else "center")
-        a.cell(r, 1).value = x["group"]
-        a.cell(r, 2).hyperlink = Hyperlink(ref=f"B{r}", location=f"'{t.title}'!B{first[x['name']]}")
-        a.cell(r, 2).font = font(10.5, True, BLUE, underline="single")
-        a.cell(r, 4).number_format, a.cell(r, 5).number_format = "yyyy-mm-dd", "0%"
-        a.row_dimensions[r].height = tall([(vals[2], 40), (vals[len(names) - 1], 30), (max((s["what"] for s in x["steps"]), key=len), 40), *((q, 20) for q in spots.get(x["name"], []))])
+        there = spots.get(x["name"], [])
+        vals = {"group": x["group"], "name": x["name"], "goal": x["steps"][-1]["what"], "when": when(fine, True, lang) if quarters else day(max(days)) if days else fine["due"] or None,
+                "bar": f'=IF({tot}=0,"{w["keep"]}",{ok}/{tot})',
+                "state": f'=IF({behind}>0,"{w["late"]}",IF({tot}=0,"{state["ongoing"]}",IF({ok}={tot},IF({on}>0,"{state["ongoing"]}","{state["done"]}"),IF({ok}+{going}>0,"{state["doing"]}","{state["todo"]}"))))',
+                "next": f'=IFERROR(INDEX({what},MATCH(1,INDEX(({name}={me})*({st}<>"{state["done"]}"),0),0)),"{w["all"]}")',
+                "proof": "；".join(dict.fromkeys(s["proof"] for s in x["steps"] if s["proof"])) or None, "n": r - 4,
+                **{f"p{i}": q or ("" if any(there) else w["none"]) for i, q in enumerate(there or [""] * pages)}}
+        for k, i in at.items():
+            c = a.cell(r, i, vals.get(k))
+            c.font, c.border, c.alignment = font(10.5, k in ("group", "name")), box, mid("left" if k in ("goal", "next", "proof") else "center")
+        go = a.cell(r, at["name"])
+        go.hyperlink = Hyperlink(ref=go.coordinate, location=f"'{t.title}'!B{first[x['name']]}")
+        go.font = font(10.5, True, BLUE, underline="single")
+        a.cell(r, at["when"]).number_format, a.cell(r, at["bar"]).number_format = "yyyy-mm-dd", "0%"
+        a.row_dimensions[r].height = tall([(vals["goal"], 40), (vals["proof"], 30), (max((s["what"] for s in x["steps"]), key=len), 40), *((q, 20) for q in there)])
     low = 4 + len(things)
-    _merge_same(a, [(r, r, x["group"]) for r, x in enumerate(things, 5)], 1)
-    for ws, top in ((a, 5), (t, 4)):
+    _merge_same(a, [(r, r, x["group"]) for r, x in enumerate(things, 5)], at["group"])
+    for ws, col, top in ((a, at["group"], 5), (t, 1, 4)):
         for k in range(top, (low if ws is a else end) + 1):
-            ws.cell(k, 1).fill = fill(GREY)
-    a.conditional_formatting.add(f"E5:E{low}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="9DC3E6"))
-    for ws, col, top, bot in ((a, "F", 5, low), (t, "G", 4, end + spare)):
+            ws.cell(k, col).fill = fill(GREY)
+    a.conditional_formatting.add(f"{of['bar']}5:{of['bar']}{low}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="9DC3E6"))
+    own = DataValidation(type="list", formula1=f"'{a.title}'!${of['name']}$5:${of['name']}${low}", allow_blank=True)
+    own.add(f"B{end + 1}:B{end + spare}")
+    t.add_data_validation(own)
+    for ws, col, top, bot in ((a, of["state"], 5, low), (t, "G", 4, end + spare)):
         for word, fc, bg in ((state["done"], "2E7D32", "E8F5E9"), (w["late"], RED, "FDECEA"), (state["doing"], BLUE, "E3F0FA"), (state["ongoing"], "7F6000", "FFF6DD")):
             ws.conditional_formatting.add(f"{col}{top}:{col}{bot}", FormulaRule(formula=[f'{col}{top}="{word}"'], font=Font(color=fc, bold=True), fill=fill(bg)))
     a.cell(low + 1, 1, w["note"]).font = font(9.5, False, "7F7F7F")
-    a.freeze_panes = "C5"
-    for ws, last in ((a, f"{L(len(names + more))}{low + 1}"), (t, f"I{end}")):
+    a.freeze_panes = f"{L(at['name'] + 1)}5"
+    for ws, last in ((a, f"{L(len(order))}{low + 1}"), (t, f"I{end}")):
         ws.sheet_view.showGridLines = False
         ws.page_setup.orientation, ws.page_setup.paperSize = "landscape", 9
         ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
@@ -171,17 +174,13 @@ def _merge_same(ws, runs: list[tuple[int, int, str]], col: int) -> None:
         k = j + 1
 
 
-def _named(names: list[str], asked: list[str]) -> tuple[list[str], list[str]]:
-    """(the heads of the summary in the words the request gave them, the columns it asked for that need a place of their own)."""
-    at = {"group": 0, "name": 1, "goal": 2, "when": 3, "state": 5, "proof": len(names) - 1}
-    out, more = list(names), []
+def _order(plain: list[str], asked: list[str]) -> list[tuple[str, str]]:
+    """[(field, its head in the request's words or "")]: first the columns the request names, then the others. A column nobody can place stays empty, to fill in."""
+    out: list[tuple[str, str]] = []
     for q in asked:
-        k = next((k for k, pat in ASKED if re.search(pat, q, re.I)), "")
-        if k in at:
-            out[at.pop(k)] = q
-        else:
-            more.append(q)
-    return out, more
+        k = next((k for k, pat in ASKED if re.search(pat, q, re.I) and k not in {f for f, _ in out}), q)
+        out.append((k, q))
+    return out + [(k, "") for k in plain if k not in {f for f, _ in out}]
 
 
 def check(xlsx: bytes, got: dict) -> list[str]:
@@ -190,7 +189,8 @@ def check(xlsx: bytes, got: dict) -> list[str]:
     wb = openpyxl.load_workbook(io.BytesIO(xlsx))
     a, t = wb.worksheets
     out = [f"formula error in {ws.title} {c.coordinate}" for ws in wb for row in ws.iter_rows() for c in row if isinstance(c.value, str) and c.value.startswith("=") and re.search(r"#(REF|NAME|VALUE|N/A)", c.value)]
-    names = [a.cell(r, 2).value for r in range(5, 5 + len(got["things"]))]
+    col = next(c.column for c in a[5] if c.hyperlink)
+    names = [a.cell(r, col).value for r in range(5, 5 + len(got["things"]))]
     held = [(t.cell(r, 11).value, t.cell(r, 4).value) for r in range(4, 4 + sum(len(x["steps"]) for x in got["things"]))]
     if sorted(map(str, names)) != sorted(x["name"] for x in got["things"]):
         out.append("workbook: the things of the summary are not the things of the plan")

@@ -132,11 +132,11 @@ def test_overflow_asks_for_shorter_text_before_shrink():
     sample = DL.Sample(template_pptx())
     P._ask_slots(ask, sample, plan, REQUEST, lambda t: None)
     assert any("shorter text" in p and "s-body" in p for p in seen)
-    src = Path(P.__file__).read_text("utf-8")
-    fill_at = src.find("pptx = fill_deck(template, plan, ask_t, log, request)")
-    fit_at = src.find("pptx = _fit_after_render(pptx, template)", fill_at)
-    short_at = src.find("shorten_slots", fill_at)
-    assert fill_at < short_at < fit_at
+    from deck_engine.studio import plan_sort
+    from plan_writer import Clumsy
+    w = Clumsy()                                            # the whole run: the long box is asked again by its own room, and nothing had to shrink
+    got = plan_sort.run(plan_docx(), template_pptx(), REQUEST, w, "zh")
+    assert any(w.long in q and "too long" in q for _, q in w.asked) and got["report"]["faults"] == []
 
 
 def test_bare_weekly_stays_open_and_iso_weekly_keeps_the_named_day():

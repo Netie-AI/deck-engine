@@ -100,6 +100,19 @@ def test_no_question_is_asked_twice_and_they_are_few(plan, who):
     assert len(asked) <= {"tidy": 5, "clumsy": 7, "stubborn": 9}[who]
 
 
+def test_a_box_that_came_back_no_better_is_not_asked_again_while_another_page_goes_on():
+    class Both(Clumsy):
+        def page(self, prompt):
+            got = super().page(prompt)
+            for q in [q for v in got["slots"].values() for q in v if q.get("c")] if "Return ONLY" not in prompt else []:
+                q["c"] = [c and "\n".join("跟进" if "账号开通" in ln else ln for ln in c.split("\n")) for c in q["c"]]
+            return got
+    w = Both(True)
+    got = plan_sort.run(A.plan_docx(), A.template_pptx(), PLANS["a"][2], w, "zh")
+    again = [q.split("Return ONLY")[1] for _, q in w.asked if "Return ONLY" in q]
+    assert sum(f"\n{w.long}\n" in q for q in again) == 1 and got["report"]["off_pages"] == []
+
+
 @pytest.mark.parametrize("plan", PLANS)
 def test_a_box_that_is_too_long_never_changes_another_box(plan):
     w, bad = made(plan, "stubborn")
@@ -110,6 +123,18 @@ def test_a_box_that_is_too_long_never_changes_another_box(plan):
     assert all(x == y for x, y in other)
     assert bad["report"]["ok"] is False and good["report"]["ok"], good["report"]["fails"]
     assert w.long in " ".join(bad["report"]["faults"]) and "太多" in " ".join(bad["report"]["fails"])
+
+
+def test_an_answer_that_is_worse_than_the_one_before_is_not_taken():
+    class Worse(Tidy):
+        def box(self, key, answer, prompt):
+            if "Return ONLY" in prompt and "+" in key:
+                return {**answer, "lines": ["第二次写得又长又乱" * 6] * 9}
+            return super().box(key, answer, prompt)
+    w = Worse()
+    got = plan_sort.run(A.plan_docx(), A.template_pptx(), PLANS["a"][2], w, "zh")
+    assert any("Return ONLY" in q for _, q in w.asked)
+    assert "又长又乱" not in words(got["pptx"]) and got["report"]["ok"]
 
 
 def merged_sample() -> bytes:
@@ -170,6 +195,24 @@ def test_quarters_only_when_the_request_or_the_memory_wants_them(known, days):
     assert bool(RQ.DATE.search("\n".join(deck_like._words(got["pptx"])))) is days
 
 
+def test_the_steps_the_request_names_stand_on_a_page_or_are_named_as_a_fault():
+    class Forgets(Tidy):
+        heeds = True
+
+        def page(self, prompt):
+            self.told = "names the steps" in prompt
+            return super().page(prompt)
+
+        def label(self, kind, mine):
+            return super().label(kind, mine) if self.told and self.heeds else mine[0][1]
+
+    class Deaf(Forgets):
+        heeds = False
+    good, bad = (plan_sort.run(B.plan_docx(), B.template_pptx(), B.REQUEST, w(), "zh") for w in (Forgets, Deaf))
+    assert all(flat(s) in words(good["pptx"]) for s in B.STEPS) and good["report"]["ok"]
+    assert not bad["report"]["ok"] and "都没有写" in " ".join(bad["report"]["fails"])
+
+
 # ---- dates, states and figures are proved, never put right by the code
 
 LINES = {"L1": {"text": "# 已经做的", "head": "已经做的", "row": False}, "L2": {"text": "| 时间: 10-21 | 做了什么: 上岗考试 | 状态: 已通过", "head": "", "row": True},
@@ -201,6 +244,19 @@ def test_wrong_year_and_wrong_figure_are_asked_again_and_come_back_right():
     assert days and all(d.startswith("2026-") for d in days) and "977" not in str(got["plan"]) and got["report"]["open"] == []
 
 
+def test_a_date_that_stays_wrong_is_asked_once_more_then_left_out_and_named():
+    class Stuck(Tidy):
+        def spoil(self, got, again):
+            for t in got["things"]:
+                for x in t["steps"] if t["name"] == "独立巡检" else []:
+                    x["date"] = "2031-04-10" if x["date"] else ""
+            return got
+    w = Stuck()
+    got = plan_sort.run(A.plan_docx(), A.template_pptx(), PLANS["a"][2], w, "zh")
+    assert sum(need == "sort" for need, _ in w.asked) == 2                      # the same question gets the same answer
+    assert "2031" not in P._xlsx_all_text(got["xlsx"]) and any("独立巡检" in t and "2031" in t for t in got["report"]["open"])
+
+
 # ---- what stays out is said, what fails is said, nothing is made up
 
 def test_the_writer_is_asked_once_where_a_missing_thing_belongs_and_the_answer_is_told():
@@ -218,7 +274,8 @@ def test_the_writer_is_asked_once_where_a_missing_thing_belongs_and_the_answer_i
 
 
 def test_a_silent_model_is_a_failed_run_never_the_rules_words():
-    for ask in (lambda *a, **k: {}, lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no answer"))):
+    writes_no_page = lambda s, p, need: Tidy()(s, p, need) if need == "sort" else "sorry"      # noqa: E731
+    for ask in (writes_no_page, lambda *a, **k: {}, lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no answer"))):
         with pytest.raises(P.PlanPackError):
             P.run(A.plan_docx(), A.template_pptx(), "整理", ask=ask)
 
@@ -251,3 +308,58 @@ def test_the_formulas_of_the_book_follow_the_name():
     a, t = wb.worksheets
     assert t.column_dimensions["K"].hidden and any(str(m).startswith("B") for m in t.merged_cells.ranges)
     assert "$B5" in a["E5"].value and "跟踪" in a["E5"].value and a["B5"].hyperlink.location.startswith("'跟踪'!B")
+
+
+# ---- the page is measured as a person sees it
+
+def changed(edit) -> bytes:
+    prs = Presentation(io.BytesIO(A.template_pptx()))
+    edit(prs)
+    b = io.BytesIO()
+    prs.save(b)
+    return b.getvalue()
+
+
+def test_cards_side_by_side_have_the_same_room_and_a_title_with_a_placeholder_has_its_box():
+    s = deck_like.Sample(A.template_pptx())
+    a, b = s.pages[0]["map"]["cards"][:2]
+    at = s.slots[b[1]].at
+
+    def edit(prs):
+        x = [q for q, _ in deck_like._all(prs.slides[0].shapes)][at]
+        x.text_frame.paragraphs[0].runs[0].text = "短句"      # the sample said little here; the box is as tall as the others
+        for p in x.text_frame.paragraphs[1:]:
+            p._p.getparent().remove(p._p)
+        prs.slides[1].shapes[0].text_frame.paragraphs[0].runs[0].text = "xx专项："
+    s = deck_like.Sample(changed(edit))
+    a, b = s.pages[0]["map"]["cards"][:2]
+    assert abs(s.slots[a[1]].room - s.slots[b[1]].room) < s.slots[b[1]].room * .1
+    assert s.slots[s.pages[1]["title"]].cap > 20
+
+
+def test_what_the_sample_does_itself_is_no_fault_of_the_new_page():
+    from deck_engine.studio import same_fidelity as F
+    page = lambda y: {"size": [100, 100], "texts": [{"text": "甲", "box": [0, 0, 50, 10], "size": 10}, {"text": "乙", "box": [0, y, 50, y + 10], "size": 10}]}      # noqa: E731
+    over, clean = page(1), page(40)
+    assert "overlap" not in F.layout_faults(over, over) and "overlap" in F.layout_faults(clean, over)
+
+
+def test_a_person_name_the_request_bans_is_asked_again_and_never_cut_by_the_code():
+    class Names(Tidy):
+        def sort(self, system, prompt):
+            got = super().sort(system, prompt)
+            if "wants no names" not in prompt and "is a person's name" not in prompt:
+                got["title"] = f"{C.PERSON}的计划"
+                got["things"][0]["steps"][0]["what"] += f"，{C.PERSON}负责"
+            return got
+    w = Names()
+    got = plan_sort.run(C.plan_docx(), C.template_pptx(), C.REQUEST, w, "zh")
+    assert got["plan"]["title"] == "培养计划" and C.PERSON not in words(got["pptx"]) + P._xlsx_all_text(got["xlsx"])
+
+
+def test_what_a_run_says_to_the_person():
+    from deck_engine.studio.work.desk import _done
+    run = {"ext": "pptx", "seconds": 90, "previews": 2, "request": "两页，再给一个 Excel", "report": {"ok": True, "kind": "plan-pack", "things": 9, "formats": ["pptx", "xlsx"], "off_pages": ["账号开通"]}}
+    assert "做好了" in _done(run) and "没上胶片的 1 件：账号开通" in _done(run)
+    bad = {**run, "report": {**run["report"], "ok": False, "fails": ["第 2 页「表格」：表格太高"]}}
+    assert "做好了" not in _done(bad) and "表格太高" in _done(bad)

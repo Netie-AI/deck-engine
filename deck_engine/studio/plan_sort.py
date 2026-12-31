@@ -195,12 +195,22 @@ def _read(got: dict) -> dict:
     return out
 
 
+def _obj(got) -> dict:
+    """The object of an answer. A model that answers with words gives nothing, and nothing is made of it."""
+    if isinstance(got, str):
+        try:
+            got = ask_schema.read(got)
+        except Exception:
+            return {}
+    return got if isinstance(got, dict) else {}
+
+
 def _unused(got: dict, lines: dict) -> list[str]:
     used = {i for t in got["things"] for s in t["steps"] for i in s["src"]} | {i for k in ("gaps", "skip") for q in got[k] for i in q["src"]} | set(got["goal"]["src"])
     return [i for i, x in lines.items() if x["row"] and i not in used]
 
 
-def sort_plan(lines: dict[str, dict], request: str, ask, room: float = 6, cards: int = 0, lang: str = "zh", log=lambda t: None, groups: list[str] | None = None) -> tuple[dict, list[str]]:
+def sort_plan(lines: dict[str, dict], request: str, ask, room: float = 6, cards: int = 0, lang: str = "zh", log=lambda t: None, groups: list[str] | None = None, no_names: bool = False) -> tuple[dict, list[str]]:
     """(the sorted plan, what is still open). Only what fails is asked again; what passed is not touched."""
     span = span_of(lines)
     head = (SORT.replace("LANG", "Simplified Chinese" if lang == "zh" else "English").replace("NAME", f"{room:.0f}")
@@ -218,21 +228,32 @@ def sort_plan(lines: dict[str, dict], request: str, ask, room: float = 6, cards:
     got: dict = _read({})
     for n, part in enumerate(parts, 1):
         far = "\n\nThings sorted so far from the lines before (use the same name when a line is about one of them): " + "、".join(t["name"] for t in got["things"]) if got["things"] else ""
-        new = _read(ask(head, f"Request of the person:\n{request}{far}\n\nThe plan:\n" + "\n".join(f"{i} {lines[i]['text']}" for i in part) + "\n\n" + ask_schema.prompt_of("sort"), "sort"))
+        new = _read(_obj(ask(head, f"Request of the person:\n{request}{far}\n\nThe plan:\n" + "\n".join(f"{i} {lines[i]['text']}" for i in part) + "\n\n" + ask_schema.prompt_of("sort"), "sort")))
         got = _join(got, new, more=True)
         log(f"sorted part {n} of {len(parts)}: {len(got['things'])} things")
     if not got["things"]:
         raise SortError("the model sorted nothing out of this plan")
     asked = ""
+
+    def named(*texts: str) -> list[str]:
+        """Persons named where the request wants none."""
+        return [q["name"] for q in got["people"] if len(q["name"]) > 1 and any(q["name"] in t for t in texts)] if no_names else []
+
+    def faulty(t: dict) -> list[str]:
+        who = named(t["name"], t["group"], *(s[k] for s in t["steps"] for k in ("what", "due", "proof")))
+        return thing_faults(t, lines, span, room, groups) + [f"{n} is a person's name and the request wants none: say the role" for n in who]
     for _ in range(2):
-        bad = {t["name"]: f for t in got["things"] if (f := thing_faults(t, lines, span, room, groups))}
+        bad = {t["name"]: f for t in got["things"] if (f := faulty(t))}
+        top = named(got["title"], got["goal"]["text"])
         free = _unused(got, lines)
-        if not bad and not free:
+        if not bad and not free and not top:
             break
         q = "These things have faults. Return them again under \"things\", each complete with all its steps, only the faults put right. Return no other thing.\n" if bad else ""
         q += "\n".join(json.dumps(t, ensure_ascii=False) + "\n" + "\n".join(f"  - {f}" for f in bad[t["name"]]) for t in got["things"] if t["name"] in bad)
         if free:
             q += "\n\nThese rows of the plan are used nowhere. Put each into the thing it belongs to (return that thing complete), into a new thing, or into \"skip\" with the reason:\n" + "\n".join(f"{i} {lines[i]['text']}" for i in free)
+        if top:
+            q += f"\n\n\"title\" and \"goal\" name {', '.join(top)} and the request wants no names. Return both again without a name. Now: {got['title']} / {got['goal']['text']}"
         want = {i for t in got["things"] if t["name"] in bad for s in t["steps"] for i in s["src"]} | set(free)
         near = [i for i in lines if i in want or lines[i]["head"] in {lines[k]["head"] for k in want if k in lines}]
         q += "\n\nAll things: " + json.dumps([{"name": t["name"], "group": t["group"]} for t in got["things"]], ensure_ascii=False)
@@ -242,12 +263,14 @@ def sort_plan(lines: dict[str, dict], request: str, ask, room: float = 6, cards:
         asked = q
         log(f"asking again for {len(bad)} things and {len(free)} rows")
         try:
-            new = _read(ask(head, q, "sort"))
+            new = _read(_obj(ask(head, q, "sort")))
         except Exception as e:                              # the first answer stands and its faults are named
             log(f"no second answer: {e}")
             break
+        if top and new["title"] and new["goal"]["text"]:
+            got = {**got, "title": new["title"], "goal": new["goal"]}
         was = {t["name"]: t for t in got["things"]}
-        worse = {t["name"] for t in new["things"] if t["name"] in was and (len(thing_faults(t, lines, span, room, groups)) > len(bad.get(t["name"], [])) or len(t["steps"]) < len(was[t["name"]]["steps"]) and t["name"] not in bad)}
+        worse = {t["name"] for t in new["things"] if t["name"] in was and (len(faulty(t)) > len(bad.get(t["name"], [])) or len(t["steps"]) < len(was[t["name"]]["steps"]) and t["name"] not in bad)}
         new["things"] = [t for t in new["things"] if t["name"] not in worse]
         gone = [n for n in bad if n not in {t["name"] for t in new["things"]} | worse]
         fresh = [t for t in new["things"] if t["name"] not in was]
@@ -342,8 +365,8 @@ def _said(v) -> str:
 class Pages:
     """Two pages of answers, each with its faults box by box. A box is a text slot, a card (name and lines) or a table."""
 
-    def __init__(self, blob: bytes, sorted_: dict, facts: list[dict], lines: dict, request: str, ask, lang: str, bans: list[Callable[[str], str]], log):
-        self.blob, self.lang, self.ask, self.log, self.bans = blob, lang, ask, log, bans
+    def __init__(self, blob: bytes, sorted_: dict, facts: list[dict], lines: dict, request: str, ask, lang: str, bans: list[Callable[[str], str]], log, steps: list[str] | None = None):
+        self.blob, self.lang, self.ask, self.log, self.bans, self.steps = blob, lang, ask, log, bans, steps or []
         self.s = DL.Sample(blob)
         self.pr = DL.Proof(facts, {i: _around(x) for i, x in lines.items()}, lang)
         self.names = [f["name"] for f in facts if f["name"]]
@@ -431,8 +454,9 @@ class Pages:
             here = [t for t in self.names if same(t) in said]
             base += (f"\n\nOn the other page stand already: {'、'.join(here) or 'none'}. Not there yet, so each of these needs a line in the table: "
                      f"{'、'.join(t for t in self.names if t not in here) or 'none'}.")
-        got = self.ask(sy, base, "slots")
-        self.raw[n] = dict(DL._shape(same_map.spread(self.s.pages[n], got)).get("slots") or {})
+        self.raw[n] = dict(DL._shape(same_map.spread(self.s.pages[n], _obj(self.ask(sy, base, "slots")))).get("slots") or {})
+        if not self.raw[n]:
+            raise SortError(f"the model wrote nothing for page {n + 1}")
         self.log(f"wrote page {n + 1}")
 
     def again(self, n: int, faults: dict[str, list[str]], extra: str = "") -> dict:
@@ -443,8 +467,8 @@ class Pages:
         q = (base + "\n\nThe page is written. The other boxes are right and stay. Return ONLY these boxes again (cards under \"cards\", the others under \"slots\"), with the fault put right:\n"
              + "\n".join(f"{u}\n  now: {json.dumps(now[u], ensure_ascii=False)}\n" + "\n".join(f"  - {f}" for f in fs) for u, fs in faults.items()) + extra
              + "\n\nNames that stand in the other cards already: " + "、".join(_said(raw_items(self.s.slots[a], self.raw[n].get(a))) for a, b in (self.s.pages[n].get("map") or {}).get("cards") or [] if f"{a}+{b}" not in faults))
-        got = self.ask(sy, q, "slots")
-        out = got.get("left_out") if isinstance(got, dict) else None
+        got = _obj(self.ask(sy, q, "slots"))
+        out = got.get("left_out")
         for x in out if isinstance(out, list) else []:
             name = str(x.get("name") if isinstance(x, dict) else x).strip()
             if name in self.names:
@@ -452,10 +476,10 @@ class Pages:
         new = DL._shape(same_map.spread(self.s.pages[n], got)).get("slots") or {}
         return {i: v for i, v in new.items() if i in self.s.slots and self.unit(n, i) in faults}
 
-    def missing(self) -> list[str]:
-        """Things that stand on no page, by their name."""
+    def missing(self, names: list[str] | None = None) -> list[str]:
+        """Things (or the steps the request names) that stand on no page, by their name."""
         said = same("\n".join(_said(v) for p in self.val for v in p.get("slots", {}).values()))
-        return [t for t in self.names if same(t) not in said]
+        return [t for t in (self.names if names is None else names) if same(t) not in said]
 
     def write(self) -> tuple[bytes, dict[tuple[int, str], list[str]]]:
         """(the file, the faults that are left). New words for a box are taken only when the pages are better with them."""
@@ -470,7 +494,7 @@ class Pages:
 
         def cost(f: list[dict], h: dict) -> tuple[int, int]:
             said = [fs for q in f for fs in q.values()]
-            return sum(map(hard, said)) + sum(map(len, h.values())) + len(homeless()), sum(map(len, said))
+            return sum(map(hard, said)) + sum(map(len, h.values())) + len(homeless()) + len(self.missing(self.steps)), sum(map(len, said))
         blob = self.build()
         hurt = self.printed(blob)
         table = next(((n, x.id) for n in reversed(count) for x in self.s.pages[n]["slots"] if x.kind == "table"), None)
@@ -482,6 +506,8 @@ class Pages:
                 todo[table[0]].setdefault(table[1], []).append(
                     f"these things of the plan stand on neither page: {'、'.join(gone)}. Give each a line in the row it belongs to, or, when two pages are better without it, "
                     'name it beside "slots" in "left_out": [{"name": "", "why": ""}]')
+            if table and (gone := self.missing(self.steps)):
+                todo[table[0]].setdefault(table[1], []).append(f"the request names the steps {'、'.join(self.steps)}; on no page stands: {'、'.join(gone)}. Say which rows belong to it, in its words")
             for n, q in todo.items():                       # a box that came back no better is not asked the same thing again
                 for u in [u for u, fs in q.items() if (k := json.dumps([n, u, fs, [self.raw[n].get(i) for i in u.split("+")]], ensure_ascii=False, default=str)) in asked or asked.add(k)]:
                     del q[u]
@@ -593,14 +619,14 @@ def run(docx: bytes, sample: bytes, request: str, ask, lang: str = "zh", log=lam
     s = DL.Sample(sample)
     caps = [x.cap for p in s.pages if p.get("map") for a, _ in p["map"]["cards"] for x in [s.slots[a]]]
     room = max(4, sorted(caps)[len(caps) // 2]) if caps else 12
-    got, open_ = sort_plan(lines, request, ask, room, len(caps), lang, log, need["named"])
+    got, open_ = sort_plan(lines, request, ask, room, len(caps), lang, log, need["named"], need["no_names"])
     people = [q["name"] for q in got["people"] if len(q["name"]) > 1]
     bans = [lambda t: f"{m[0]} is a code: use the name" if (m := CODE.search(t)) and not any(m[0] in x["text"] for x in lines.values()) else ""]
     if need["no_names"]:
         bans.append(lambda t: next((f"{n} is a person's name and the request wants none" for n in people if n in t), ""))
     if need["quarters"]:
         bans.append(lambda t: f"{m[0]} is a day: the request wants quarters, for example 2027 Q1" if (m := RQ.DATE.search(t)) else "")
-    pages = Pages(sample, got, facts_of(got, need["quarters"], lang), lines, request, ask, lang, bans, log)
+    pages = Pages(sample, got, facts_of(got, need["quarters"], lang), lines, request, ask, lang, bans, log, need["named"])
     pptx, left = pages.write()
     spots = {t["name"]: pages.where(t["name"]) for t in got["things"]}
     off = [n for n, w in spots.items() if not any(w)]
@@ -619,8 +645,9 @@ def run(docx: bytes, sample: bytes, request: str, ask, lang: str = "zh", log=lam
     if need["no_names"]:
         text = RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx)
         fails += [f"name {n} is still there" for n in people if n in text]
-    text = RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx)
-    fails += [f"step {n} missing" for n in need["named"] if n not in text] + [f"column {c} missing" for c in need["xlsx_cols"] if c not in text]
+    book = RQ.xlsx_text(xlsx)
+    fails += [f"第 1、2 页都没有写「{n}」" if lang == "zh" else f"step {n} stands on no page" for n in pages.missing(need["named"])]
+    fails += [f"Excel 里没有「{c}」这一列" if lang == "zh" else f"column {c} missing" for c in need["xlsx_cols"] if c not in book]
     return {"pptx": pptx, "xlsx": xlsx, "plan": got, "spots": spots,
             "report": {"ok": not fails, "fails": fails, "faults": raw, "open": open_, "off_pages": off, "skipped": out_,
                        "items": sum(len(t["steps"]) for t in got["things"]), "things": len(got["things"])}}

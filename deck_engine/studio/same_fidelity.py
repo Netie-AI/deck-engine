@@ -213,8 +213,9 @@ def compare_pages(sample_pngs: list[bytes], render_pngs: list[bytes], see: Calla
             notes.append(f"page {i + 1}: {d}")
         faults = list(p.get("layout") or [])
         q = quality(render_pngs[i], struct=S.page(render_pngs[i]) if i < len(render_pngs) else None)
+        own = quality(sample_pngs[i], struct=S.page(sample_pngs[i])).get("fails") or [] if q.get("fails") else []
         for f in q.get("fails") or []:
-            if f not in faults:
+            if f not in faults and f not in own:            # the sample's own look is no fault of the page made from it
                 faults.append(f)
         if faults:
             layout.append({"n": i + 1, "fails": faults})

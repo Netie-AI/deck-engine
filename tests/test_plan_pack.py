@@ -17,6 +17,7 @@ from deck_engine.studio import same
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
 from plan_pack_fixture import SOURCE_DEADLINES, plan_docx, template_pptx  # noqa: E402
+from plan_writer import Tidy  # noqa: E402
 
 
 def _plan():
@@ -152,23 +153,10 @@ def _weak(kind):
 
 
 @pytest.mark.parametrize("kind", ["garbage", "partial", "partial-json", "fenced", "invented-date", "raise", "empty"])
-def test_weak_model_still_validates(kind):
-    got = P.run(plan_docx(), template_pptx(), "clean up this plan", ask=_weak(kind))
-    assert got["pptx"] and got["xlsx"]
-    assert got["report"]["ok"] is False
-    assert any("规则回退" in f for f in got["report"]["fails"])
-    # invented date must not land on the slide or the sheet
-    if kind == "invented-date":
-        prs = Presentation(io.BytesIO(got["pptx"]))
-        text = []
-        for sl in prs.slides:
-            for sh in sl.shapes:
-                if sh.has_text_frame:
-                    text.append(sh.text_frame.text)
-                if sh.has_table:
-                    for row in sh.table.rows:
-                        text.extend(c.text for c in row.cells)
-        assert "2027-01-01" not in "\n".join(text)
+def test_weak_model_is_a_failed_run_and_never_the_rules_words(kind):
+    """It used to hand over a file the rules wrote. A person took that for the model's work, so now there is no file and the reason is said."""
+    with pytest.raises(P.PlanPackError, match="no usable answer"):
+        P.run(plan_docx(), template_pptx(), "clean up this plan", ask=_weak(kind))
 
 
 def _fixture_actions():
@@ -282,8 +270,9 @@ def test_good_model_wording_is_kept():
     assert rep["model"] in ("model", "model-repaired")
     assert words["title"] == "现场工程师试用期一页计划"
     assert words["wording"][first]["action"] == "先上课再签到"
-    got = P.run(plan_docx(), template_pptx(), "整理", ask=ask)
-    _assert_outputs(got)
+    got = P.run(plan_docx(), template_pptx(), "整理", ask=Tidy())
+    assert got["report"]["ok"], got["report"]["fails"]
+    assert got["report"]["model"]["model"] == "model" and len(Presentation(io.BytesIO(got["pptx"])).slides) == 2
 
 
 def test_metrology_gate_catches_placeholder_and_extra_sheet():

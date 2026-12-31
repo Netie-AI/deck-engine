@@ -11,6 +11,7 @@ from deck_engine.studio.work.desk import _done
 
 sys.path.insert(0, str(Path(__file__).parent))
 from plan_pack_fixture import plan_docx, template_pptx  # noqa: E402
+from plan_writer import Tidy  # noqa: E402
 
 REQ = "按这份样例做两页发展计划：四步，用季度，不要人名，每行一个数字，再给一份 Excel"
 NAMES = (("林示例", "同事"), ("周示例", "导师"), ("陈示例", "主管"))
@@ -24,6 +25,8 @@ def _rewrite_ask(system, prompt, need, images=None):
 
 
 def _plan_ask(system, prompt, need, images=None):
+    if need == "sort" or need == "slots" and "\n\nFacts:\n" in prompt:      # the questions of plan_sort: answered from the question itself
+        return Tidy()(system, prompt, need)
     import json as _json
     import re as _re
     if need == "unname":

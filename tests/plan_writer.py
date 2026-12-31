@@ -75,6 +75,9 @@ class Tidy:
             named = set(re.findall(r'^\{"name": "([^"]*)"', prompt, re.M))
             free = set(re.findall(r"^(L\d+) ", prompt.split("used nowhere", 1)[1].split("All things")[0], re.M)) if "used nowhere" in prompt else set()
             got["things"] = [t for t in got["things"] if t["name"] in named or free & {i for s in t["steps"] for i in s["src"]} or "P01" in named]
+        for name in set(re.findall(r"- (\S+) is a person's name", prompt)):      # told that the request wants no names, it says the thing without
+            for q in [q for t in got["things"] for q in t["steps"]]:
+                q["what"] = q["what"].replace("，" + name, "").replace(name, "同事")
         return self.spoil(got, again)
 
     def spoil(self, got: dict, again: bool) -> dict:
@@ -84,6 +87,7 @@ class Tidy:
     def page(self, prompt: str) -> dict:
         slots = {q["id"]: q for q in (json.loads(ln) for ln in re.findall(r'^\{"id": .+$', prompt, re.M))}
         cards = [json.loads(ln) for ln in re.findall(r'^\{"card": .+$', prompt, re.M)]
+        kind = {n: t.split("：", 1)[0] for _, n, t in re.findall(r"^(H\d+) \[\w+\] (?:\S+ )?【(.+?)】(.*)$", prompt, re.M)}
         facts = [(i, n, t.split("：", 1)[-1]) for i, n, t in re.findall(r"^(H\d+) \[\w+\] (?:\S+ )?【(.+?)】(.*)$", prompt, re.M)]
         only = set(re.findall(r"^([tg]\d+(?:\+t\d+)?)$", prompt.split("Return ONLY", 1)[1], re.M)) if "Return ONLY" in prompt else None
         out, k = {"slots": {}, "cards": {}}, 0
@@ -105,7 +109,7 @@ class Tidy:
                 for r, b in enumerate(body):
                     mine = facts[r * share:(r + 1) * share] or [facts[r % len(facts)]]
                     text = "\n".join(m[1] for m in mine)
-                    cells = [None if b["c"][c] is None else mine[0][1] if c == 0 else text if c == 1 else "负责跟进" for c in range(cols)]
+                    cells = [None if b["c"][c] is None else self.label(kind, mine) if c == 0 else text if c == 1 else "负责跟进" for c in range(cols)]
                     rows.append({"like": b["row"], "c": cells, "src": [m[0] for m in mine]})
                 self.missed = bool(miss)
                 out["slots"][q["id"]] = rows
@@ -113,6 +117,9 @@ class Tidy:
                 text = "培养计划全景" if q.get("title") else _cut(f"{name}接着做", q["max_chars"])
                 out["slots"][q["id"]] = self.box(q["id"], [{"look": "a", "text": text, "src": [i]}], prompt)
         return out
+
+    def label(self, kind: dict, mine: list) -> str:
+        return "、".join(dict.fromkeys(kind[m[1]] for m in mine))
 
     def box(self, key: str, answer, prompt: str):
         self.last[key] = answer
@@ -124,7 +131,7 @@ class Clumsy(Tidy):
 
     def __init__(self, stubborn: bool = False):
         super().__init__()
-        self.stubborn, self.long = stubborn, ""
+        self.stubborn, self.long, self.coded = stubborn, "", ""
 
     def spoil(self, got: dict, again: bool) -> dict:
         if again:
@@ -143,6 +150,7 @@ class Clumsy(Tidy):
             self.long = key
         if key == self.long and (not again or self.stubborn):
             answer = {**answer, "lines": ["这一行说得太长太长太长太长太长太长太长太长太长太长" for _ in range(6)]}
-        elif isinstance(answer, list) and not again and "+" not in key and len(self.last) == 14:
-            answer = [{**answer[0], "text": "P07"}]
+        elif "+" in key and not again and not self.coded:
+            self.coded = key
+            answer = {**answer, "lines": ["P07 " + answer["lines"][0], *answer["lines"][1:]]}
         return super().box(key, answer, prompt)

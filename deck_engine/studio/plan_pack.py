@@ -5005,7 +5005,10 @@ def into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more) ->
     ask = default_ask()
     lang = getattr(x, "lang", "zh") or "zh"
     rules = "\n".join(f"- {r}" for r in s.get("rules") or [])      # what the person wants in every file of this format
-    got = run(docs[0][1], blob, x.request, ask, lang, log, "\n".join(q for q in (known, rules) if q.strip()))
+    try:
+        got = run(docs[0][1], blob, x.request, ask, lang, log, "\n".join(q for q in (known, rules) if q.strip()))
+    except PlanPackError as e:
+        raise S.SameError(f"模型没有把这份计划整理出来，所以没有做文件。请再试一次，或换一个模型。（{str(e)[:160]}）") from e
     rd = d / "runs" / __import__("secrets").token_hex(6)
     rd.mkdir(parents=True)
     (rd / "out.pptx").write_bytes(got["pptx"])

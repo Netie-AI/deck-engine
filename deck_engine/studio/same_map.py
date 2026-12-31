@@ -47,7 +47,7 @@ def kin(slots: list, inset) -> dict | None:
     for _, b in cards:                                      # cards side by side have the same room, however few words the sample put in one of them
         t = by[b]
         peers = [by[k] for _, k in cards if abs(by[k].rect[1] - t.rect[1]) < 14 and abs(by[k].rect[2] - t.rect[2]) < t.rect[2] * .35]
-        room, z = max(k.room for k in peers), t.looks[t.order[0]]["size"]
+        room, z = min(max(k.room for k in peers), t.rect[3] * 1.06), t.looks[t.order[0]]["size"]
         if room > t.room * 1.2:
             t.room, t.cap = room, max(t.cap, int(t.rect[4] // z) * max(1, int(room // (z * LINE * 1.1))))
     cols, full = {}, [by[i].rect for i, ks in kids.items() if sum(k.id in named for k in ks) >= 2]

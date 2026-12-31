@@ -16,6 +16,7 @@ from deck_engine.studio import same
 from deck_engine.studio.work import desk
 
 sys.path.insert(0, str(Path(__file__).parent))
+from plan_writer import Tidy  # noqa: E402
 from plan_live_fixture import (  # noqa: E402
     CONDITIONAL_ITEM, CONDITIONAL_QUOTE, PLAN_ROWS, REQUEST, RESIDUE, STEPS, XLSX_COLS,
     plan_docx, template_pptx,
@@ -27,6 +28,8 @@ def _ids(prompt: str) -> list[str]:
 
 
 def stub_ask(system, prompt, need, images=None):
+    if need == "sort" or need == "slots" and "\n\nFacts:\n" in prompt:      # the questions of plan_sort: answered from the question itself
+        return Tidy()(system, prompt, need)
     ids = _ids(prompt) or ["P01"]
     if need == "request" or ("xlsx_cols" in (prompt or "") and "named" in (prompt or "") and "Source document:" not in (prompt or "")):
         return {"named": list(STEPS), "xlsx_cols": list(XLSX_COLS), "n_steps": 4,
@@ -350,25 +353,14 @@ def test_front_page_plan_and_go_uses_the_model(tmp_path, monkeypatch):
     assert len(data) < 19
     wb = openpyxl.load_workbook(io.BytesIO(xlsx))
     ws = wb[wb.sheetnames[0]]
-    vis = [ws.cell(2, c).value for c in range(1, 6)]
-    assert vis == list(XLSX_COLS)
-    statuses = []
-    r = 3
-    items = []
-    while ws.cell(r, 1).value:
-        items.append(ws.cell(r, 3).value)
-        statuses.append(ws.cell(r, 5).value)
-        quarter = ws.cell(r, 4).value
-        assert quarter not in (0, "0")
-        if quarter:
-            assert re.search(r"20\d{2}Q[1-4]|季度", str(quarter))
-        r += 1
+    assert [ws.cell(4, c).value for c in range(1, 6)] == list(XLSX_COLS)
+    items = [ws.cell(r, 3).value for r in range(5, 24)]
+    assert all(re.fullmatch(r"20\d\d Q[1-4]", ws.cell(r, 4).value or "2026 Q1") for r in range(5, 24))
+    track = wb[wb.sheetnames[1]]
+    state = {track.cell(r, 11).value: track.cell(r, 7).value for r in range(4, 23)}
     assert len(items) == 19
     assert "安全考试" in items
-    row = items.index("安全考试")
-    assert statuses[row] in ("已完成", "已通过", "done")
-    hold = items.index(CONDITIONAL_ITEM)
-    assert statuses[hold] != "已完成"
+    assert state["安全考试"] == "已完成" and state[CONDITIONAL_ITEM] != "已完成"
     assert report.get("fidelity") is not None
     raw_dir = rd / "model"
     assert raw_dir.is_dir() and list(raw_dir.glob("*.json"))

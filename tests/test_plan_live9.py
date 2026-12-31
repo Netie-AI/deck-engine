@@ -35,6 +35,8 @@ def test_name_in_the_model_title_is_scrubbed():
         if need in ("title", "wording") or (isinstance(got, dict) and got.get("title") == "三步计划"):
             got = dict(got)
             got["title"] = f"{PERSON}三步计划"
+        if need == "sort" and "name " + PERSON not in prompt:      # the title is asked again, by the model, not cut by the code
+            got["title"] = f"{PERSON}三步计划"
         return got
 
     got = P.run(plan_docx(), template_pptx(), REQUEST, ask=ask)
