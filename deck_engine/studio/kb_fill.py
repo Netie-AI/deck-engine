@@ -288,8 +288,9 @@ _SLOT_PAGE = {
 
 def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = None, images: list | None = None) -> dict:
     """One JSON answer. The schema for `need` names the keys; the prompt and the check use that same schema.
-    A wrapper, a bare list or a code fence is accepted. One corrective retry names the missing key.
-    images: PNG/JPEG bytes of the failing page, shown on a repair."""
+    A wrapper, a bare list or a code fence is accepted. An answer that is no use is asked for again, up to three times, and the second question names
+    the missing key; then provider.NotUsable. When nobody answers (provider.NobodyAnswers: every key and model was tried) it stops at once: the
+    same question again would only cost calls. images: PNG/JPEG bytes of the failing page, shown on a repair."""
     from . import ask_schema
     last = None
     last_miss: list[str] = []
@@ -355,7 +356,11 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
                 return got
             last_miss = list(miss)
             last = ValueError("missing: " + ", ".join(miss) if miss else "not a JSON object")
-        except Exception as e:      # a cut answer or a busy provider: ask again, then say so
+        except Exception as e:      # a cut or broken answer: ask again, then say so
+            if isinstance(e, provider.ProviderError) and not e.answered:
+                if e.status in (400, 413, 422):         # this question is refused, whoever is asked; another one may pass
+                    raise RuntimeError(f"the model refused the question: {e}") from None
+                raise provider.NobodyAnswers.of(e) from None
             last = e
             err = str(e)
             empty = (not (text or "").strip()) or "returned no text" in err or "returned no answer" in err
@@ -367,7 +372,7 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
                 time.sleep(2)
                 continue
             time.sleep(2)
-    raise RuntimeError(f"the model gave no usable JSON: {last}")
+    raise provider.NotUsable(f"the model gave no usable JSON: {last}")
 
 
 DISSECT = """You dissect slide templates so an assistant knows when to use each page, how it connects to the rest of a deck and what information it needs.

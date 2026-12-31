@@ -23,6 +23,8 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
+from .provider import NobodyAnswers
+
 PLACEHOLDER = re.compile(r"^(x{2,}|X{2,}|xx+|待填|TBD|TODO|placeholder|\.+)$", re.I)
 HAS_XX = re.compile(r"(?<![A-Za-z])x{2,}(?![A-Za-z])|待填|\bTBD\b|\bTODO\b", re.I)
 DATE_TOKEN = re.compile(
@@ -867,6 +869,8 @@ def ask_actions(extracted: dict, request: str, ask, log=lambda t: None) -> tuple
             raw = _call_ask(ask, EXTRACT_SYSTEM, prompt, "actions")
         except Exception as e:
             issues.append(f"table {i} ask failed: {e}")
+            if isinstance(e, NobodyAnswers):
+                break
             continue
         got = raw
         if isinstance(raw, str):
@@ -1698,6 +1702,9 @@ def ask_wording(plan: dict, ask=None, log=lambda t: None, request: str = "") -> 
                 raw = _call_ask(ask, SYSTEM, prompt if n == 0 else prompt + "\nLast answer failed: " + "; ".join(last_issues[:6]), "wording")
             except Exception as e:
                 last_issues = [f"ask failed: {e}"]
+                if isinstance(e, NobodyAnswers):            # nobody to ask twice, nor for the parts that follow: the wording by rules
+                    chunks.clear()
+                    break
                 continue
             obj = raw.get("plan") if isinstance(raw, dict) and isinstance(raw.get("plan"), dict) else raw
             got, issues = validate_wording(_as_obj(obj) if not isinstance(obj, dict) else obj, plan)

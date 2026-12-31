@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import connectors, crunch, deck_like, pace, same, sheet_like, spend
+from .. import connectors, crunch, deck_like, model, pace, provider, same, sheet_like, spend
 from .. import recipe as RC
 from ... import engine
 from . import desk, guide, hand
@@ -119,8 +119,9 @@ def build(store, pool, render) -> APIRouter:
     def pdir(pid: str):
         return run(lambda s: same._dir(s, "projects", pid))
 
-    def job(chat: str, fn, pid: str, *a, does: str = "", **k) -> dict:
-        """One job per talk at a time; the page asks for its state, also after a reload."""
+    def job(chat: str, fn, pid: str, *a, does: str = "", again: dict | None = None, **k) -> dict:
+        """One job per talk at a time; the page asks for its state, also after a reload. again: how to do it once more; the talk offers
+        that when it stopped because no model answered."""
         if any(j["chat"] == chat and j["state"] == "running" for j in JOBS.values() if chat):
             raise HTTPException(409, {"error": "上一件事还在做，等它做完再说"})
         jid = secrets.token_hex(6)
@@ -133,6 +134,9 @@ def build(store, pool, render) -> APIRouter:
             try:
                 j["result"] = fn(store(), pid, *a, log=lambda m: j.update(say=str(m)), **k)
                 j["state"] = "done"
+            except (provider.NobodyAnswers, provider.NotUsable, model.ModelError) as e:
+                j.update(state="failed", error=provider.words(e))
+                _fail_chat(pid, chat, provider.words(e), **({"again": again} if again and (provider.nobody(e) or isinstance(e, provider.NotUsable)) else {}))
             except errors as e:
                 many = getattr(e, "errors", [])                       # a list of ours; a method of pydantic's error
                 err = "；".join(many[:3] if isinstance(many, list) else []) or str(e)
@@ -144,11 +148,11 @@ def build(store, pool, render) -> APIRouter:
                 j.update(state="failed", error=err)
                 _fail_chat(pid, chat, err)
 
-        def _fail_chat(pid: str, chat: str, err: str) -> None:
+        def _fail_chat(pid: str, chat: str, err: str, **more) -> None:
             if not chat:
                 return
             try:
-                desk._say(store(), pid, chat, role="desk", kind="text", text=err)
+                desk._say(store(), pid, chat, role="desk", kind="text", text=err, **more)
             except Exception:
                 traceback.print_exc()
         pool.submit(pace.heard(JOBS[jid], work))
@@ -228,14 +232,23 @@ def build(store, pool, render) -> APIRouter:
         pdir(pid)
         if not x.text.strip() and not x.files:
             raise HTTPException(422, {"error": "写一句要做什么，或者放一份资料"})
-        return job(cid, desk.send, pid, cid, x.text.strip(), x.files, render=render, kind=x.kind)
+        return job(cid, desk.send, pid, cid, x.text.strip(), x.files, render=render, kind=x.kind, again={"do": "say", "text": x.text.strip(), "files": x.files, "kind": x.kind})
 
     @r.post("/api/work/projects/{pid}/chats/{cid}/go")
     def go(pid: str, cid: str, x: Go):
         pdir(pid)
         plan = next((m for m in run(desk.view, pid, cid)["chat"]["messages"] if m["id"] == x.message), {})
         make = str(x.change.get("make") or (plan.get("brief") or {}).get("make") or "")
-        return job(cid, desk.go, pid, cid, x.message, x.change, does="make " + make, render=render)
+        return job(cid, desk.go, pid, cid, x.message, x.change, does="make " + make, render=render, again={"do": "go", "message": x.message, "change": x.change})
+
+    @r.post("/api/work/projects/{pid}/chats/{cid}/messages/{mid}/again")
+    def once_more(pid: str, cid: str, mid: str):
+        """"Try again" under a message that said no model answered: the same step, and that message is gone."""
+        pdir(pid)
+        if any(j["chat"] == cid and j["state"] == "running" for j in list(JOBS.values())):
+            raise HTTPException(409, {"error": "上一件事还在做，等它做完再说"})
+        a = run(desk.take_back, pid, cid, mid)
+        return go(pid, cid, Go(message=a["message"], change=a["change"])) if a["do"] == "go" else say(pid, cid, Say(text=a["text"], files=a["files"], kind=a["kind"]))
 
     @r.get("/api/work/projects/{pid}/runs/{rid}/parts")
     def parts(pid: str, rid: str):
@@ -412,7 +425,7 @@ def build(store, pool, render) -> APIRouter:
             q = t / secrets.token_hex(8)
             shutil.copyfile(f, q)
             try:
-                ids += [a["id"] for a in run(same.add_file, c["pid"], f.name, q, False)["added"]]
+                ids += [a["id"] for a in run(same.add_file, c["pid"], f.name, q)["added"]]
             finally:
                 q.unlink(missing_ok=True)
         return {**c, "say": x["say"], "files": ids}

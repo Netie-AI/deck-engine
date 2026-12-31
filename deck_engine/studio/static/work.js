@@ -190,10 +190,10 @@ async function talk(pid, cid) {
   ctx.kind = (runs[([...v.chat.messages].reverse().find((m) => m.run) || {}).run] || {}).kind;
   const list = h("div", {}), scroller = h("div", { class: "thread2" }, list);
   const last = [...v.chat.messages].reverse().find((m) => m.run);
-  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), choices(m, pid, cid, m === v.chat.messages[v.chat.messages.length - 1]), m.flow ? window.dsKnow.flow(m.flow, true) : null, window.dsKnow.hints(m.hints), m.tool ? toMedia(m) : null, sources(m), usedRow(pid, cid, m.used, (x) => W(`/projects/${pid}/chats/${cid}/messages/${m.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })), kept(m, pid, cid), askKeep(m, pid, cid)));
+  for (const m of v.chat.messages) list.append(m.role === "me" ? mine(m) : m.kind === "plan" ? plan(v, cid, m) : m.kind === "run" ? result(v, cid, m, runs[m.run], last === m) : h("div", { class: "it" }, h("div", { class: "say2" }, tell(m.text)), choices(m, pid, cid, m === v.chat.messages[v.chat.messages.length - 1]), m.again && !v.busy && m === v.chat.messages[v.chat.messages.length - 1] ? tryAgain(m, pid, cid) : null, m.flow ? window.dsKnow.flow(m.flow, true) : null, window.dsKnow.hints(m.hints), m.tool ? toMedia(m) : null, sources(m), usedRow(pid, cid, m.used, (x) => W(`/projects/${pid}/chats/${cid}/messages/${m.id}/without`, "POST", { kind: x.kind, id: x.id, chat: cid })), kept(m, pid, cid), askKeep(m, pid, cid)));
   if (v.busy) list.append(liveCard(v.busy));
   const err = S.failed && S.failed.cid === cid ? S.failed : null;
-  if (err) list.append(h("div", { class: "note bad" }, tell(err.error)));
+  if (err && err.error !== (v.chat.messages[v.chat.messages.length - 1] || {}).text) list.append(h("div", { class: "note bad" }, tell(err.error)));
   if (!v.chat.messages.length) list.append(h("div", { class: "empty" }, v.loose ? L("说一句要做什么。", "Say what you need.") : L(`这个对话在项目「${v.name}」里，会用项目的资料和记忆。`, `This chat is inside "${v.name}" and uses its papers and memory.`)));
   const comp = composer(ctx, !v.chat.messages.length);
   show(h("div", { class: "talk" }, h("div", { class: "head2" }, v.loose ? h("button", { class: "btn sm", "data-guide": "move", onclick: () => joinBox(pid, cid, "", v.chat.title) }, ic("folder"), L("放进项目", "Move to a project")) : h("a", { class: "crumb", "data-guide": "crumb", href: `#/p/${pid}` }, ic("folder"), v.name), h("h1", { title: v.chat.title }, v.chat.title || L("新对话", "New chat")), h("span", { class: "sp" }),
@@ -236,6 +236,7 @@ function kept(m, pid) {
   const box = h("div", { class: "kept" }, L("记住了：", "Remembered: "), m.kept.map((k) => { const b = h("span", { class: "badge", title: k.for === "me" ? L("所有项目都用", "Used in every project") : L("只在这个项目用", "Only in this project") }, k.text, h("button", { title: L("不要记", "Forget"), onclick: act(async () => { await W(`/memory/${k.id}${k.for === "me" ? "" : `?project=${pid}`}`, "DELETE"); b.remove(); }) }, "×")); return b; }));
   return box;
 }
+const tryAgain = (m, pid, cid) => h("div", { style: "margin-top:10px;display:flex;gap:8px;flex-wrap:wrap" }, h("button", { class: "btn accent", onclick: act(async () => { await W(`/projects/${pid}/chats/${cid}/messages/${m.id}/again`, "POST"); await talk(pid, cid); }) }, L("再试一次", "Try again")), h("a", { class: "btn", href: "#/connect" }, L("看看连接", "Look at the connection")));
 /* one question with its likely answers; typing another answer below works too */
 function choices(m, pid, cid, open) {
   if (!open || !(m.choices || []).length) return null;

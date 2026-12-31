@@ -42,7 +42,8 @@ Nothing that looks like a key, a password or an ID number is remembered (`memory
 
 ## One message, step by step
 
-1. `brief.intent`: make, change or ask. A question is answered from the facts with its sources. Every result and every answer lists the memories, papers and samples it used; each can be opened or left out, and leaving one out makes it again without that one.
+1. `brief.rules`: the first thing named is the thing ("an ERP for orders and purchasing" is the ERP app); a kind of work found only among its parts does not decide. Every
+   example is checked in tests/test_tiles.py. `brief.intent`: make, change or ask. A question is answered from the facts with its sources. Every result and every answer lists the memories, papers and samples it used; each can be opened or left out, and leaving one out makes it again without that one.
 2. `brief.rules` reads the format, a sample, a skill and a matching project off the words and file names; `brief.understand`
    lets the model correct that. The result is the plan card; every line of it can be changed, no question has to be answered.
    A review, a probation or a site survey is offered a project of its own; so is anything whose names match a project.

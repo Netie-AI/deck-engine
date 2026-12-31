@@ -188,13 +188,14 @@ def pending_always(text: str) -> str:
 
 
 def shown(store: Path, pdir: Path | None = None, most: int = 1800, skip=(), query: str = "") -> list[dict]:
-    """The memory entries that told() would put in a prompt, in the same order."""
+    """The memory entries that told() would put in a prompt, in the same order. Lines the index copied out of a paper stay out: every prompt
+    of a talk holds the papers themselves, and a paper somebody left out must not come back this way."""
     skip = set(skip or ())
     budget = max(40, most // 3)
     scopes = [("user", "")]
     if pdir:
         scopes.append(("project", _pid(pdir)))
-    rows = _mem(store).retrieve(query, scopes=scopes, budget=budget, papers_ok=papers_ok())
+    rows = _mem(store).retrieve(query, scopes=scopes, budget=budget, papers_ok=papers_ok(), index=False)
     out, size = [], 0
     for r in rows:
         if r["id"] in skip:

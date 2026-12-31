@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import any_sample, crunch, deck_like, pace, sheet_like, spend
+from . import any_sample, crunch, deck_like, pace, provider, sheet_like
 from .cases import ai, assets, formats
 from .cases import papers as P
 
@@ -132,9 +132,9 @@ def _key(p: dict, skip=()) -> str:
     return hashlib.sha1(json.dumps([p.get("about"), [f["sha"] for f in _papers(p, skip)]], ensure_ascii=False).encode()).hexdigest()
 
 
-def add_file(store: Path, pid: str, name: str, path: Path, think: bool = True) -> dict:
+def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
     """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already.
-    think=False: the index is made by rules, no model is asked (the papers of an example have to be there at once)."""
+    No model is asked here: the page waits for this (project_space.read_new reads later, in the job that needs it)."""
     d = _dir(store, "projects", pid)
     if Path(name).suffix.lower() in crunch.TABLES and (path.stat().st_size > MAX_PAPER or crunch.big(path := _named(path, name))):
         parts, bad = [(name, None)], []
@@ -164,8 +164,7 @@ def add_file(store: Path, pid: str, name: str, path: Path, think: bool = True) -
         pass
     try:
         from .project_space import index_same
-        with spend.inside(f"papers-{secrets.token_hex(6)}", "chat papers", pid):        # an upload is no job of a lane, and reading it asks the model
-            index_same(d, think)
+        index_same(d)
     except Exception:
         pass
     return {"added": added, "skipped": bad}
@@ -838,7 +837,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
                 j["result"] = fn(store(), *a, lambda m: j.update(say=str(m)))
                 j["state"] = "done"
             except errors as e:
-                j.update(state="failed", error=str(e))
+                j.update(state="failed", error=provider.words(e))
             except Exception as e:
                 traceback.print_exc()
                 j.update(state="failed", error=f"{type(e).__name__}: {str(e)[:200]}")

@@ -30,10 +30,6 @@ PIC = re.compile(r"[a-z0-9-]{1,40}\.(?:free|default|max)\.\d{1,2}")
 QUIET = 1200                                # seconds without a sign after which a run of another process counts as broken off
 MOST = 5
 _write, _read = same._write, same._read
-# why a question failed, for a person: the kinds the ledger knows
-WHY = {"429": ("这把 key 的额度用完了，或者问得太快", "this key is at its limit, or was asked too fast"), "401": ("这把 key 不对，或者过期了", "this key is wrong or expired"), "402": ("这把 key 没有额度了", "this key has no quota left"),
-       "403": ("这把 key 不许用这个模型", "this key may not use this model"), "404": ("这把 key 里没有这个模型", "this key has no such model"), "503": ("模型现在没有空，或者停了", "the model is busy or down"),
-       "timeout": ("模型太久没有回答", "the model took too long"), "offline": ("连不上模型广场", "the plaza was not reached"), "unreadable": ("广场回的不是答案", "the plaza did not send an answer")}
 
 
 class CompareError(ValueError):
@@ -314,7 +310,7 @@ def verdict(c: dict) -> dict:
 
 
 def said_why(r: dict, zh: bool = True) -> str:
-    return WHY[r["why"]][0 if zh else 1] if r.get("why") in WHY else r.get("error") or ""
+    return spend.WHY[r["why"]][0 if zh else 1] if r.get("why") in spend.WHY else r.get("error") or ""
 
 
 def _n(v, zh: bool = True) -> str:
