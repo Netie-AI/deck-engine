@@ -226,9 +226,9 @@ function usedRow(pid, cid, xs, drop) {
     h("a", { href: x.open, target: /^https?:|^\/(?:api|knowledge)\//.test(x.open || "") ? "_blank" : null, rel: "noopener noreferrer" }, L("打开", "Open")),
     h("button", { "aria-label": L("去掉 ", "Remove ") + x.name, onclick: act(async () => { await drop(x); await talk(pid, cid); }) }, L("去掉", "Remove")));
   const by = new Map();
-  for (const x of rows) { const [, src, at] = x.name.match(/^(.+?\.\w{2,5}) (p \d+: .*)$/s) || [null, x.name, ""]; if (!by.has(src)) by.set(src, { whole: null, at: [] }); if (at) by.get(src).at.push([x, at]); else by.get(src).whole = x; }
-  const card = ([src, g]) => (g.at.length < 2 ? [g.whole, ...g.at.map(([x]) => x)].filter(Boolean).map((x) => one(x, `${kind[x.kind] || x.kind} · ${x.name}`))
-    : [g.whole ? one(g.whole, `${kind[g.whole.kind] || g.whole.kind} · ${src}`) : null, h("details", { class: "places" }, h("summary", {}, g.whole ? L(`其中 ${g.at.length} 处`, `${g.at.length} places in it`) : L(`${src} 里的 ${g.at.length} 处`, `${g.at.length} places in ${src}`)), h("div", { class: "usedrow" }, g.at.map(([x, at]) => one(x, at))))]);
+  for (const x of rows) { const [, src, at] = x.name.match(/^(.+?\.\w{2,5}) ([a-z]+ \S*\d\S*: .*)$/s) || [null, x.name, ""]; if (!by.has(src)) by.set(src, { whole: null, at: [] }); if (at) by.get(src).at.push([x, at]); else by.get(src).whole = x; }
+  const card = ([src, g]) => (g.at.length < (g.whole ? 1 : 2) ? [g.whole, ...g.at.map(([x]) => x)].filter(Boolean).map((x) => one(x, `${kind[x.kind] || x.kind} · ${x.name}`))
+    : [g.whole ? one(g.whole, `${kind[g.whole.kind] || g.whole.kind} · ${src}`) : null, h("details", { class: "places" }, h("summary", {}, g.whole ? L(`其中 ${g.at.length} 处`, g.at.length > 1 ? `${g.at.length} places in it` : "1 place in it") : L(`${src} 里的 ${g.at.length} 处`, `${g.at.length} places in ${src}`)), h("div", { class: "usedrow" }, g.at.map(([x, at]) => one(x, at))))]);
   return h("details", { class: "used2", "data-guide": "used", open: true }, h("summary", {}, L(`用了这 ${by.size} 份`, `I used these ${by.size}`)), h("div", { class: "usedrow" }, [...by].map(card)));
 }
 function kept(m, pid) {

@@ -292,3 +292,14 @@ def test_a_page_that_is_slow_to_come_is_not_called_a_page_without_the_button(sit
     pg.wait_for_timeout(3000)
     assert "没有这个按钮" not in pg.inner_text(".gd-tip")
     pg.wait_for_function("document.querySelector('.gd-tip').innerText.includes('没有这个按钮')", timeout=20000)      # but it does say so when it really is not there
+
+
+def test_two_papers_are_two_however_many_lines_of_them_were_used(site):
+    """The example said it used 9 papers: 2 files, one row of one and six lines of the other."""
+    pg = site()
+    r = pg.evaluate("fetch('/api/work/demos/a-analysis/finished', {method: 'POST'}).then((r) => r.json())")
+    pg.wait_for_function(f"fetch('/api/work/jobs/{r['job']}').then((r) => r.json()).then((j) => j.state === 'done')", timeout=300000, polling=1000)
+    chat = pg.evaluate("fetch('/api/work').then((r) => r.json()).then((d) => d.chats[0])")
+    pg.goto(pg.url.split("#")[0] + f"#/c/{chat['pid']}/{chat['id']}")
+    pg.wait_for_selector(".used2")
+    assert pg.inner_text(".used2 > summary") == "用了这 2 份" and pg.locator(".used2 > .usedrow > .fchip").count() == 2
