@@ -59,6 +59,11 @@ def _color(v, shade=None) -> str | None:
     return "#" + v.lower() if v and re.fullmatch(r"[0-9A-Fa-f]{6}", v) else None
 
 
+def _out(b) -> float:
+    """How far a border at the side stands from the text."""
+    return b[1] + float(b[0].partition("pt")[0]) if b else 0.0
+
+
 def attr(s) -> str:
     return escape(str(s), quote=True)
 
@@ -171,6 +176,8 @@ class Styles:
         root = doc.xml(n) if (n := doc.by_type("styles")) else None
         th = doc.xml(n) if (n := doc.by_type("theme")) else None
         self.fonts, self.colors = {}, {}
+        sett = doc.xml(n) if (n := doc.by_type("settings")) else None
+        self.larger = sett is None or sett.find(f"{_w('compat')}/{_w('doNotUseHTMLParagraphAutoSpacing')}") is None
         if th is not None:
             for k in ("major", "minor"):
                 f = th.find(f".//{A}{k}Font")
@@ -412,8 +419,7 @@ class View:
     def __init__(self, doc: F.Doc, st: Styles, lists: Lists, part: str, pic: str, count: bool = True):
         self.doc, self.st, self.lists, self.part, self.pic, self.count = doc, st, lists, part, pic, count
         self.n, self.rels, self.grid, self.cm, self.revs, self.notes, self.odd = 0, doc.rels(part), 0.0, [], [], [], []
-        self.base_css: dict = {}
-        self.fields: list = []
+        self.prev: tuple | None = None                       # the paragraph just above: its space after, its style, does it keep that style together
 
     # ---- text
 
@@ -539,6 +545,25 @@ class View:
 
     # ---- paragraph
 
+    def _between(self, o: dict, ps: str | None) -> None:
+        """Word shows the larger of the space after one paragraph and the space before the next, not both, unless the file asks for the old way."""
+        ctx, a, boxed = bool(o.get("contextualSpacing")), self._gap(o, "after"), self._boxed(o)
+        if self.prev:
+            pa, pps, pctx, pboxed = self.prev
+            pa = 0 if pctx and pps == ps else pa
+            b = 0 if ctx and pps == ps else self._gap(o, "before")
+            top = max(0, b - pa) if self.st.larger else b
+            o["top"] = top + pa if boxed and pboxed else top             # two margins in a row count once in CSS
+        self.prev = (a, ps, ctx, boxed)
+
+    @staticmethod
+    def _boxed(o: dict) -> bool:
+        """With a border or a colour the space is outside of it."""
+        return bool(o.get("shd") or any(v[0] for v in o.get("bdr", {}).values()))
+
+    def _gap(self, o: dict, k: str) -> float:
+        return 14 if o.get(k + "Autospacing") == "1" else _n(o[k + "Lines"]) / 100 * (self.grid or 12) if _n(o.get(k + "Lines")) else pt(o.get(k, 0))
+
     def para(self, p, table: dict | None = None) -> str:
         i, self.n = self.n, self.n + 1
         st, ppr = self.st, p.find(PPR)
@@ -566,6 +591,7 @@ class View:
         if "tabs" in direct:
             direct["tabs"] = tuple(sorted({**dict(o.get("tabs", ())), **dict(direct["tabs"])}.items()))
         o.update(direct)
+        self._between(o, ps)
         body, info = self.text(p, ps, extra)
         mark = ppr.find(RPR) if ppr is not None else None
         rc, reff = self._run_css(ps, extra, mark)
@@ -625,16 +651,17 @@ class View:
         one = -(-round(tall, 1) // grid) * grid if grid else tall
         lh = line / 20 if rule == "exact" else max(line / 20, one) if rule == "atLeast" else one * line / 240
         c["line-height"] = f"{lh:.1f}pt"
-        b = 14 if o.get("beforeAutospacing") == "1" else _n(o["beforeLines"]) / 100 * (self.grid or 12) if _n(o.get("beforeLines")) else pt(o.get("before", 0))
-        a = 14 if o.get("afterAutospacing") == "1" else _n(o["afterLines"]) / 100 * (self.grid or 12) if _n(o.get("afterLines")) else pt(o.get("after", 0))
+        b, a = o.get("top", self._gap(o, "before")), self._gap(o, "after")
         bd = {k: v for k, v in o.get("bdr", {}).items() if v[0]}
-        kind = "margin" if bd or o.get("shd") else "padding"
+        kind = "margin" if self._boxed(o) else "padding"
         if b:
             c[f"{kind}-top"] = f"{b:g}pt"
         if a:
             c[f"{kind}-bottom"] = f"{a:g}pt"
         left, right = o["leftC"] / 100 * em if o.get("leftC") else pt(o.get("left", 0)), o["rightC"] / 100 * em if o.get("rightC") else pt(o.get("right", 0))
         first = o["firstC"] / 100 * em if o.get("firstC") else -o["hangC"] / 100 * em if o.get("hangC") else pt(o.get("first", 0))
+        left -= _out(bd.get("left"))          # the line stands outside, the text keeps its edge
+        right -= _out(bd.get("right"))
         if left:
             c["margin-left"] = f"{left:g}pt"
         if right:
@@ -780,7 +807,10 @@ class View:
         return f'<table class="{st.cls("w", css_text(css))}">' + "".join(out) + "</table>"
 
     def blocks(self, node, table: dict | None = None) -> str:
-        return "".join(self.each(node, table))
+        self.prev = None
+        h = "".join(self.each(node, table))
+        self.prev = None
+        return h
 
     def each(self, node, table: dict | None = None):
         """One string per block; content controls are opened up, so what is in them is a block like any other."""
@@ -788,6 +818,7 @@ class View:
             if c.tag == P:
                 yield self.para(c, table)
             elif c.tag == TBL:
+                self.prev = None
                 yield f'<div class="tw">{self.table(c)}</div>'
             elif c.tag == F.SDT and (s := c.find(F.SDTC)) is not None:
                 yield from self.each(s, table)

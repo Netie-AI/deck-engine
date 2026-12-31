@@ -154,7 +154,7 @@ edKind("word", (ed, main) => {
     const ts = [...p.querySelectorAll(".tab")]; ts.forEach((t) => { t.style.width = "3px"; });
     ts.forEach((t, i) => {
       const x = (t.getBoundingClientRect().left - p.getBoundingClientRect().left) / k + ml, s = stops.find((q) => q.x > x + 1.5) || { x: (Math.floor((x + 1.5) / 48) + 1) * 48, how: "left", lead: "" };
-      let w = s.x - x;
+      let w = (s.how === "right" ? Math.min(s.x, p.offsetWidth + ml) : s.x) - x;
       if (s.how !== "left") { const r = document.createRange(); r.setStartAfter(t); const z = ts[i + 1] || p.querySelector(".brk"); if (z && t.compareDocumentPosition(z) & 4) r.setEndBefore(z); else r.setEnd(p, p.childNodes.length); w -= r.getBoundingClientRect().width / k / (s.how === "center" ? 2 : 1); }
       t.style.width = Math.max(3, Math.min(w, p.offsetWidth)) + "px"; t.classList.toggle("ldot", /dot|hyphen/i.test(s.lead)); t.classList.toggle("lline", s.lead === "underscore");
     });
@@ -174,18 +174,20 @@ edKind("word", (ed, main) => {
   function pages() {
     if (!V || dead) return;
     root.classList.toggle("flow", flow);
-    const old = [...root.querySelectorAll(".pg, .hd, .ft, .fill, .gap0")], tops = new Map();
+    const old = [...root.querySelectorAll(".pg, [data-box] > .hd, [data-box] > .ft, [data-box] > .fill, .sec > .hd, .sec > .ft, .sec > .fill, .gap0")], tops = new Map();
     old.forEach((g) => { (g.closest("tr.pgr") || g).style.display = "none"; });
-    let no = 0, shown = 0, y = 0; const plan = [], H = V.secs.map((s) => Math.max(60, (s.h - s.mt - s.mb) * PT));
+    let no = 0, shown = 0, y = 0; const plan = [], H = V.secs.map((s) => flow ? 1e9 : Math.max(60, (s.h - s.mt - s.mb) * PT));
     const nh = (e) => [...e.querySelectorAll("[data-fn]")].map((x) => "f" + x.dataset.fn);
     V.secs.forEach((s, si) => {
       const box = root.querySelector(`[data-box="${si}"]`), els = known.filter((k) => k.s === si).map((k) => k.el), cont = si && s.type === "continuous" && V.secs[si - 1].w === s.w;
       if (!cont) { no++; y = 0; shown = s.start != null ? s.start : shown + 1; }
       const m = [box], rows = [], start = { sec: si, cont, no, shown, breaks: rows, ids: [] }; plan.push(start);
       let ids = start.ids, used = 0;
-      const turn = (before, tr) => { no++; shown++; const b = { before, tr, no, shown, ids: [] }; b.prev = ids; ids = b.ids; used = 0; rows.push(b); };
+      const turn = (before, tr, at) => { no++; shown++; const b = { before, tr, no, shown, ids: [], rest: Math.max(0, H[si] - used - (at == null ? y : at)) }; b.prev = ids; ids = b.ids; used = 0; rows.push(b); };
       if (s.cols > 1) { ids.push(...els.flatMap(nh)); y = box.offsetHeight; start.y = y; return; }
       const top = els.map((e) => e.offsetTop), hs = els.map((e, i) => (i + 1 < els.length ? top[i + 1] - top[i] : e.offsetHeight));
+      /** A new page before block i, with the headings and captions that belong to it. Returns how much of the page they take. */
+      const keep = (i) => { let b = i, took = 0; while (b > 0 && i - b < 3 && els[b - 1].matches("[data-kn]") && !rows.some((r) => r.before === els[b])) took += hs[--b]; if (took >= y) { b = i; took = 0; } turn(els[b], false, y - took); return took; };
       els.forEach((e, i) => {
         const hh = hs[i], my = nh(e), add = my.length * 16 + (my.length && !ids.length ? 10 : 0);
         if (e.matches("[data-pb]") && y > 0) { turn(e); y = 0; }
@@ -196,21 +198,20 @@ edKind("word", (ed, main) => {
             let yy = y, busy = 0; const all = [...t.rows].filter((r) => !r.classList.contains("pgr"));
             all.forEach((r, k) => {
               const rh = r.offsetHeight;
-              if (yy + rh > room + 2 && yy > 0 && !busy) { if (k === 0) { turn(e); } else turn(r, true); yy = 0; }
+              if (yy + rh > room + 2 && yy > 0 && !busy) { if (k === 0) yy = keep(i); else { turn(r, true, yy); yy = 0; } }
               const span = Math.max(1, ...[...r.cells].map((c) => c.rowSpan || 1)); busy = Math.max(busy - 1, span - 1, 0); yy += rh;
             });
             y = yy; ids.push(...my); used += add; return;
           }
-          if (!t && hh > line * 3 && !e.querySelector(".ob")) { const rest = y + hh - room, on = rest <= hh / 2 && els[i + 1]; ids.push(...(on ? my : [])); if (rest < hh || y > 0) { turn(on ? els[i + 1] : e); if (!on) ids.push(...my); y = Math.max(0, rest % H[si]); return; } }
-          let b = i; while (b > 0 && i - b < 3 && els[b - 1].matches("[data-kn]") && !rows.some((r) => r.before === els[b - 1])) b--;
-          if (y > 0) { turn(els[b]); y = 0; for (let q = b; q < i; q++) y += hs[q]; }
+          if (!t && hh > line * 3 && !e.querySelector(".ob")) { const rest = y + hh - room, on = rest <= hh / 2 && els[i + 1]; ids.push(...(on ? my : [])); if (rest < hh || y > 0) { turn(on ? els[i + 1] : e, false, on ? y + hh : y); if (!on) ids.push(...my); y = Math.max(0, rest % H[si]); return; } }
+          if (y > 0) y = keep(i);
         }
         ids.push(...my); used += add; y += hh;
         if (e.matches("[data-pa]") && els[i + 1]) { turn(els[i + 1]); y = 0; }
       });
       start.y = y;
     });
-    const count = no, key = JSON.stringify([count, flow, plan.map((s) => [s.sec, s.no, s.shown, s.ids, s.breaks.map((b) => [known.findIndex((k) => k.el === block(b.before)), b.tr ? b.before.rowIndex : -1, b.ids])]), V.hf, V.notes]);
+    const count = no, key = JSON.stringify([count, flow, plan.map((s) => [s.sec, s.no, s.shown, s.ids, s.breaks.map((b) => [known.findIndex((k) => k.el === block(b.before)), b.tr ? b.before.rowIndex : -1, b.ids, Math.round(b.rest)])]), V.hf, V.notes]);
     if (key === gapKey && old.every((g) => g.isConnected)) { old.forEach((g) => { (g.closest("tr.pgr") || g).style.display = ""; }); plan.forEach((s) => fill(s)); place(); return; }
     gapKey = key; pageCount = count; old.forEach((g) => (g.closest("tr.pgr") || g).remove());
     plan.forEach((s, k) => {
@@ -218,7 +219,7 @@ edKind("word", (ed, main) => {
       if (!s.cont) sec.prepend(hf(s.sec, "h", s.no, true, zhnum(s.shown, S.fmt)));
       let no0 = s.no, sh = s.shown, ids = s.ids, first = !s.cont;
       for (const b of s.breaks) {
-        const g = h("div", { class: "pg", contenteditable: "false", "data-z": "", "data-no": L(`第 ${b.no} 页`, `Page ${b.no}`) }, notes(ids), hf(s.sec, "f", no0, first, zhnum(sh, S.fmt)), h("div", { class: "gapb" }), hf(s.sec, "h", b.no, false, zhnum(b.shown, S.fmt)));
+        const g = h("div", { class: "pg", contenteditable: "false", "data-z": "" }, h("div", { class: "fill", style: `height:${b.rest}px` }), notes(ids), hf(s.sec, "f", no0, first, zhnum(sh, S.fmt)), h("div", { class: "gapb" }), hf(s.sec, "h", b.no, false, zhnum(b.shown, S.fmt)));
         if (b.tr) {
           const t = b.before.closest("table"), n = Math.max(t.querySelectorAll(":scope > colgroup > col").length, [...b.before.cells].reduce((a, c) => a + c.colSpan, 0)), tr = h("tr", { class: "pgr", contenteditable: "false" }, h("td", { colspan: n }, g));
           b.before.before(tr); g.style.width = S.w + "pt"; const kx = sec.getBoundingClientRect().width / sec.offsetWidth || 1; g.style.left = (sec.getBoundingClientRect().left - tr.getBoundingClientRect().left) / kx + "px";
@@ -577,7 +578,7 @@ edKind("word", (ed, main) => {
     T.table = h("div", { class: "wd-tbar", hidden: true }, h("b", {}, L("表格", "Table")), [["above", "上面加行", "Row above"], ["below", "下面加行", "Row below"], ["left", "左边加列", "Column left"], ["right", "右边加列", "Column right"], ["rowdel", "删行", "Delete row"], ["coldel", "删列", "Delete column"], ["merge", "合并格子", "Merge"], ["unmerge", "拆开格子", "Split"]].map(([k, z, n]) => b(L(z, n), L(z, n), () => table(k))), menu(L("底色", "Fill"), L("格子底色", "Cell colour"), () => swatch(["#F2F2F2", "#DDEBF7", "#E2EFDA", "#FFF2CC", "#FCE4D6", "#D9E2F3", "#1F4E79", "#C00000"].map((c) => [c, c]), (v) => table("fill", { color: v }), L("没有", "None"))), b(L("删除表格", "Delete table"), L("删除表格", "Delete table"), () => table("del")));
     const mod = /Mac/.test(navigator.platform) ? "⌘" : "Ctrl+";
     T.track = b(I.rev, L("修改和批注", "Changes and comments"), () => changes());
-    bar.replaceChildren(h("div", { class: "wd-line" }, b(I.toc, L("大纲", "Outline"), () => { if (phone()) return tocSide(); out.hidden = !out.hidden; outline(); fit(); }), T.style, T.font, T.size, sep(), T.b, T.i, T.u, T.s, T.color, T.hi, b(I.clear, L("清除格式", "Clear format"), () => mark({ clear: true })), sep(),
+    bar.replaceChildren(h("div", { class: "wd-line" }, b(I.toc, L("大纲", "Outline"), () => { if (phone()) return tocSide(); out.hidden = !out.hidden; outline(); }), T.style, T.font, T.size, sep(), T.b, T.i, T.u, T.s, T.color, T.hi, b(I.clear, L("清除格式", "Clear format"), () => mark({ clear: true })), sep(),
       al("left", "左对齐", "Left", "Ctrl+L"), al("center", "居中", "Centre", "Ctrl+E"), al("right", "右对齐", "Right", "Ctrl+R"), al("justify", "两端对齐", "Justify", "Ctrl+J"), T.bullet, T.number, b(I.out, L("减少缩进", "Less indent"), () => para({ level: -1 })), b(I.in, L("增加缩进", "More indent"), () => para({ level: 1 })),
       menu(I.line, L("行距和段落", "Line and paragraph spacing"), () => [[1, 1.15, 1.25, 1.5, 2, 3].map((v) => item(L(`${v} 倍行距`, `Line spacing ${v}`), () => para({ line: v }))), item(L("首行缩进两个字", "Indent the first line"), () => para({ first: 2 })), item(L("去掉首行缩进", "No first line indent"), () => para({ first: 0 })), item(L("段前加一点空", "Space before"), () => para({ before: 12 })), item(L("段后加一点空", "Space after"), () => para({ after: 8 })), item(L("段前段后不留空", "No space before and after"), () => para({ before: 0, after: 0 }))]), sep(),
       menu(`${I.plus}<span>${L("插入", "Insert")}</span>`, L("插入", "Insert"), () => [item(L("图片", "Picture"), () => pickPic((f) => addPic(f))), h("button", { type: "button", class: "it", role: "menuitem", onclick: (e) => sizeGrid(e.currentTarget) }, L("表格", "Table")), item(L("链接", "Link"), () => linkBox(), mod + "K"), item(L("分页", "Page break"), () => { const s = sel(); if (s) hard({ do: "break", p: s.i, at: s.a.o }, () => caret(s.i + 1, 0)); }, mod + "Enter"), item(L("批注", "Comment"), () => changes(true))]),
@@ -621,14 +622,15 @@ edKind("word", (ed, main) => {
       F.n = h("span"); F.p = h("span"); F.odd = h("button", { type: "button", hidden: true, onclick: () => ed.side(L("这里画不出的东西", "What is not drawn here"), h("div", { class: "wd-side" }, h("p", {}, L("它们都还在文件里，用 Word 打开能看到。改别的地方不会动到它们。", "They are still in the file and show in Word. Changes elsewhere do not touch them.")), V.odd.map((t) => h("div", { class: "wd-card" }, L(...t.split(" | "))))))}); F.z = h("select", { title: L("显示大小", "Zoom"), "aria-label": L("显示大小", "Zoom"), onchange: () => { flow = F.z.value === "flow"; fit(true); } }, h("option", { value: "fit" }, L("适合宽度", "Fit width")), [75, 100, 125, 150].map((v) => h("option", { value: v }, v + "%")), h("option", { value: "flow" }, L("手机排版", "Phone layout")));
       F.z.value = flow ? "flow" : "fit"; foot.replaceChildren(F.p, F.n, h("span", { class: "far" }, L("分页位置是接近的，以 Word 为准", "Page breaks are near, Word has the exact ones")), h("span", { class: "sp" }), F.odd, F.z);
     }
-    F.n.textContent = m ? L(`已选 ${m} / 共 ${n} 字`, `${m} of ${n} words`) : L(`${n} 字`, `${n} words`); F.p.textContent = L(`共 ${pageCount} 页`, `${pageCount} pages`);
+    F.n.textContent = m ? L(`已选 ${m} / 共 ${n} 字`, `${m} of ${n} words`) : L(`${n} 字`, `${n} words`); F.p.hidden = flow; F.p.textContent = L(`共 ${pageCount} 页`, `${pageCount} pages`);
     F.odd.hidden = !V.odd.length; F.odd.textContent = L("有内容这里画不出", "Some things are not drawn"); T.track.setAttribute("aria-pressed", String(V.track));
   }
   function fit(redraw) {
     const w = Math.max(...V.secs.map((s) => s.w)) * PT, v = F.z ? F.z.value : "fit"; zoom = flow ? 1 : v === "fit" ? Math.min(phone() ? 1 : 1.25, Math.max(.4, (scroll.clientWidth - (phone() ? 0 : 40)) / w)) : +v / 100;
     root.style.zoom = zoom === 1 ? "" : zoom; if (redraw) { gapKey = ""; dress(); pages(); } unpick();
   }
-  let wide = innerWidth; const resized = () => { if (innerWidth === wide) return; wide = innerWidth; if (V) fit(true); }; addEventListener("resize", resized);
+  // the side panel or the outline opens, the window changes: the page is fitted again and what he was reading stays in view
+  let wide = 0, fitting = 0; const sized = new ResizeObserver(() => { const w = scroll.clientWidth; if (Math.abs(w - wide) < 3) return; wide = w; clearTimeout(fitting); fitting = setTimeout(() => { if (!V || dead) return; const y = scroll.getBoundingClientRect().top + 30, p = ps().find((q) => q.getBoundingClientRect().bottom > y), was = p && p.getBoundingClientRect().top; fit(true); if (p) scroll.scrollTop += p.getBoundingClientRect().top - was; }, 60); }); sized.observe(scroll);
 
   // ---------------------------------------------------------------- tables
   function table(op, more) { const s = sel(); if (!s) return; const td = s.a.p.closest("td"), at = s.i; return hard({ do: "table", p: s.i, q: s.b.p.closest("td") ? s.j : null, op, ...(more || {}) }, () => { root.focus({ preventScroll: true }); if (/above|below|left|right/.test(op)) return caret(at, 0); caret(Math.min(at, ps().length - 1), 0); void td; }); }
@@ -666,7 +668,7 @@ edKind("word", (ed, main) => {
     const img = ob.querySelector("img"), W = +ob.dataset.w, H = +ob.dataset.h;
     knob.onpointerdown = (e) => { e.preventDefault(); knob.setPointerCapture(e.pointerId); let w = W; knob.onpointermove = (ev) => { w = Math.max(12, W + (ev.clientX - e.clientX) / (zoom * PT)); const hh = w * H / W; ob.style.width = w + "pt"; img.style.width = w + "pt"; img.style.height = hh + "pt"; put(); }; knob.onpointerup = () => { knob.onpointermove = null; unpick(); if (Math.abs(w - W) > 1) hard({ do: "picset", p: i, at, w: Math.round(w * 10) / 10, h: Math.round(w * H / W * 10) / 10 }); }; };
     const alt = h("input", { value: img ? img.alt : "", placeholder: L("图片说明（读屏软件会念）", "Description, read aloud by screen readers"), "aria-label": L("图片说明", "Description") });
-    const n = pop(ob, item(L("换一张图片", "Replace the picture"), () => pickPic(async (f) => hard({ do: "picset", p: i, at, data: await file64(f) }))), item(L("居中", "Centre"), () => { select(p, at); para({ align: "center" }); }), item(L("靠左", "Left"), () => { select(p, at); para({ align: "left" }); }), item(L("原来一半大", "Half the size"), () => hard({ do: "picset", p: i, at, w: W / 2, h: H / 2 })), h("form", { onsubmit: (e) => { e.preventDefault(); unpop(); unpick(); hard({ do: "picset", p: i, at, alt: alt.value }); } }, alt, h("button", { class: "btn sm" }, L("存", "Save"))), item(L("删除图片", "Delete the picture"), () => { unpick(); cut1(p, at, at + 1); }, "Delete")); n._pic = true; select(p, at, p, at + 1);
+    const n = pop(ob, item(L("换一张图片", "Replace the picture"), () => pickPic(async (f) => hard({ do: "picset", p: i, at, data: await file64(f) }))), item(L("居中", "Centre"), () => { select(p, at); para({ align: "center" }); }), item(L("靠左", "Left"), () => { select(p, at); para({ align: "left" }); }), item(L("原来一半大", "Half the size"), () => hard({ do: "picset", p: i, at, w: W / 2, h: H / 2 })), h("form", { onsubmit: (e) => { e.preventDefault(); unpop(); unpick(); hard({ do: "picset", p: i, at, alt: alt.value }); } }, alt, h("button", { class: "btn sm" }, L("存", "Save"))), item(L("删除图片", "Delete the picture"), () => { unpick(); cut1(p, at, at + 1); }, "Delete")); n._pic = true; const r = ob.getBoundingClientRect(); if (r.right + 16 + n.offsetWidth < innerWidth) { n.style.left = r.right + 14 + "px"; n.style.top = Math.max(8, Math.min(r.top, innerHeight - n.offsetHeight - 8)) + "px"; } select(p, at, p, at + 1);
   }
   root.addEventListener("click", (e) => {
     const ob = e.target.closest(".ob[data-w]"); if (ob) return pick(ob); unpick();
@@ -790,6 +792,6 @@ edKind("word", (ed, main) => {
       const first = draw(v, !!step); if (start) { fit(true); if (!phone()) { root.focus({ preventScroll: true }); select(ps()[0], 0); state(); } }
       else if (!step && first) { const r = first.getBoundingClientRect(), z = scroll.getBoundingClientRect(); if (r.bottom < z.top || r.top > z.bottom) first.scrollIntoView({ block: "center" }); }
     },
-    leave() { flush(); dead = true; unpop(); watch.disconnect(); hl("wd-find"); hl("wd-now"); hl("wd-ai"); removeEventListener("pointerdown", out_, true); removeEventListener("resize", resized); document.removeEventListener("selectionchange", moved); removeEventListener("beforeunload", bye); document.removeEventListener("visibilitychange", hid); removeEventListener("keydown", ctrl); removeEventListener("keyup", ctrl); },
+    leave() { flush(); dead = true; unpop(); watch.disconnect(); hl("wd-find"); hl("wd-now"); hl("wd-ai"); removeEventListener("pointerdown", out_, true); sized.disconnect(); document.removeEventListener("selectionchange", moved); removeEventListener("beforeunload", bye); document.removeEventListener("visibilitychange", hid); removeEventListener("keydown", ctrl); removeEventListener("keyup", ctrl); },
   };
 });
