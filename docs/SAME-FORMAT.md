@@ -155,6 +155,7 @@ It never rewrites an answer, and an answer that makes the pages worse is not tak
    empty. The writer and the editor are asked about them, a tool that leaves one is taken back, and a file that keeps one is not reported as done.
 5. **By time** (`plan_stage`), only when asked for ("按阶段", "多加一页"): the model names the stages with first and last day; a step belongs to the stage its date lies in. One page more with a
    column for each stage, and the workbook sorted by stage. A cell that holds only things of another kind than its row is asked about once.
+   Words such as finished or passed are held against the date of the step they speak of: in a stage before that date they are asked about again, and a line that stays wrong is left out and named.
 6. **Workbook** (`plan_book`): a summary with one row a thing (by stages: a thing in each stage) and a tracking sheet with one row a step, tied by the name (merged cell, hidden helper columns).
    Status dropdown, live progress, next step, and under which heading of which page the thing stands. No codes or ids unless the request asks for a numbered column.
 
