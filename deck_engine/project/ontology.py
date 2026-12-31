@@ -126,7 +126,7 @@ def prove(units: list[dict], facts: list[dict]) -> list[dict]:
 def build(files: list[dict], ask=None) -> dict:
     units = units_from(files)
     rules = facts_from(units)
-    links = links_from(rules)
+    links, by_model = links_from(rules), False
 
     def fallback():
         return {"facts": rules, "links": links}
@@ -136,11 +136,11 @@ def build(files: list[dict], ask=None) -> dict:
         got = ask_json(ask, ENRICH, shown, "facts", SCHEMA, fallback)
         proved = prove(units, got.get("facts") or [])
         if proved:
-            rules = proved
+            rules, by_model = proved, True
             extra = []
             ids = {f["id"] for f in rules}
             for x in got.get("links") or []:
                 if isinstance(x, dict) and x.get("a") in ids and x.get("b") in ids and x["a"] != x["b"]:
                     extra.append({"a": x["a"], "b": x["b"], "kind": str(x.get("kind") or "same")[:20], "why": str(x.get("why") or "")[:120]})
             links = extra or links_from(rules)
-    return {"units": units, "facts": rules, "links": links, "files": [{"id": f["id"], "name": f["name"]} for f in files]}
+    return {"units": units, "facts": rules, "links": links, "by_model": by_model, "files": [{"id": f["id"], "name": f["name"]} for f in files]}

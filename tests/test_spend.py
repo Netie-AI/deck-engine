@@ -28,6 +28,7 @@ def plaza(monkeypatch, tmp_path):
         monkeypatch.setenv(k, v)
     monkeypatch.setattr(spend, "STORE", lambda: tmp_path)
     spend.ASKED.clear()
+    monkeypatch.setattr(provider, "WAIT", 0)
     yield srv.RequestHandlerClass
     srv.shutdown()
 
@@ -125,7 +126,7 @@ def test_a_pinned_key_that_fails_is_a_failure_and_no_other_key_steps_in(plaza, t
         say()
     assert {c["group"] for c in plaza.calls} == {"free"}
     rows = used(tmp_path)
-    assert [(x["try"], x["why"], x["in"]) for x in rows[:3]] == [("first", "429", None), ("retry", "429", None), ("model", "429", None)] and not any(x["ok"] for x in rows)
+    assert [(x["try"], x["why"], x["in"]) for x in rows[:3]] == [("first", "429", None), ("model", "429", None), ("retry", "429", None)] and len(rows) == 3 and not any(x["ok"] for x in rows)
     monkeypatch.delenv(FREE)
     n = len(plaza.calls)
     with spend.work("a", pin=FREE), pytest.raises(provider.ProviderError):

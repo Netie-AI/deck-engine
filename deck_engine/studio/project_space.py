@@ -28,10 +28,20 @@ def asker():
     return ask
 
 
-def index_same(folder: Path) -> dict:
-    onto = S.index_folder(folder, ask=asker(), reader=reader)
+def index_same(folder: Path, ask=None) -> dict:
+    """The index after an upload: by rules, so that ten papers dropped one after the other are not sent ten times."""
+    onto = S.index_folder(folder, ask=ask, reader=reader)
     _keep_samples(folder)
     return onto
+
+
+def read_once(folder: Path) -> None:
+    """The model reads all papers of the project together, once, when something needs it (an answer with places, the action map), and
+    again only when papers came or went."""
+    onto, rec = S.load_onto(folder), S.store._read(Path(folder) / "project.json", {}) or {}
+    now = sorted(f["id"] for f in rec.get("files") or [])
+    if not onto.get("facts") or not onto.get("by_model") or sorted(f["id"] for f in onto.get("files") or []) != now:
+        index_same(folder, asker())
 
 
 def _keep_samples(folder: Path) -> None:

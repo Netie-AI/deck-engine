@@ -279,7 +279,8 @@ _SLOT_PAGE = {
 
 def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = None, images: list | None = None) -> dict:
     """One JSON answer. `need` is a key it must have: when one quote breaks the outer object, the reader finds an inner
-    one, and that is a broken answer, not a short one. images: PNG/JPEG bytes of the failing page, shown on a repair."""
+    one, and that is a broken answer, not a short one. An answer that is no use is asked for again, up to three times. When nobody answers
+    (provider.NobodyAnswers: every key and model was tried) it stops at once: the same question again would only cost calls. images: PNG/JPEG bytes of the failing page, shown on a repair."""
     last = None
     schema = _SLOT_PAGE if need == "slots" else None
     for _ in range(3):
@@ -305,7 +306,13 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
             if isinstance(o, dict) and (need is None or need in o):
                 return o
             last = ValueError(f"no '{need}' in the answer" if need else "not a JSON object")
-        except Exception as e:      # a cut answer or a busy provider: ask again, then say so
+        except provider.ProviderError as e:
+            if not e.answered:
+                if e.status in (400, 413, 422):         # this question is refused, whoever is asked; another one may pass
+                    raise RuntimeError(f"the model refused the question: {e}") from None
+                raise provider.NobodyAnswers.of(e) from None
+            last = e
+        except Exception as e:      # a cut or broken answer: ask again, then say so
             last = e
             time.sleep(2)
     raise RuntimeError(f"the model gave no usable JSON: {last}")

@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import pace
+from .. import pace, provider
 from . import ai, desk, share
 from . import papers as P
 
@@ -100,7 +100,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
                     j["result"] = go()
                 j["state"] = "done"
             except (desk.DeskError, P.PaperError, ValueError) as e:
-                j.update(state="failed", error=str(e))
+                j.update(state="failed", error=provider.words(e))
             except Exception as e:
                 traceback.print_exc()
                 j.update(state="failed", error=f"{type(e).__name__}: {str(e)[:200]}")

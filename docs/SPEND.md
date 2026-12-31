@@ -23,6 +23,18 @@ that the price is not known and still shows tokens and time. After the first rea
   job, the pin and the stop (a test looks for bare pools).
 - Asking again because the answer was not usable JSON (`kb_fill.ask`, up to three times) is a new `first` line, not a `retry`.
 
+## What one question may cost
+
+At most 8 calls over all keys and models (`provider.MOST_CALLS`). Order: the first model with every key that lists it, the cheapest first (the first
+one twice when the plaza stumbles), then the next models. A refused key, and one at its limit for two models, is left out. When all that was busy, it waits
+4 seconds once and asks the first busy one again. Then it is `provider.NobodyAnswers`: every caller stops there (`again` is False, also through `model.ModelError`),
+the chat says why in one sentence and offers "Try again" (`/messages/<id>/again`), which does the same step once more. An answer that came but is no use is another thing:
+`kb_fill.ask` asks for it again, up to three times. A question the server refuses (400, 413, 422) is not repeated.
+
+A paper goes out once in a question (tests/test_sent_once.py): the lines the project index copies out of papers are for the search, not for prompts
+(`memory.retrieve(index=False)`), and the index is made by rules at an upload; the model reads the papers of a project together, once, when an answer or
+the action map needs it (`project_space.read_once`).
+
 Not counted: the connection test and the model check of the Connect page (`connections.test`, `autoconnect`), apps written by Cursor's cloud agents
 (`app_studio/cursor.py`), the web search of DeepSeek or Gemini (`look_up.backed_hits`), the `claude` command and a local picture model of the KB
 tools (`kb_cards`, `kb_caption`), the slide reviewer with its own key (`deck_engine/review`), and the test provider `mock`.

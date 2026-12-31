@@ -76,6 +76,8 @@ def ask_json(ask: Ask | None, system: str, prompt: str, need: str, schema: dict,
         try:
             raw = ask(system, hint, need)
         except Exception as e:
+            if not getattr(e, "again", True):          # nobody can answer now: the same again is of no use
+                break
             last = str(e)[:200]
             hint = prompt + "\nYour last answer failed. Return JSON only, matching the schema."
             continue

@@ -22,6 +22,8 @@ from copy import deepcopy
 from datetime import date
 from pathlib import Path
 
+from .provider import NobodyAnswers
+
 PLACEHOLDER = re.compile(r"^(x{2,}|X{2,}|xx+|待填|TBD|TODO|placeholder|\.+)$", re.I)
 HAS_XX = re.compile(r"(?<![A-Za-z])x{2,}(?![A-Za-z])|待填|\bTBD\b|\bTODO\b", re.I)
 DATE_TOKEN = re.compile(
@@ -563,6 +565,8 @@ def ask_wording(plan: dict, ask=None, log=lambda t: None) -> tuple[dict, dict]:
             raw = ask(SYSTEM, prompt if n == 0 else prompt + "\nLast answer failed: " + "; ".join(last_issues[:6]), "plan")
         except Exception as e:
             last_issues = [f"ask failed: {type(e).__name__}"]
+            if isinstance(e, NobodyAnswers):                # nobody to ask twice: the wording by rules
+                break
             continue
         got, issues = validate_wording(_as_obj(raw) if not isinstance(raw, dict) else raw, plan)
         last_issues = issues

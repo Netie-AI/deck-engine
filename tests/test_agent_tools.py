@@ -54,12 +54,9 @@ def test_workspace_default_is_readonly(tmp_path):
     assert "write_file" not in {t["name"] for t in kit.tools()}
 
 
-def test_workspace_notes_and_ask_not_a_tool_loop(tmp_path, monkeypatch):
+def test_ask_is_not_a_tool_loop(monkeypatch):
     from deck_engine.studio.cases import ai
     from deck_engine.studio.work import desk
-    (tmp_path / "note.txt").write_text("fictional", encoding="utf-8")
-    notes = desk._workspace_notes(tmp_path)
-    assert "note.txt" in notes
     monkeypatch.setattr(ai, "ready", lambda: (True, ""))
     monkeypatch.setattr("deck_engine.studio.kb_fill.ask",
                         lambda system, prompt, n, need: {"answer": "none", "src": []})

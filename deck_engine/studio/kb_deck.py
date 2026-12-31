@@ -230,6 +230,8 @@ def write_model(tpl: dict, c: dict, ask) -> tuple[dict, list[str]]:
             texts = json.loads(m.group(0)) if m else {}
         except Exception as e:
             issues = [f"reply was not JSON ({type(e).__name__})"]
+            if not getattr(e, "again", True):
+                break
             continue
         texts = {k: str(v) for k, v in texts.items() if isinstance(v, (str, int, float))}
         issues = check_texts(tpl, texts, c)

@@ -133,7 +133,12 @@ MODEL = DEFAULTS["write"]["model"]
 
 
 class ModelError(Exception):
-    """A model call that did not produce a usable answer. The message is safe to show."""
+    """A model call that did not produce a usable answer. The message is safe to show. nobody: no model answers now (provider.NobodyAnswers);
+    then `again` is False, the same question at once is of no use."""
+
+    def __init__(self, msg: str = "", nobody: "provider.NobodyAnswers | None" = None):
+        super().__init__(msg)
+        self.nobody, self.again = nobody, nobody is None
 
 
 def available() -> bool:
@@ -198,7 +203,7 @@ def ask(system: str, user, *, model: str | None = None, effort: str | None = Non
                                         progress=progress, tools=tools if run_tool else None, run_tool=run_tool,
                                         on_tool=on_tool, max_turns=max_turns)
     except provider.ProviderError as e:
-        raise ModelError(str(e)) from None
+        raise ModelError(str(e), provider.nobody(e)) from None
     return text, usage
 
 
@@ -207,7 +212,7 @@ def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4
     try:
         return provider.see(prompt, images, system=system, max_tokens=max_tokens)
     except provider.ProviderError as e:
-        raise ModelError(str(e)) from None
+        raise ModelError(str(e), provider.nobody(e)) from None
 
 
 def _messages(system: str, user) -> list[dict]:

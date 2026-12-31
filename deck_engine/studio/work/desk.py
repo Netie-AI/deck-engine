@@ -41,7 +41,7 @@ JSON only: {"answer": "", "src": ["H3"]}"""
 
 
 def _ask(record: list):
-    """JSON asker. One model call, no tool loop. Research/workspace run once in _workspace_notes.
+    """JSON asker. One model call, no tool loop.
     Search/judge needs a short answer; the deck writer still gets a long one."""
     def ask(system: str, prompt: str, need: str, images=None) -> dict:
         ok, why = ai.ready()
@@ -54,15 +54,6 @@ def _ask(record: list):
         record.append({"for": need, "seconds": round(time.time() - t, 1), "system": system, "prompt": prompt, "answer": got})
         return got
     return ask
-
-
-def _workspace_notes(d: Path) -> str:
-    """Read-only listing of the project folder, once, for planning. No writes, no model."""
-    from ..agent_tools import Workspace
-    text, err = Workspace(d, write=False).run("glob_search", {"pattern": "*"})
-    if err or not text or text == "(none)":
-        return ""
-    return "Workspace files:\n" + text[:3000]
 
 
 def ready() -> bool:
@@ -131,6 +122,20 @@ def _edit(store: Path, pid: str, cid: str, mid: str, **k) -> None:
         if m["id"] == mid:
             m.update(k)
     _write(f, c)
+
+
+def take_back(store: Path, pid: str, cid: str, mid: str) -> dict:
+    """Takes a message that offers to try again out of the talk, with the words of the person it answered (they are said again).
+    -> how to do it again."""
+    f, c = _chat(store, pid, cid)
+    i = next((i for i, m in enumerate(c["messages"]) if m["id"] == mid and m.get("again")), None)
+    if i is None:
+        raise FileNotFoundError(mid)
+    a = c["messages"].pop(i)["again"]
+    if a["do"] == "say" and (k := next((k for k in range(i - 1, -1, -1) if c["messages"][k]["role"] == "me"), None)) is not None and c["messages"][k].get("text") == a["text"]:
+        c["messages"].pop(k)
+    _write(f, c)
+    return a
 
 
 def view(store: Path, pid: str, cid: str | None = None) -> dict:
@@ -208,7 +213,7 @@ def _heads(d: Path, p: dict, ids: list[str] | None = None) -> list[dict]:
     for f in p["files"]:
         if ids is None or f["id"] in ids:
             t = d / "files" / f"{f['id']}.txt"
-            row = {"id": f["id"], "name": f["name"], "head": t.read_text("utf-8")[:400] if t.is_file() else "", "looks": _looks(d, f)}
+            row = {"id": f["id"], "name": f["name"], "head": t.read_text("utf-8")[:B.HEAD] if t.is_file() else "", "looks": _looks(d, f)}
             n = _slide_n(d, f)
             if n:
                 row["pages"] = n
@@ -395,9 +400,8 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, witho
     record: list = []
     log("找答案")
     try:
-        from ..project_space import cite_answer, index_same
-        if not (d / "ontology.json").is_file():
-            index_same(d)
+        from ..project_space import cite_answer, read_once
+        read_once(d)
         lang = B.lang_of(text)
         cited = cite_answer(d, text, lang)
         cited_used = list(cited.get("used") or [])
@@ -495,9 +499,6 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     if b["way"] == "same" and b.get("sample"):
         b["map"] = False
         role(store, pid, b["sample"], "sample")
-    notes = _workspace_notes(d)
-    if notes:
-        told = (told + "\n" if told else "") + notes
     rid = _make(store, pid, b, told, log, render)
     _stamp(store, pid, rid, b)
     r = _read(d / "runs" / rid / "run.json")
@@ -640,11 +641,10 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     want = (raw if b.get("looks") or B.LOOKS.search(raw) else b["request"]) + (f"\nAnswers of the person:\n{told}" if told else "")
     meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about", "said", "looks")}, "told": told}
     if b.get("map"):
-        from deck_engine.project.space import index_folder, make_map
-        from ..project_space import style_of
+        from deck_engine.project.space import make_map
+        from ..project_space import read_once, style_of
         t0, rd = time.time(), _new_run(store, pid)
-        if not (d / "ontology.json").is_file():
-            index_folder(d)
+        read_once(d)
         look = style_of(d)
         got = make_map(d, rd, b.get("title") or p.get("name") or "", b.get("lang") or "zh", look=look, render=True)
         spec = got["spec"]
@@ -841,11 +841,10 @@ def make_deck(store: Path, request: str, files: list[tuple[str, str]] | None = N
     want_web, _ = web_facts.allow_web()
     if want_web:
         look_up.gather(store, pid, request, True, lang, _ask([]) if ready() else None, log)
-    notes = _workspace_notes(d)
     b = {"make": "deck", "request": request, "lang": lang, "title": request[:80],
          "way": "new", "kind": "", "pages": None, "web": want_web, "said": request}
     try:
-        rid = _make(store, pid, b, notes, log, None)
+        rid = _make(store, pid, b, "", log, None)
     except (Err, deck_like.DeckLikeError) as e:
         return {"ok": False, "errors": [str(e)[:400]], "path": "", "fails": 0}
     pptx, run = _run_pptx(store, pid, rid)
@@ -900,9 +899,7 @@ def edit_deck(store: Path, spec: dict, instruction: str, *, lang: str = "en",
     b = {"make": "deck", "request": instruction, "lang": lang or spec.get("lang") or "en",
          "title": spec.get("title") or "edit", "way": "same", "like_run": parent.name,
          "kind": "", "pages": None, "said": instruction}
-    notes = _workspace_notes(d)
-    if slide is not None:
-        notes = (notes + "\n" if notes else "") + f"Change slide {slide}: {instruction}"
+    notes = f"Change slide {slide}: {instruction}" if slide is not None else ""
     try:
         rid = _make(store, pid, b, notes, log, None)
     except (Err, deck_like.DeckLikeError) as e:

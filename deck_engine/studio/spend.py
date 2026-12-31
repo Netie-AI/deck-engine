@@ -27,6 +27,10 @@ KEY_NAMES = {"free": "ASCEND_API_FREE", "default": "ASCEND_API_DEF", "max": "ASC
 SLOT = {v: k for k, v in KEY_NAMES.items()}
 GROUP = {"free": "free", "default": "default", "max": "max"}     # the plaza's group of a key; the group of a single "key" is not known
 WORK: contextvars.ContextVar[dict | None] = contextvars.ContextVar("deck_studio_work", default=None)
+# why a question failed, for a person: the kinds the ledger knows
+WHY = {"429": ("这把 key 的额度用完了，或者问得太快", "this key is at its limit, or was asked too fast"), "401": ("这把 key 不对，或者过期了", "this key is wrong or expired"), "402": ("这把 key 没有额度了", "this key has no quota left"),
+       "403": ("这把 key 不许用这个模型", "this key may not use this model"), "404": ("这把 key 里没有这个模型", "this key has no such model"), "503": ("模型现在没有空，或者停了", "the model is busy or down"),
+       "timeout": ("模型太久没有回答", "the model took too long"), "offline": ("连不上模型广场", "the plaza was not reached"), "unreadable": ("广场回的不是答案", "the plaza did not send an answer")}
 LOCK = threading.Lock()
 KEEP_LISTS = 24                 # price lists remembered
 OLD = 20 * 3600                 # a price list older than this is asked for again
@@ -48,11 +52,6 @@ def work(job: str, kind: str = "", where: str = "", pin: str | None = None, stop
         yield
     finally:
         WORK.reset(t)
-
-
-def inside(job: str, kind: str = "", where: str = ""):
-    """`work`, unless this is part of some work already."""
-    return contextlib.nullcontext() if WORK.get() else work(job, kind, where)
 
 
 def carry(fn):
