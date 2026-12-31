@@ -235,7 +235,7 @@ def test_what_runs_in_a_talk_shows_on_every_page(whole):
     assert any(j["engine"] == "chat" and j["chat"] == ch["cid"] and j["project"] == ch["pid"] and j["status"] == "done" for j in a)
 
 
-def test_a_photo_put_into_the_talk_is_the_picture_of_the_poster(whole):
+def test_a_photo_put_into_the_talk_is_the_picture_of_the_poster(whole, tmp_path):
     from PIL import Image
     b = io.BytesIO()
     im = Image.effect_noise((900, 700), 60).convert("RGB")
@@ -246,7 +246,12 @@ def test_a_photo_put_into_the_talk_is_the_picture_of_the_poster(whole):
     f = whole.post(f"/api/same/projects/{ch['pid']}/files?filename=照片.png", content=b.getvalue()).json()["added"][0]["id"]
     two = settled(whole, whole.post(f"{base}/chats/{ch['cid']}/say", json={"text": "用这张照片", "files": [f]}))
     runs = {r["id"]: r for r in whole.get(base).json()["runs"]}
-    assert runs[one["run"]]["report"]["drawn"] and not runs[two["run"]]["report"]["drawn"] and runs[two["run"]]["kind"] == "poster"
+    assert runs[one["run"]]["kind"] == "poster" and runs[two["run"]]["kind"] == "poster"
+    assert not runs[two["run"]]["report"]["drawn"]
+    item = runs[two["run"]]["report"]["item"]
+    it = json.loads((tmp_path / "media" / item / "item.json").read_text("utf-8"))
+    picked = next(p for p in it["pictures"] if p["id"] == (it["versions"][-1].get("picked") or it.get("picked")))
+    assert picked.get("from") == "upload"
 
 
 @pytest.mark.parametrize("text,make,title", [

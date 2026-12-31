@@ -89,6 +89,7 @@ window.dsSay = [
 ["(?:这把 )?key 不许用这个模型", "this key may not use this model"],
 ["没有一页通过审美检查，先给原样的几页", "no page passed the look check, so these are shown as they are"],
 ["这台机器上还没有资料库，用了自带版式", "This machine has no knowledge base yet, so the built-in designs were used"],
+["版式库这一页不合，换下一页：(.+)", "this form-library page did not fit, trying the next: $1"],
 ["画第 (\\d+) / (\\d+) 帧", "drawing frame $1 of $2"],
 ["画第 (\\d+) / (\\d+) 页", "drawing page $1 of $2"],
 ["写好 (\\d+) / (\\d+) 页", "wrote $1 of $2 pages"],

@@ -903,6 +903,7 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         notes = "\n".join(t for _, t in same._texts(d, p))
 
         r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
+        r["pages"] = _pages_from_spec(r["spec"], r.get("pages") or [])
         r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
         r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
         unused, notes_pic = picture_notes(d, p, r)
@@ -1455,6 +1456,20 @@ def preview(store: Path, pid: str, rid: str, page: int, block: str, form: str, r
     return f.read_bytes()
 
 
+def _pages_from_spec(spec: dict, pages: list[dict]) -> list[dict]:
+    """Keep the pages a later change starts from in step with the slides that were actually drawn."""
+    slides = (spec.get("slides") or [])[1:]
+    out = []
+    for i, s in enumerate(slides):
+        prev = pages[i] if i < len(pages) else {}
+        out.append({"title": s.get("title") or "", "subtitle": s.get("subtitle") or "", "message": s.get("message") or "",
+                    "takeaway": prev.get("takeaway") or "", "chapter": prev.get("chapter") or "", "notes": prev.get("notes") or "",
+                    "blocks": s.get("blocks") or [], "k": prev.get("k", i), "facts": prev.get("facts") or [],
+                    "source": s.get("source", prev.get("source", "")),
+                    "own": {"kicker": "", **{x: v for x, v in s.items() if x not in ("title", "subtitle", "message", "blocks", "source")}}})
+    return out
+
+
 def _own(pages: list[dict], head: dict) -> dict:
     """A deck whose pages keep the layout they were given (a finished example), with whatever was changed in them."""
     slides = [head["cover"]] + [{**(p.get("own") or {"layout": "auto"}), **{k: p[k] for k in ("title", "subtitle", "message") if p.get(k)}, **({"blocks": [{k: v for k, v in b.items() if k != "facts"} for b in p["blocks"]]} if p["blocks"] else {})} for p in pages]
@@ -1580,9 +1595,10 @@ def restyle(store: Path, pid: str, cid: str | None, rid: str, i: int, log=lambda
     t = FR.load_taste()
     SU.learned(t.setdefault("suites", {}), x)
     FR.save_taste(t)
-    if g["style"].get("variety") is not False:                 # what fits a packed page is not a design for every deck
+    held = SU.holds_geometry(g["style"])
+    if not held:                                              # what fits a packed page is not a design for every deck
         change_project(store, pid, look=x["style"])
-    return _tell(store, pid, cid, _again(store, pid, rid, g["pages"], g, r, f"整份换成「{x['zh']}」", [], t0, log, render, style=x["style"], tries=0, loud=g["style"].get("variety") is not False), f"整份换成了「{x['zh']}」。字和数字没有变，这个项目以后的胶片也用它。")
+    return _tell(store, pid, cid, _again(store, pid, rid, g["pages"], g, r, f"整份换成「{x['zh']}」", [], t0, log, render, style=x["style"], tries=0, loud=not held), f"整份换成了「{x['zh']}」。字和数字没有变，这个项目以后的胶片也用它。")
 
 
 def _better(store: Path, pid: str, rid: str, facts: list, lines: dict, ask, record: list, log, render) -> str:
