@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from ... import engine, visuals
-from .. import deck_like, kb_fill as K, pagewise
+from .. import deck_like, kb_fill as K, pagewise, provider
 from ..same import SameError as Err
 from . import desk
 
@@ -375,6 +375,9 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                 with render or contextlib.nullcontext():
                     rep = engine.preview({"kind": "deck", "meta": {"title": title, "lang": lang}, "style": style, "slides": [pagewise.own_slide(q, "")]}, shots=[])["report"]
                 hard += [f"{x.get('rule')}: {x.get('msg')}" for x in pagewise._bad(rep).get(0, []) if x.get("severity") == "fail"]
+            except provider.NobodyAnswers as e:            # the next design would find nobody either: the page keeps its own layout
+                log(f"第 {page} 页：{e.said()[:80]}")
+                return None
             except RuntimeError as e:                      # the model gave no usable page: the next design
                 log(f"第 {page} 页：{str(e)[:80]}")
                 break
@@ -466,7 +469,7 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
     first = g["first"] + 1
     todo = [_index(g, r, n) for n in only] if only else list(range(len(pages)))
     old_pages = [copy.deepcopy(pages[i]) for i in todo]
-    known = {} if g.get("own") else {f["id"]: f["text"] for f in desk._facts(store, pid, log, record)[0]}
+    known = {} if g.get("own") else {f["id"]: f["text"] for f in [*desk._facts(store, pid, log, record)[0], *(desk.KU.of_run(desk._run(store, pid, rid)[0]) or {"facts": []})["facts"]]}
     style = desk._read(desk._run(store, pid, rid)[0] / "spec.json")["style"]
     done, kb, kept = dress(pages, todo, first, g["plan"].get("title") or "", g["lang"], style, known, store, desk._ask(record), render, log)
     if not done:

@@ -408,6 +408,10 @@ def _kpis(b, w, h, st, ctx):
         # a tall tile (stacked side column or kpi_icons hero) lets the number grow instead of leaving it stranded at the bottom
         cap = st.t["kpi"] * (1.55 if th > 220 and not it.get("spark") else 1.0)
         val_px = int(max(22, min(cap, (th - pad_v - label_h - 10 - foot_h) / 1.18)))  # 1.18 = .kpi-val line-height
+        # a low, wide tile: under its label the number would get what is left of the height and end smaller than the words. It stands beside them then.
+        words_w = max(text_width(str(it.get("value", "")), 100, bold=True) / 100 + text_width(str(it.get("unit") or ""), 36, bold=True) / 100 + .1, 1)
+        beside = int(min(cap, (th - 20) / 1.18, (tw - 60) * .46 / words_w))
+        side = val_px < min(cap, st.t["small"] * 1.7) and beside >= val_px * 1.25 and tw >= 300 and not (it.get("spark") and not compact)
         delta = it.get("delta")
         tone = it.get("tone") or ("good" if (isinstance(delta, str) and delta.strip().startswith("+")) or (isinstance(delta, (int, float)) and delta > 0) else "bad")
         if it.get("good") is False:
@@ -427,6 +431,12 @@ def _kpis(b, w, h, st, ctx):
         databg = f' data-bg="{b["data_bg"]}"' if style == "glass" and b.get("data_bg") else ""
         ico = icon_html(it.get("icon"), kpi_ico_px, st, it.get("icon_tone", "accent" if use_tile else "accent2"),
                         tile=use_tile, cls="kpi-ico")
+        if side:
+            out.append(
+                f'<div class="{cls} kpi-side"{boxattr}{databg} style="left:{x:.0f}px;top:{y:.0f}px;width:{tw:.0f}px;height:{th:.0f}px">{ico}'
+                f'<div data-x="text" class="kpi-val" style="font-size:{beside}px">{esc(it.get("value", ""))}{unit}</div>'
+                f'<div class="kpi-words"><div class="kpi-top"><span data-x="text" class="kpi-label">{rich(it.get("label", ""))}</span>{dl}</div>{foot}</div></div>')
+            continue
         out.append(
             f'<div class="{cls}"{boxattr}{databg} style="left:{x:.0f}px;top:{y:.0f}px;width:{tw:.0f}px;height:{th:.0f}px">'
             f'<div class="kpi-top">{ico}'

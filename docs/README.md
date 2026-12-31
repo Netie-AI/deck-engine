@@ -26,9 +26,11 @@ With `--templates SEED` the kit holds company pages and is for colleagues only.
 |---|---|---|---|
 | Front page: one line in, any file out | `/` | [WORK.md](WORK.md) | `deck_engine/studio/work/` |
 | Memory map: what every agent remembers | `/memory/` | [MEMORY.md](MEMORY.md) | `deck_engine/memory/` |
+| Knowledge: processes, roles, papers, for every project | `/knowledge/` | [KNOWLEDGE.md](KNOWLEDGE.md) | `deck_engine/studio/know/` |
 | Slides: whole-deck designs, recipes, forms that grow, tools for a model | `/` | [WORK.md](WORK.md), CLAUDE.md | `studio/suite.py`, `recipe.py`, `fit.py`, `agent.py`, `dense_mode.py` |
 | Slide editor | `/deck/` | [STUDIO.md](STUDIO.md) | `deck_engine/studio/` |
 | Same format as a sample | `/` | [SAME-FORMAT.md](SAME-FORMAT.md) | `studio/same.py` |
+| Change a finished file by hand: workbooks, documents, slides, pictures | `/edit/` | [EDITORS.md](EDITORS.md) | `studio/edit/` |
 | Project spaces: papers, ontology, cited answers | `/` | [PROJECT-SPACE.md](PROJECT-SPACE.md) | `deck_engine/project/` |
 | Documents, product catalog | `/doc/` | [CATALOG.md](CATALOG.md) | `doc_studio/` |
 | Workbooks and dashboards | `/doc/workbook/` | [WORKBOOK.md](WORKBOOK.md) | `doc_studio/workbook/` |
@@ -37,6 +39,7 @@ With `--templates SEED` the kit holds company pages and is for colleagues only.
 | Posters, pictures, clips, film | `/media/`, `/video/` | [MEDIA-ENGINE.md](MEDIA-ENGINE.md), [VID-ENGINE.md](VID-ENGINE.md) | `media_engine/`, `vid_engine/` |
 | Project reviews | `/cases/` | [PROJECT-DECKS.md](PROJECT-DECKS.md) | `studio/cases/` |
 | Skills, connections, DeepSeek harness (MCP) | `/` | [SKILLS-CONNECTORS.md](SKILLS-CONNECTORS.md), [CLAW-FLOW.md](CLAW-FLOW.md) | `studio/skillbook.py`, `studio/dsh_plugin/` |
+| Usage, quota units, comparing the keys | `/#/usage` | [SPEND.md](SPEND.md) | `studio/spend.py`, `studio/compare.py` |
 | North star gaps | | [NORTHSTAR_GAPS.md](NORTHSTAR_GAPS.md) | MCP create/add-page, N decks, external model |
 | The run harness | | [HARNESS.md](HARNESS.md) | `studio/harness.py` |
 

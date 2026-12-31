@@ -7,6 +7,8 @@
   const NAV = [
     ["chat", "/", "New chat", "新对话", I('<path d="M8 3v10M3 8h10"/>')],
     ["projects", "/#/projects", "Projects", "项目", I('<path d="M2 4.5A1.5 1.5 0 013.5 3h3L8 4.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/>')],
+    ["knowledge", "/knowledge/", "Knowledge", "知识", I('<path d="M3 13V3.8A1.3 1.3 0 014.3 2.5H13v9H4.3A1.3 1.3 0 003 12.8a1.2 1.2 0 001.3 1H13"/><path d="M5.8 5.5h4.4M5.8 8h3"/>')],
+    ["edit", "/edit/", "Open and change a file", "打开文件直接改", I('<path d="M8.5 13.5h5"/><path d="M10.6 2.9a1.4 1.4 0 012 2L5.4 12.1l-2.9.8.8-2.9z"/>')],
     ["library", "/#/library", "Results and templates", "成果和模板", I('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>')],
     ["play", "/#/play", "Examples and guide", "示例和教程", I('<path d="M8 4.2C6.6 3.2 4.6 2.9 2.2 3v9.4c2.4-.1 4.4.2 5.8 1.2 1.4-1 3.4-1.3 5.8-1.2V3c-2.4-.1-4.4.2-5.8 1.2zM8 4.2v9.4"/>')],
     ["custom", "/#/skills", "Skills, memory, connections", "技能、记忆、连接", I('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>')],
@@ -35,10 +37,11 @@
     if (path.startsWith("/annotate")) return "media";
     if (path.startsWith("/video")) return "media";              // the film page is a part of posters and video
     if (path.startsWith("/memory")) return "memory";
+    if (path.startsWith("/knowledge")) return "knowledge";
     return ([...EDITORS].sort((a, b) => b[1].length - a[1].length).find((t) => path.startsWith(t[1])) || [""])[0];
   }
   function link(t, on) {
-    const a = el("a", t[0] === on ? "on" : ""); a.href = t[1]; a.innerHTML = t[4]; a.append(el("span", "", L(t[2], t[3])));
+    const a = el("a", t[0] === on ? "on" : ""); a.href = t[1]; a.dataset.guide = "nav-" + t[0]; a.innerHTML = t[4]; a.append(el("span", "", L(t[2], t[3])));
     if (t[0] === on) a.setAttribute("aria-current", "page");
     return a;
   }
@@ -56,8 +59,8 @@
   }
 
   /* ---------- what runs, on any page */
-  const WHERE = { chat: (j) => `/#/c/${j.project}/${j.chat}`, deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}`, setup: () => "/media/", cases: (j) => `/cases/#${j.kind === "learn" ? "t" : "p"}/${j.project}` };
-  const NAME = { chat: ["Chat", "对话"], deck: ["Slides", "胶片"], doc: ["Document", "文档"], workbook: ["Workbook", "表格"], app: ["App", "应用"], media: ["Poster and video", "海报和视频"], film: ["Film", "短片"], setup: ["Film tool", "短片工具"], cases: ["Project deck", "项目胶片"] };
+  const WHERE = { chat: (j) => `/#/c/${j.project}/${j.chat}`, deck: (j) => (j.project ? `/deck/#/p/${j.project}` : "/deck/"), doc: (j) => `/doc/#/p/${j.project}`, workbook: (j) => `/doc/workbook/#${j.project}`, app: (j) => `/app/#/p/${j.project}`, media: (j) => `/media/#/i/${j.project}`, film: (j) => `/video/#/p/${j.project}`, usage: (j) => `/#/usage/${j.project}`, setup: () => "/media/", knowledge: () => "/knowledge/", cases: (j) => `/cases/#${j.kind === "learn" ? "t" : "p"}/${j.project}` };
+  const NAME = { chat: ["Chat", "对话"], deck: ["Slides", "胶片"], doc: ["Document", "文档"], workbook: ["Workbook", "表格"], app: ["App", "应用"], media: ["Poster and video", "海报和视频"], film: ["Film", "短片"], usage: ["Comparing keys", "比较 key"], setup: ["Film tool", "短片工具"], knowledge: ["Knowledge", "知识"], cases: ["Project deck", "项目胶片"] };
   const name = (j) => L(...(NAME[j.engine] || NAME.deck)), where = (j) => (WHERE[j.engine] || WHERE.deck)(j);
   let rows = [], known = null, btn = null, pop = null, timer = 0;
   const since = (t) => { const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? `${Math.floor(s)} s` : `${Math.floor(s / 60)} min`; };
@@ -92,6 +95,7 @@
     addEventListener("pointerdown", away, true); return pop;
   }
   function done(j) {
+    if (j.engine === "knowledge" && current() === "knowledge") return;       // that page tells it itself
     if ((j.engine === "chat" ? location.hash.includes(j.chat) : j.engine === current()) && location.hash.includes(j.project || "\0")) return;       // it is on the screen
     document.querySelectorAll(".toast.sh").forEach((x) => x.remove());
     const a = el("a", "toast sh" + (j.status === "error" ? " bad" : ""), `${name(j)}${j.label ? " · " + j.label : ""}: ${j.status === "error" ? L("not made", "没做成") : L("ready, open it", "好了，打开看看")}`);
@@ -114,11 +118,15 @@
   let ai = null;
   async function askModel() { try { const r = await fetch("/api/info"); if (r.ok) ai = (await r.json()).model; } catch (e) { return; } document.querySelectorAll(".sh-model").forEach((a) => a.replaceWith(model())); }
   function model() {
-    const a = el("a", "model sh-model"); a.href = "/#/connect"; const on = ai && ai.available;
+    const a = el("a", "model sh-model"); a.href = "/#/connect"; a.dataset.guide = "key-link"; const on = ai && ai.available;
     a.append(el("span", "dot " + (on ? "ok" : ai ? "off" : "")), el("span", "lbl", on ? L("Model connected", "模型已连上") : ai ? L("No model yet: add your key", "还没连模型，点这里填 key") : L("Checking the model", "正在检查模型")));
     if (on) a.title = [ai.provider_label, ai.llm_model || ai.model].filter(Boolean).join(" · ");
     return a;
   }
+  /* First steps (guide.js on the front page): how many levels are done, on every page */
+  let steps = null;
+  async function askSteps() { try { const r = await fetch("/api/work/guide"); if (r.ok) steps = await r.json(); } catch (e) { return; } document.querySelectorAll(".sh-first").forEach((a) => a.replaceWith(first())); }
+  function first() { const a = el("a", "sh-first", L("First steps", "入门")); a.href = "/#/first"; a.hidden = !steps; a.append(el("b", "", steps ? `${Object.keys(steps.done).length}/${steps.of}` : "")); return a; }
   function setTheme(v) { if (v === "auto") { delete document.documentElement.dataset.theme; put("ds-theme", null); } else { document.documentElement.dataset.theme = v; put("ds-theme", v); } }
   function choice(label, opts, now, set) {
     const row = el("div", "sh-set"), seg = el("div", "seg"); row.append(el("span", "", label), seg);
@@ -126,14 +134,15 @@
     return row;
   }
   function row() {
-    const f = el("div", "sh-foot"); f.append(model());
+    const f = el("div", "sh-foot"); f.append(first(), model());
     const r = el("div", "sh-row"); btn = el("button", "sh-act"); btn.type = "button"; btn.append(el("i"), el("span"));
     btn.onclick = () => { if (openPop("jobs", r)) paint(); };
     const more = el("button", "sh-lang"); more.type = "button"; more.innerHTML = DOTS; more.title = L("Language and look", "语言和外观"); more.setAttribute("aria-label", more.title);
     more.onclick = () => { const p = openPop("menu", r); if (!p) return;
       p.append(choice(L("Language", "语言"), [["zh", "中文"], ["en", "English"]], lang, (v) => { said = v; put("ds-lang", v); close(); if (english) return location.reload(); mount(); dispatchEvent(new CustomEvent("ds-lang", { detail: v })); }),
         choice(L("Look", "外观"), [["light", L("Light", "浅色")], ["auto", L("System", "跟随系统")], ["dark", L("Dark", "深色")]], () => get("ds-theme") || "auto", setTheme));
-      const a = el("a", "", L("Connect a model", "连接模型")); a.href = "/#/connect"; a.onclick = close; p.append(a); };
+      const a = el("a", "", L("Connect a model", "连接模型")); a.href = "/#/connect"; a.onclick = close; p.append(a);
+      const u = el("a", "", L("Usage", "用量")); u.href = "/#/usage"; u.onclick = close; p.append(u); };
     r.append(btn, more); f.append(r); paint(); return f;
   }
   /** Puts the shell into a page that has <nav class="engines">. */
@@ -147,7 +156,7 @@
   }
   /** Narrow windows: the side slides in over the page. */
   function drawer() {
-    const b = el("button", "sh-menu"); b.type = "button"; b.innerHTML = MENU; b.setAttribute("aria-label", L("Menu", "菜单")); b.setAttribute("aria-expanded", "false");
+    const b = el("button", "sh-menu"); b.type = "button"; b.innerHTML = MENU; b.dataset.guide = "menu"; b.setAttribute("aria-label", L("Menu", "菜单")); b.setAttribute("aria-expanded", "false");
     const set = (on) => { document.body.classList.toggle("side-open", on); b.setAttribute("aria-expanded", String(on)); };
     b.onclick = () => set(!document.body.classList.contains("side-open")); document.body.append(b);
     addEventListener("click", (e) => { if (document.body.classList.contains("side-open") && !e.target.closest(".sh-menu, .sh-pop") && (!e.target.closest(".side") || e.target.closest(".side a"))) set(false); });
@@ -157,8 +166,8 @@
   const english = !front && /^\/(deck|doc|doc\/workbook|app)\/$/.test(path);
   if (english && lang() === "zh") { const w = el("script"); w.src = "/static/zh.js"; document.head.append(w); }
   const css = el("link"); css.rel = "stylesheet"; css.href = "/static/shell.css"; document.head.append(css);
-  window.dsShell = { lang, L, nav, foot: row, refresh: poll, model: askModel };
-  mount(); drawer(); poll(); askModel();
+  window.dsShell = { lang, L, nav, foot: row, refresh: poll, model: askModel, steps: askSteps };
+  mount(); drawer(); poll(); askModel(); askSteps();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { ready = ""; poll(); } });
   setInterval(() => { if (rows.some((j) => j.status === "running")) paint(); }, 1000);
   addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });

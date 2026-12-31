@@ -1067,8 +1067,13 @@ class KeyIn(BaseModel):
 
 class ConnectIn(BaseModel):
     base: str = Field("", max_length=300)
-    keys: dict[str, str] = Field(default_factory=dict, max_length=4)       # slot -> key; only the ones typed now
+    keys: dict[str, str] = Field(default_factory=dict, max_length=4)       # box (free, def, max) -> key; only the ones typed now
+    paste: str = Field("", max_length=12000)                               # one or several plaza keys without a label
     proxy: bool | None = None
+
+
+class PickIn(BaseModel):
+    model: str = Field("", max_length=120)          # empty: the studio chooses again
 
 
 class ExternalIn(BaseModel):
@@ -1202,8 +1207,12 @@ def create_app() -> FastAPI:
     app.include_router(annotate_router(RENDER, STATIC))
     from .work.router import build as work_router
     app.include_router(work_router(lambda: STORE, POOL, RENDER))
+    from .edit.router import build as edit_router           # change a finished file by hand (docs/EDITORS.md)
+    app.include_router(edit_router(lambda: STORE, STATIC))
     from .memory_page import build as memory_router
     app.include_router(memory_router(lambda: STORE, STATIC))
+    from .know import router as knowledge              # how things are done, for every project (docs/KNOWLEDGE.md)
+    app.include_router(knowledge.build(lambda: STORE, STATIC))
 
     # Films need ffmpeg: the exe fetches it once, after it has opened (media_engine/getff.py)
     if os.environ.get("DECK_STUDIO_GET_FFMPEG") == "1":
@@ -1214,7 +1223,10 @@ def create_app() -> FastAPI:
     from . import same
     from .cases import router as case_jobs
     from .work import router as talks
-    pace.begin(STORE, {"chat": talks.JOBS, "same": same.JOBS, "cases": case_jobs.JOBS, "deck": JOBS})
+    from . import compare, spend, usage_api
+    spend.STORE = lambda: STORE
+    app.include_router(usage_api.build(lambda: STORE, RENDER))
+    pace.begin(STORE, {"chat": talks.JOBS, "same": same.JOBS, "cases": case_jobs.JOBS, "usage": compare.JOBS, "knowledge": knowledge.JOBS, "deck": JOBS})
 
     from fastapi.responses import RedirectResponse
 
@@ -1294,7 +1306,7 @@ def create_app() -> FastAPI:
         try:
             return fn()
         except connections.ConfigError as e:
-            raise HTTPException(422, str(e)) from None
+            raise HTTPException(422, {"error": str(e), **({"zh": e.zh} if e.zh else {})}) from None
 
     @app.get("/api/providers")
     def get_providers():
@@ -1318,15 +1330,38 @@ def create_app() -> FastAPI:
 
     @app.post("/api/providers/{kind}/connect")
     def connect_provider(kind: str, x: ConnectIn):
-        """Base URL and key in, everything else found: models, what each is for, which key opens it, who does what."""
+        """Base URL and key in, everything else found: models, what each is for, which key opens it, who does what.
+        A plaza key is tried before it is saved: `new` says what became of each one that came in."""
         def go():
             if kind not in connections.KINDS:
                 raise connections.ConfigError("unknown provider")
-            for slot, key in x.keys.items():
+            (base, proxy), new = autoconnect.where(STORE, kind, x.base or None, x.proxy), []
+            if kind == "ascend":
+                new = autoconnect.add_keys(model.ENV_FILE, base, proxy, x.paste, x.keys)
+                bad = [n for n in new if n["code"] in autoconnect.WHY]
+                if bad and len(bad) == len(new):
+                    return {"ok": False, "kind": kind, "base": base, "keys": [], "new": new, "why": bad[0], "error": bad[0]["en"]}
+            for key in x.keys.values() if kind != "ascend" else ():
                 if key.strip():
-                    connections.set_key(model.ENV_FILE, kind, key, slot if kind == "ascend" else "")
-            return autoconnect.discover(STORE, kind, x.base or None, x.proxy)
+                    connections.set_key(model.ENV_FILE, kind, key)
+            got = autoconnect.discover(STORE, kind, base, proxy)
+            if got["ok"]:
+                spend.refresh()                             # so the usage page knows the prices before the first question
+            return {**got, "new": new}
         r = _conn(go)
+        return {**r, "state": connections.public(STORE)}
+
+    @app.get("/api/providers/progress")
+    def connect_progress():
+        """What a running search has found so far: names and counts."""
+        return dict(autoconnect.NOW)
+
+    @app.post("/api/providers/{kind}/pick")
+    def pick_model(kind: str, x: PickIn):
+        """The person's own choice of the model that writes. It has to answer once; it stays until they change it."""
+        if kind not in connections.KINDS:
+            raise HTTPException(422, "unknown provider")
+        r = _conn(lambda: autoconnect.pick(STORE, kind, x.model))
         return {**r, "state": connections.public(STORE)}
 
     @app.post("/api/providers/test")
@@ -1986,6 +2021,10 @@ def create_app() -> FastAPI:
                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(talks.JOBS.values()) if j["chat"]]
         said += [{"id": j["id"], "engine": "cases", "kind": j["does"], "label": "", "project": j["project"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
                   "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(case_jobs.JOBS.values())]
+        said += [{"id": j["id"], "engine": "usage", "kind": "usage", "label": "", "project": j["id"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
+                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(compare.JOBS.values())]
+        said += [{"id": j["id"], "engine": "knowledge", "kind": "knowledge", "label": j["label"], "project": "", "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
+                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(knowledge.JOBS.values())]
         with LOCK:
             rows = sorted(JOBS.values(), key=lambda x: -x["created"])
             rows = [{"id": j["id"], "engine": j.get("engine") or "deck", "kind": j.get("kind"), "label": j.get("label"), "project": j.get("project"), "status": j["status"],
@@ -2319,4 +2358,6 @@ def serve(host: str = "127.0.0.1", port: int = 8795, open_browser: bool = False)
     if open_browser:
         import webbrowser
         threading.Timer(1.5, lambda: webbrowser.open(f"http://{host}:{port}/")).start()
-    uvicorn.run(create_app(), host=host, port=port, log_level="warning")
+    app = create_app()                      # first: it reads the saved connection, so the line below tells the truth
+    print(f"Deck Studio on http://{host}:{port}/  ({model.start_line()})", flush=True)
+    uvicorn.run(app, host=host, port=port, log_level="warning")

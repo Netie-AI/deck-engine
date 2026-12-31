@@ -66,7 +66,7 @@ def _rows(d: Path, rec: dict, reader=None) -> list[dict]:
 def build(store_dir: Path, pid: str, ask=None, reader=None) -> dict:
     d, rec = store.load(store_dir, pid)
     files = _rows(d, rec, reader)
-    onto = ontology.build(files, ask=ask)
+    onto = ontology.build(files, ask=ask, was=store.read_onto(d))
     onto["name"] = rec.get("name")
     onto["about"] = rec.get("about")
     onto["at"] = time.time()
@@ -99,7 +99,7 @@ def index_folder(folder: Path, files: list[dict] | None = None, ask=None, reader
         if not rows and txt.is_file():
             rows = [{"loc": f"p {i}", "text": line} for i, line in enumerate(txt.read_text("utf-8").splitlines(), 1) if line.strip()]
         packed.append({"id": fid, "name": name, "rows": rows})
-    onto = ontology.build(packed, ask=ask)
+    onto = ontology.build(packed, ask=ask, was=store.read_onto(folder))
     onto["name"] = rec.get("name")
     onto["about"] = rec.get("about")
     onto["at"] = time.time()

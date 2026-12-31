@@ -29,6 +29,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import spend
+
 # OpenVault FreeRoute roles. escalate is the Claude opt-in rung: Studio never sends it.
 OV_ROLES = ("sql", "tool", "reason", "summarize", "grain", "ontology")
 CURSOR_FLAG = "DECK_STUDIO_CURSOR"
@@ -66,6 +68,8 @@ DIRECT = {
                "keys": ("DECK_STUDIO_LLM_KEY",), "model": "", "cap": 16384,
                "fallback": (), "vision": "", "proxy": True},
 }
+# The person's own plaza keys in the order they are spent: max costs about ten times the quota of default, so it is last.
+CHEAP_FIRST = ("ASCEND_API_FREE", "ASCEND_API_DEF", "ASCEND_API_KEY", "ASCEND_API_MAX")
 RETRY_STATUS = (408, 429, 500, 502, 503, 504)
 RETRY_WORDS = ("channel", "\u6e20\u9053", "model_not_found", "does not exist", "overloaded", "busy")
 OFFLINE = ("none", "mock")
@@ -77,12 +81,56 @@ TIMEOUT_ENV = "DECK_STUDIO_PROVIDER_TIMEOUT"
 
 class ProviderError(Exception):
     """A provider call that did not produce a usable answer. Safe to show. `retryable` says whether
-    another model in the fallback chain may succeed where this one failed."""
+    another model in the fallback chain may succeed where this one failed; `why` is its kind in one word, for the usage ledger.
+    `answered`: a model did answer, only not usably: asking again makes sense."""
 
-    def __init__(self, msg: str, *, status: int | None = None, retryable: bool = False):
+    def __init__(self, msg: str, *, status: int | None = None, retryable: bool = False, why: str = "", answered: bool = False):
         super().__init__(msg)
         self.status = status
+        self.why = why or (str(status) if status else "failed")
         self.retryable = retryable
+        self.answered = answered
+
+
+class NobodyAnswers(ProviderError, ValueError):
+    """No key and no model answers now. Not "the answer was no use": asking the same again at once only costs calls. The page says
+    `said()` and offers to try again."""
+    again = False                   # for code that may not import this module (deck_engine/project/harness.py)
+
+    def __init__(self, msg: str, *, status: int | None = None, tried: list[ProviderError] | None = None):
+        whys = [e.why for e in tried or []]
+        some = [w for w in whys if w != "404"] or whys                  # a key without the model says little about why the others failed
+        super().__init__(msg, status=status, retryable=True, why=max(some, key=some.count) if some else "")
+        self.calls = len(whys)
+
+    @classmethod
+    def of(cls, e: ProviderError, tried: list[ProviderError] | None = None) -> "NobodyAnswers":
+        return e if isinstance(e, cls) else cls(str(e), status=e.status, tried=tried or [e])
+
+    def said(self, zh: bool = True) -> str:
+        why = spend.WHY.get(self.why)
+        if zh:
+            return f"现在没有模型能回答{'：' + why[0].replace('这把 key', 'key') if why else ''}。问了 {self.calls} 次就停下了，资料和对话都在。过几分钟再试，或者到「连接」看看 key"
+        return f"No model can answer now{': ' + why[1].replace('this key', 'the key') if why else ''}. Stopped after {self.calls} calls; your papers and the chat are kept. Try again in a few minutes, or look at the keys under Connections"
+
+
+class NotUsable(RuntimeError):
+    """A model answered every time, and nothing in it could be used."""
+
+    def said(self, zh: bool = True) -> str:
+        return ("模型答了，但答的内容用不上，问了几次都一样。再试一次多半就好；总是这样，就到「连接」换一个模型" if zh else
+                "The model answered, but nothing in it could be used, several times. Trying again usually helps; if it goes on, choose another model under Connections")
+
+
+def nobody(e: Exception) -> NobodyAnswers | None:
+    """The "no model answers now" in an error, also when model.py wrapped it."""
+    return e if isinstance(e, NobodyAnswers) else getattr(e, "nobody", None)
+
+
+def words(e: Exception) -> str:
+    """An error of a job for the person who waits for it."""
+    n = nobody(e) or e
+    return n.said() if isinstance(n, (NobodyAnswers, NotUsable)) else str(e)
 
 
 def use_cursor() -> bool:
@@ -120,7 +168,10 @@ _ASCEND_TIER = {"MAX": "ASCEND_API_MAX", "DEF": "ASCEND_API_DEF", "FREE": "ASCEN
 
 def _ascend_key_name() -> str | None:
     """Which plaza key is used. ASCEND_API_TIER picks one (MAX, DEF, FREE, KEY).
-    With no tier, the first key that is set wins: MAX, then DEF, then FREE, then ASCEND_API_KEY."""
+    With no tier, the first key that is set wins: MAX, then DEF, then FREE, then ASCEND_API_KEY.
+    A job pinned to one key (spend.pin) has that one or none, never the next."""
+    if one := spend.pin():
+        return one if os.environ.get(one) else None
     tier = (os.environ.get("ASCEND_API_TIER") or "").strip().upper()
     wanted = _ASCEND_TIER.get(tier)
     if wanted and os.environ.get(wanted):
@@ -211,6 +262,12 @@ def direct_config() -> dict:
     fallback = [m.strip() for m in fb.split(",") if m.strip()] if fb is not None else list(d["fallback"])
     chain = [mdl] + [m for m in fallback if m != mdl]
     vision = os.environ.get("DECK_STUDIO_LLM_VISION_MODEL") or d["vision"]
+    if (one := spend.pin()) and n == "ascend":          # a pinned job asks only models its key lists, as far as that is known
+        seen = _reach()
+        mine = [m for m in seen if one in (seen[m] or [])]
+        if mine:
+            chain = [m for m in chain if m in mine] or chain
+            mdl, vision = chain[0], vision if vision in mine else ""
     proxy_env = os.environ.get("DECK_STUDIO_LLM_PROXY")
     proxy = d["proxy"] if proxy_env is None else proxy_env == "1"
     return {"name": n, "label": d["label"], "base": base, "model": mdl, "chain": chain, "vision": vision,
@@ -237,13 +294,16 @@ def available() -> bool:
     return False
 
 
+ASCEND_MISSING = ("no Ascend key yet: open Deck Studio, click the model line at the bottom left and paste your key "
+                  "(from https://models.ascend.huawei.com/dashboard, W3 login)")
+
+
 def missing_message() -> str:
     n = which()
     if n == "cursor":
         return "no Cursor key: set CURSOR_API_KEY in the environment that starts the studio"
     if n == "ascend":
-        return ("no Ascend Model Plaza key: create one at models.ascend.huawei.com (W3 login), put "
-                "ASCEND_API_MAX, ASCEND_API_DEF or ASCEND_API_FREE in ~/.deck-studio/.env and restart the studio")
+        return ASCEND_MISSING
     if n == "deepseek":
         return "no DeepSeek key: set DEEPSEEK_API_KEY in ~/.deck-studio/.env and restart the studio"
     if n == "qwen":
@@ -259,9 +319,7 @@ def missing_message() -> str:
     if n != "openvault":
         return (f"unknown {PROVIDER_ENV} '{n[:40]}': use one of {', '.join(NAMES)} "
                 "(Cursor is DECK_STUDIO_CURSOR=1)")
-    return ("no Ascend Model Plaza key: create one at models.ascend.huawei.com (W3 login), put "
-            "ASCEND_API_MAX, ASCEND_API_DEF or ASCEND_API_FREE in ~/.deck-studio/.env and restart the studio. "
-            "OpenVault: OPENVAULT_KEY. External model: paste a base URL and key. "
+    return (ASCEND_MISSING + ". OpenVault: OPENVAULT_KEY. External model: paste a base URL and key. "
             "Cursor: DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY")
 
 
@@ -350,14 +408,14 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
         elif which() == "mock":
             data = _mock_post(body, turn, fixtures)
         else:
-            data = _post(url, headers, body, trust_env)
+            data = _post_twice(url, headers, body, trust_env)
         _add_usage(total, data)
         calls = _tool_calls(data) if body.get("tools") else []
         if not calls:
             break
         turn += 1
         if turn > max_turns + 1:
-            raise ProviderError("the model kept fetching evidence and never wrote the answer")
+            raise ProviderError("the model kept fetching evidence and never wrote the answer", answered=True)
         said = {"role": "assistant", "content": _content_of(data), "tool_calls": calls}
         thought = _message_of(data).get("reasoning_content")
         if direct and isinstance(thought, str) and thought:
@@ -384,6 +442,13 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
     if progress:
         progress(len(text))
     usage = {"model": body["model"] if direct else role, "role": role, "provider": which(), **total}
+    ch0 = data.get("choices")[0] if isinstance(data.get("choices"), list) and data.get("choices") else {}
+    stop = ""
+    if isinstance(ch0, dict):
+        stop = str(ch0.get("finish_reason") or ch0.get("stop_reason") or "")
+    stop = stop or str(data.get("stop_reason") or data.get("finish_reason") or "")
+    if stop:
+        usage["stop_reason"] = stop
     if fell:
         # never silent: which models failed before this one answered, and why
         usage["fallback_from"] = fell
@@ -453,49 +518,106 @@ def _mock_post(body: dict, turn: int, used: list[str]) -> dict:
     raise ProviderError(f"mock provider: no fixture matches this request (role {body.get('role')}, tool round {turn}){where}")
 
 
+def _reach() -> dict:
+    """{model: names of the keys that list it}, as autoconnect.py found it; {} when nobody looked."""
+    try:
+        got = json.loads(os.environ.get("DECK_STUDIO_KEY_REACH") or "{}")
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
 def keys_for(model: str, default: str | None) -> list[str | None]:
     """Names of the keys to try for a model, in order: those that list it (DECK_STUDIO_KEY_REACH, found by
-    autoconnect.py), else the one key of the provider. A tier the person pinned is the only one used."""
-    if which() == "ascend" and _ASCEND_TIER.get((os.environ.get("ASCEND_API_TIER") or "").strip().upper()):
+    autoconnect.py), else every plaza key that is set, the cheapest first, else the one key of the provider.
+    A tier the person pinned is the only one used."""
+    if spend.pin() or which() == "ascend" and _ASCEND_TIER.get((os.environ.get("ASCEND_API_TIER") or "").strip().upper()):
         return [default]
-    try:
-        names = json.loads(os.environ.get("DECK_STUDIO_KEY_REACH") or "{}").get(model) or []
-    except (ValueError, AttributeError):
-        names = []
+    names = _reach().get(model) or []
     allowed = DIRECT[which()]["keys"] if which() in DIRECT else ()
-    return [n for n in names if n in allowed and os.environ.get(n)] or [default]
+    found = [n for n in names if n in allowed and os.environ.get(n)]
+    if not found and which() == "ascend":
+        found = [n for n in CHEAP_FIRST if os.environ.get(n)]
+    return found or [default]
+
+
+MOST_CALLS = 8          # what one question may cost at most, over every key and every model
+WAIT = 4.0              # seconds before the last of them, when the plaza said "busy" or "too fast"
+
+
+def _post_twice(url: str, headers: dict, body: dict, trust_env: bool) -> dict:
+    """One address that picks the model itself (OpenVault, Cursor): asked again once, after a pause when it was busy."""
+    try:
+        return _post(url, headers, body, trust_env, credential_name())
+    except ProviderError as e:
+        if not e.retryable:
+            raise
+        time.sleep(WAIT if e.status in (429, 503) else 0)
+        try:
+            return _post(url, headers, body, trust_env, credential_name(), "retry")
+        except ProviderError as again:
+            raise NobodyAnswers.of(again, [e, again]) from None
 
 
 def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: list[str], trust_env: bool, key_name: str | None = None) -> dict:
     """POST with body["model"]; on a retryable failure move down the chain (sticky: later turns keep the model
     that answered). The first model gets one retry first, since the plaza fails intermittently. A person with more
-    than one key: every key that lists the model is tried before the model is given up, and a refused key is not
-    used again in this call."""
+    than one key: every key that lists the model is tried before the model is given up; a refused key, and one that is
+    at its limit for two models, is not used again in this call. A key that was passed over is named in `fell`, also when
+    the next one answers. When all that was busy, it waits once (WAIT) and asks the first of them again. Never more than
+    MOST_CALLS calls; then NobodyAnswers, and asking the same again at once is of no use."""
     start = chain.index(body["model"]) if body["model"] in chain else 0
-    last: ProviderError | None = None
+    tried: list[ProviderError] = []
+    busy: list[tuple[int, str | None]] = []         # who may answer after a moment: (model, key)
     dead: set[str | None] = set()
-    for i in range(start, len(chain)):
+    limit: set[str | None] = set()                  # keys that said "at my limit" once
+
+    def once(i: int, k: str | None, turn: str) -> dict:
         body["model"] = chain[i]
+        head = {**headers, "Authorization": f"Bearer {os.environ[k]}"} if k and os.environ.get(k) else headers
+        try:
+            return _post(url, head, body, trust_env, k, turn)
+        except ProviderError as e:
+            tried.append(e)
+            if e.status in (429, 503):
+                busy.append((i, k))
+            if e.status in (401, 402, 403) or e.status == 429 and k in limit:
+                dead.add(k)
+            if e.status == 429:
+                limit.add(k)
+            raise
+
+    for i in range(start, len(chain)):
         keys = [k for k in keys_for(chain[i], key_name) if k not in dead]
-        if not keys:
+        if not keys or len(tried) >= MOST_CALLS - 1:            # the last call is kept for after the wait
             continue
+        passed: list[str] = []
+        last = tried[-1] if tried else None
         for n, k in enumerate(keys):
-            head = {**headers, "Authorization": f"Bearer {os.environ[k]}"} if k and os.environ.get(k) else headers
             for attempt in range(2 if i == start and n == 0 else 1):
+                if len(tried) >= MOST_CALLS - 1:
+                    break
                 try:
-                    return _post(url, head, body, trust_env)
+                    data = once(i, k, "model" if i > start else "key" if n else "retry" if attempt else "first")
+                    fell.extend(p for p in passed if p not in fell)
+                    return data
                 except ProviderError as e:
                     last = e
-                    if e.status in (401, 402, 403):
-                        dead.add(k)
+                    if e.status in (401, 402, 403, 404, 429):   # this key: refused, without this model, or at its limit: the next one, at once
                         break
                     if not e.retryable:
                         raise
+            passed.append(f"{(k or 'the').removeprefix('ASCEND_API_').lower()} key: {last}")
         if last and last.status in (401, 402, 403) and not any(set(keys_for(m, key_name)) - dead for m in chain[i + 1:]):
-            raise last                      # no key left that may work: say what the provider said
+            raise NobodyAnswers.of(last, tried)                 # no key left that may work: say what the provider said
         fell.append(f"{chain[i]}: {last}")
-    raise ProviderError(f"every model in the chain failed ({', '.join(chain)}); last: {last}",
-                        status=last.status if last else None)
+    if again := next(((i, k) for i, k in busy), None):
+        time.sleep(WAIT)
+        try:
+            return once(*again, "retry")
+        except ProviderError:
+            pass
+    raise NobodyAnswers(f"every model in the chain failed ({', '.join(chain)}); last: {tried[-1] if tried else 'no key'}", status=tried[-1].status if tried else None, tried=tried)
 
 
 def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4096) -> tuple[str, dict]:
@@ -516,10 +638,11 @@ def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4
     content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
     msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}]
     body = {"model": cfg["vision"], "messages": msgs, "max_tokens": min(int(max_tokens), cfg["cap"])}
-    data = _post_chain(cfg["base"] + "/chat/completions", headers, body, [cfg["vision"]], [], cfg["proxy"], cfg["key_name"])
+    fell: list[str] = []
+    data = _post_chain(cfg["base"] + "/chat/completions", headers, body, [cfg["vision"]], fell, cfg["proxy"], cfg["key_name"])
     total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
     _add_usage(total, data)
-    return _drop_thinking(_text_of(data)), {"model": cfg["vision"], "provider": which(), **total}
+    return _drop_thinking(_text_of(data)), {"model": cfg["vision"], "provider": which(), **total, **({"fallback_from": fell} if fell else {})}
 
 
 def _with_schema_note(messages: list[dict], schema: dict) -> list[dict]:
@@ -604,13 +727,20 @@ def asking() -> dict | None:
     return {"n": len(now), "secs": round(time.time() - min(t for t, _ in now), 1), "usual": round(took[len(took) // 2], 1) if len(took) >= 3 else None}
 
 
-def _post(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
+def _post(url: str, headers: dict, body: dict, trust_env: bool = True, key: str | None = None, turn: str = "first") -> dict:
+    """Every question to a chat model leaves here, so here is where it is counted (spend.py) and where stopped work stops.
+    key: the NAME of the key. turn: first, retry, key or model."""
+    spend.go_on()
     me, t0, who = object(), time.time(), str(body.get("model") or body.get("role") or "")
     FLIGHT[id(me)] = (t0, who)
     try:
         data = _send(url, headers, body, trust_env)
         TOOK[who] = [*TOOK.get(who, []), time.time() - t0][-20:]
+        spend.call(which(), key, who, time.time() - t0, data, turn=turn)
         return data
+    except ProviderError as e:
+        spend.call(which(), key, who, time.time() - t0, why=e.why, turn=turn)
+        raise
     finally:
         FLIGHT.pop(id(me), None)
 
@@ -621,17 +751,17 @@ def _send(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
         with httpx.Client(timeout=httpx.Timeout(timeout(), connect=min(15.0, timeout())), trust_env=trust_env) as c:
             r = c.post(url, json=body, headers=headers)
     except httpx.TimeoutException:
-        raise ProviderError(f"the {label()} timed out", retryable=True) from None
+        raise ProviderError(f"the {label()} timed out", retryable=True, why="timeout") from None
     except httpx.HTTPError:
         hint = "" if trust_env else " (the system proxy is skipped for this provider; DECK_STUDIO_LLM_PROXY=1 uses it)"
-        raise ProviderError(f"cannot reach the {label()} (network or proxy){hint}", retryable=True) from None
+        raise ProviderError(f"cannot reach the {label()} (network or proxy){hint}", retryable=True, why="offline") from None
     if r.status_code < 300:
         try:
             data = r.json()
         except ValueError:
-            raise ProviderError("the provider returned something that is not JSON", retryable=True) from None
+            raise ProviderError("the provider returned something that is not JSON", retryable=True, why="unreadable") from None
         if not isinstance(data, dict):
-            raise ProviderError("the provider returned something that is not a JSON object")
+            raise ProviderError("the provider returned something that is not a JSON object", why="unreadable")
         return data
     msg = _scrub(_error_text(r), headers)
     # a refusal (key, budget, caller) is final: another model on the same host gets the same key
@@ -705,4 +835,4 @@ def _text_of(data: dict) -> str:
         v = data.get(k)
         if isinstance(v, str) and v.strip():
             return v
-    raise ProviderError("the provider returned no text")
+    raise ProviderError("the provider returned no text", answered=True)

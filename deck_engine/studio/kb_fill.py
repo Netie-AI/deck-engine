@@ -41,7 +41,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import jsonfix, photos, provider
+from . import jsonfix, photos, provider, spend
 
 MOMENTS = {
     "cover": "first page of a deck",
@@ -257,6 +257,15 @@ def guess_moment(c) -> str:
 
 LOCK = threading.Lock()
 USE = collections.Counter()
+RAW: list[dict] = []
+
+
+def take_raw() -> list[dict]:
+    """Every raw model answer since the last take, including rejected ones."""
+    with LOCK:
+        out = list(RAW)
+        RAW.clear()
+        return out
 
 
 # A write page: each slot is an array or an object, never a string that hides a list.
@@ -278,13 +287,32 @@ _SLOT_PAGE = {
 
 
 def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = None, images: list | None = None) -> dict:
-    """One JSON answer. `need` is a key it must have: when one quote breaks the outer object, the reader finds an inner
-    one, and that is a broken answer, not a short one. images: PNG/JPEG bytes of the failing page, shown on a repair."""
+    """One JSON answer. The schema for `need` names the keys; the prompt and the check use that same schema.
+    A wrapper, a bare list or a code fence is accepted. An answer that is no use is asked for again, up to three times, and the second question names
+    the missing key; then provider.NotUsable. When nobody answers (provider.NobodyAnswers: every key and model was tried) it stops at once: the
+    same question again would only cost calls. images: PNG/JPEG bytes of the failing page, shown on a repair."""
+    from . import ask_schema
     last = None
+    last_miss: list[str] = []
     schema = _SLOT_PAGE if need == "slots" else None
-    for _ in range(3):
+    if ask_schema.schema_of(need):
+        line = ask_schema.prompt_of(need)
+        if line not in (prompt or ""):
+            prompt = (prompt or "") + "\n" + line
+    tries = 3
+    empty_retried = False
+    for n in range(tries):
+        text = ""
+        usage = {}
         try:
-            user = prompt + ("\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」." if last else "")
+            if last and "truncated" in str(last):
+                user = prompt + "\nYour last answer was truncated. Return the full JSON object, shorter if needed."
+            elif last and n == 1 and last_miss:
+                user = prompt + "\nYour last answer was missing: " + ", ".join(last_miss) + ". Return JSON with those keys."
+            elif last:
+                user = prompt + "\nYour last answer was not valid JSON: escape quotes inside strings, or use 「」."
+            else:
+                user = prompt
             if images:
                 import base64
                 parts = [{"type": "text", "text": user}]
@@ -297,18 +325,54 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
             else:
                 content = user
             text, u = provider.complete("deck_writer", [{"role": "system", "content": system}, {"role": "user", "content": content}], max_tokens=max_tokens, schema=schema)
+            usage = u if isinstance(u, dict) else {}
             with LOCK:
                 USE["calls"] += 1
-                USE["in"] += int(u.get("input_tokens") or 0)
-                USE["out"] += int(u.get("output_tokens") or 0)
-            o = jsonfix.json_from(text)
-            if isinstance(o, dict) and (need is None or need in o):
-                return o
-            last = ValueError(f"no '{need}' in the answer" if need else "not a JSON object")
-        except Exception as e:      # a cut answer or a busy provider: ask again, then say so
+                USE["in"] += int(usage.get("input_tokens") or 0)
+                USE["out"] += int(usage.get("output_tokens") or 0)
+            if not (text or "").strip():
+                raise RuntimeError("the provider returned no text")
+            stop = str(usage.get("stop_reason") or "")
+            cut = ask_schema.truncated(text)
+            if not cut and stop in ("max_tokens", "length"):
+                try:
+                    ask_schema.read(text)
+                except Exception:
+                    cut = True
+            if cut:
+                with LOCK:
+                    RAW.append({"need": need or "", "raw": text, "ok": False, "error": "truncated", "stop_reason": stop})
+                last = ValueError("truncated")
+                last_miss = []
+                continue
+            got = ask_schema.unwrap(ask_schema.read(text), need)
+            miss = ask_schema.missing(got, need) if ask_schema.schema_of(need) else (
+                [] if isinstance(got, dict) and (need is None or need in got) else ([need] if need else ["object"])
+            )
+            rec = {"need": need or "", "raw": text, "ok": not miss, "missing": miss}
+            with LOCK:
+                RAW.append(rec)
+            if not miss and isinstance(got, dict):
+                return got
+            last_miss = list(miss)
+            last = ValueError("missing: " + ", ".join(miss) if miss else "not a JSON object")
+        except Exception as e:      # a cut or broken answer: ask again, then say so
+            if isinstance(e, provider.ProviderError) and not e.answered:
+                if e.status in (400, 413, 422):         # this question is refused, whoever is asked; another one may pass
+                    raise RuntimeError(f"the model refused the question: {e}") from None
+                raise provider.NobodyAnswers.of(e) from None
             last = e
+            err = str(e)
+            empty = (not (text or "").strip()) or "returned no text" in err or "returned no answer" in err
+            with LOCK:
+                RAW.append({"need": need or "", "raw": text, "ok": False,
+                            "error": "truncated" if "truncated" in err else ("empty" if empty else err)})
+            if empty and not empty_retried:
+                empty_retried = True
+                time.sleep(2)
+                continue
             time.sleep(2)
-    raise RuntimeError(f"the model gave no usable JSON: {last}")
+    raise provider.NotUsable(f"the model gave no usable JSON: {last}")
 
 
 DISSECT = """You dissect slide templates so an assistant knows when to use each page, how it connects to the rest of a deck and what information it needs.
@@ -351,7 +415,7 @@ def dissect(kb: Path, state: Path, mask: Masker, log=print, workers: int = 3, si
             return []
         return [(t, o.get(str(k + 1)) or {}) for k, t in enumerate(part)]
     n = 0
-    with cf.ThreadPoolExecutor(workers) as ex:
+    with spend.Pool(workers) as ex:
         for got in ex.map(one, parts):
             for t, r in got:
                 if not r:
@@ -1558,7 +1622,7 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         return res
     for f in (out / "_slides").glob("*.json"):
         taken.add(json.loads(f.read_text("utf-8")).get("ref"))
-    with cf.ThreadPoolExecutor(workers) as ex:
+    with spend.Pool(workers) as ex:
         futs = [ex.submit(one, i, s) for i, s in enumerate(plan)]
         res = [f.result() for f in futs]
     good = [r for r in res if r.get("slide")]
@@ -1642,7 +1706,7 @@ def main(argv=None) -> int:
         except Exception as e:
             log(f"[{b['id']}] FAILED {type(e).__name__}: {str(e)[:300]}")
             return {"id": b["id"], "error": f"{type(e).__name__}: {e}"}
-    with cf.ThreadPoolExecutor(a.jobs) as ex:
+    with spend.Pool(a.jobs) as ex:
         done = list(ex.map(one, briefs))
     refs = [p["ref"] for d in done for p in d.get("picks") or [] if p.get("ref")]
     summary = {"decks": done, "slides": len(refs), "different_pages": len(set(refs)), "model": dict(USE)}

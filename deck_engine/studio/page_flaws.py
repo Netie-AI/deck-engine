@@ -1,0 +1,93 @@
+"""Flaws a reader sees at once on a finished PPTX page and that no rule about words finds, read from the file itself, so no picture and no model is needed.
+
+mark    signs of a text format (**, ==, {{ }}) printed as words
+faint   words that can hardly be told from the fill of their own box or cell
+stacked letters drawn on each other, because of the spacing the file itself asks for
+hollow  a column of a table that is empty in half of its rows or more
+
+What a sample already does (its own colours, its own spacing) is its look: pass its flaws as `own`. An empty column is not: a sample leaves one to be filled in."""
+from __future__ import annotations
+
+import io
+import re
+
+from ..util import contrast
+from . import learn as L
+from .deck_like import A, _all
+
+MARK = re.compile(r"\*\*|==|\{\{|\}\}|^#{1,4} |^```")
+FAINT = 2.0                                                 # under this ratio dark words sit on a dark fill; a pale grey on white is about 2.3
+
+
+def _words(body) -> list[tuple[object, str]]:
+    return [(p, t) for p in body.findall(A + "p") if (t := "".join(r.text or "" for r in p.iter(A + "t"))).strip()]
+
+
+def _stacked(p, body) -> str:
+    """Letters closer than their own width, or lines closer than their own height."""
+    for r in p.iter(A + "rPr"):
+        z, gap = int(r.get("sz") or 1800), int(r.get("spc") or 0)
+        if gap < -.2 * z:
+            return f"letters pulled together by {-gap / 100:g} pt"
+        pts = p.find(f"{A}pPr/{A}lnSpc/{A}spcPts")
+        many = len(body.findall(A + "p")) > 1 or p.find(A + "br") is not None
+        if pts is not None and many and int(pts.get("val")) < .8 * z:
+            return f"lines {int(pts.get('val')) / 100:g} pt apart for letters of {z / 100:g} pt"
+    pct = p.find(f"{A}pPr/{A}lnSpc/{A}spcPct")
+    return "lines closer than their own height" if pct is not None and int(pct.get("val")) < 65000 and len(body.findall(A + "p")) > 1 else ""
+
+
+def flaws(blob: bytes, own: set | None = None) -> list[dict]:
+    """[{"page", "kind", "words", "why", "key"}]. own: the keys of the flaws of the sample."""
+    from pptx import Presentation
+    out: list[dict] = []
+    ctx: dict = {"themes": {}}
+
+    def add(page: int, kind: str, words: str, why: str, key) -> None:
+        if (kind, key) not in (own or ()):
+            out.append({"page": page, "kind": kind, "words": words.strip()[:40], "why": why, "key": (kind, key)})
+
+    def read(page: int, body, fill: str | None, ink: str | None) -> None:
+        for p, t in _words(body):
+            if m := MARK.search(t):
+                add(page, "mark", t, f"\"{m[0].strip()}\" is printed as words", m[0].strip())
+            if why := _stacked(p, body):
+                add(page, "stacked", t, why, why)
+            for r in p.findall(A + "r") if fill else []:
+                pr = r.find(A + "rPr")
+                if not (r.findtext(A + "t") or "").strip() or pr is not None and pr.find(A + "highlight") is not None:
+                    continue
+                own_ink = pr.find(A + "solidFill") if pr is not None else None
+                c = L.resolve(L._clr_of(own_ink), ctx) if own_ink is not None else ink
+                if c and contrast(c, fill) < FAINT:
+                    add(page, "faint", t, f"words in {c} on {fill} cannot be read", (c, fill))
+                    break
+
+    for n, sl in enumerate(Presentation(io.BytesIO(blob)).slides, 1):
+        L._slide_ctx(ctx, sl)
+        for sh, _ in _all(sl.shapes):
+            if getattr(sh, "has_table", False) and sh.has_table:
+                rows = [[c for c in r.cells] for r in sh.table.rows]
+                for r in rows:
+                    for c in r:
+                        if not c.is_spanned:
+                            pr = c._tc.find(A + "tcPr")
+                            f = pr.find(A + "solidFill") if pr is not None else None
+                            read(n, c._tc.find(A + "txBody"), L.resolve(L._clr_of(f), ctx) if f is not None else None, None)
+                for k, top in enumerate(rows[0] if len(rows) > 2 else []):
+                    body = [r[k] for r in rows[1:] if not r[k].is_spanned]
+                    bare = sum(not c.text.strip() for c in body)
+                    if len(body) > 1 and bare * 2 >= len(body):
+                        add(n, "hollow", top.text, f"the column \"{top.text.strip()[:20]}\" is empty in {bare} of {len(body)} rows", k)
+            elif getattr(sh, "has_text_frame", False) and sh.has_text_frame:
+                pr = sh._element.find(L.P_ + "spPr")
+                f = pr.find(A + "solidFill") if pr is not None else None
+                clear = pr is not None and any(pr.find(A + k) is not None for k in ("noFill", "gradFill", "blipFill", "pattFill"))
+                fill = L.resolve(L._clr_of(f), ctx) if f is not None else None if clear else L.resolve(L._style_ref(sh, "fillRef"), ctx)
+                see_through = f is not None and any(int(q.get("val", 0)) < 60000 for q in f.iter(A + "alpha"))
+                read(n, sh.text_frame._txBody, None if see_through else fill, L.resolve(L._style_ref(sh, "fontRef"), ctx))
+    return out
+
+
+def own_of(sample: bytes) -> set:
+    return {f["key"] for f in flaws(sample) if f["kind"] != "hollow"}

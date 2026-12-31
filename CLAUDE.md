@@ -107,6 +107,8 @@ gradients with per-stop alpha, dashed and see-through borders, box-shadow as a n
   `log` or `stage` ("wrote 3 of 8 pages": the count gives the time). `static/live.js` draws the one card; a page never draws its own.
 - `packaging/tray.py` is the Windows icon; `netiedeck.py` starts the server in a thread and has no console: no `input()`, no black windows, `tray.ask` to say something.
   `packaging/try_exe.py` runs the built exe in CI. `media_engine/getff.py` fetches ffmpeg (GPL, never inside the exe), pinned by sha256.
+- `studio/spend.py` (docs/SPEND.md) writes one line for every question to a chat model, in `provider._post`. A thread that asks a model comes from `spend.Pool` or
+  `spend.carry`, never from a bare pool: that loses the job, the pinned key and the stop. `studio/compare.py` makes one example with every key.
 - `/cases/` is written in Chinese; `static/cases-en.js` is its English. New text there needs a line in it (tests/test_cases_english.py).
 
 ## Deck Studio (the editor UI)
@@ -318,7 +320,7 @@ and share papers and memory; a loose chat can be moved into one. `brief.py` unde
 has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, arrange, vary) and
 `visuals.py` (families of forms; a swap loses nothing and needs no model). Skills and connectors: docs/SKILLS-CONNECTORS.md.
 The navigation of every page is `static/shell.js` (one line per page, no numbers); the editors' Chinese labels are `static/zh.js`.
-The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
+The first key: `static/connect.js` over `studio/autoconnect.py` (docs/STUDIO.md, Connect). The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
 
 ## Memory (docs/MEMORY.md is the contract)
 
@@ -334,6 +336,17 @@ SQLite lives under the user data dir, never in git.
 Studio chats stay in `same/projects/`. Memory is only `deck_engine.memory.open(store)`; do not build a second store here.
 `python -m deck_engine project demo -o out/project-demo`.
 
+## Editors (docs/EDITORS.md is the contract)
+
+`studio/edit/` and `static/edit/`, page `/edit/`: open a finished .xlsx, .docx, .pptx or picture and change it by hand. A step is applied to the file
+itself (never export a model of the page), the original stays, every step is a version. An AI change is steps too. After a change: tests/test_edit*.py,
+then open the result in Office or LibreOffice and look.
+
+## Knowledge (docs/KNOWLEDGE.md is the contract)
+
+`studio/know/`, page `/knowledge/`: process books in, one shelf for every project (a project index of its own). Facts of type `how` prove only what names
+them. "Only me" never leaves: `share.gate` reads the finished file. Scripts of a page are never run. After a change: tests/test_know.py (the book in it is invented).
+
 ## Same format (docs/SAME-FORMAT.md is the contract)
 
 `studio/same.py`, used by the front page: a project holds the papers, a sample holds the format, one request says who it is
@@ -341,6 +354,8 @@ for. Any file can be the sample (`any_sample.py` rebuilds it as Office first); l
 Every figure names its facts and is proved (`Proof`); what is not proved goes back once and is then left out and listed.
 Nothing of the sample's content may stay: words, chart numbers, notes on charts, source lines on every page, photos, author.
 Independent questions go out side by side (DECK_STUDIO_PARALLEL, 3). Samples and papers are never committed.
+A change to a finished file goes through `same_hand.py`: tools on the file itself (words, line and sub line, row and sub row, card, lane, page), found by
+the words on the page, measured, taken back when they break it; one question back when only the person knows. Never codes on a page.
 User guide: `python docs/guide/build.py` (zh and en, invented data, pictures in docs/guide/pics).
 
 ## KB toolbox and the App Engine run

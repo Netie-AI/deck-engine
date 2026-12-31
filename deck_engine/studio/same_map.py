@@ -38,19 +38,30 @@ def kin(slots: list, inset) -> dict | None:
         room = first - t.rect[1] - inset(t)
         z = t.looks[t.order[0]]["size"]
         if room >= z * .9 and not t.vertical:
-            t.room = max(z * LINE, room)
+            t.room, t.head = max(z * LINE, room), True
             t.cap = max(2, int(min(t.rect[2], t.rect[4]) // z) * max(1, int(t.room // (z * LINE))))
     cards = [(i, ks[0].id) for i, ks in kids.items() if len(ks) == 1 and ks[0].id not in kids and by[i].cap <= 24 and ks[0].rect[1] > by[i].rect[1] + by[i].rect[3] * .15]
     if len(cards) < 3:
         return None
     named, inner = {a for a, _ in cards}, {b for _, b in cards}
-    cols = {}
+    for _, b in cards:                                      # cards side by side have the same room, however few words the sample put in one of them
+        t = by[b]
+        peers = [by[k] for _, k in cards if abs(by[k].rect[1] - t.rect[1]) < 14 and abs(by[k].rect[2] - t.rect[2]) < t.rect[2] * .35]
+        room, z = min(max(k.room for k in peers), t.rect[3] * 1.06), t.looks[t.order[0]]["size"]
+        if room > t.room * 1.2:
+            t.room, t.cap = room, max(t.cap, int(t.rect[4] // z) * max(1, int(room // (z * LINE * 1.1))))
+    cols, full = {}, [by[i].rect for i, ks in kids.items() if sum(k.id in named for k in ks) >= 2]
     for i, ks in kids.items():
-        mine = [k.id for k in ks if k.id in named]
-        if len(mine) >= 2:
+        mine, r = [k.id for k in ks if k.id in named], by[i].rect
+        if len(mine) >= 2 or mine and any(abs(r[1] - q[1]) < 8 and abs(r[3] - q[3]) < 12 for q in full):      # one card is a column too when it stands in line with the others
             t = by[i]
             under = [x for x in texts if x.id not in named | inner and x.id != i and abs(x.rect[0] - t.rect[0]) < 10 and abs(x.rect[2] - t.rect[2]) < 14 and x.rect[1] >= t.rect[1] + t.rect[3] - 6]
             cols[i] = {"cards": sorted(mine, key=lambda k: by[k].rect[0]), "under": [x.id for x in sorted(under, key=lambda x: x.rect[1])]}
+    if len(cols) > 1:                                       # a row runs through the lanes: a box that stands under one of them by chance belongs to another part of the page
+        level = lambda k, i: abs(by[k].rect[1] - by[i].rect[1]) < 8      # noqa: E731
+        shared = {i for c in cols.values() for i in c["under"] if sum(any(level(k, i) for k in q["under"]) for q in cols.values()) > len(cols) / 2}
+        for c in cols.values():
+            c["under"] = [i for i in c["under"] if i in shared]
     rows = []
     if cols:
         left = min(by[i].rect[0] for i in cols)
@@ -60,7 +71,8 @@ def kin(slots: list, inset) -> dict | None:
                 on = [i for i in cols if x.rect[1] - 4 <= by[i].rect[1] + by[i].rect[3] / 2 <= x.rect[1] + x.rect[3] + 4]
                 if (mine or on) and not (mine and on):      # a label over all rows names the page part, not a row
                     rows.append((x.id, mine or ["the cards"]))
-    return {"cards": sorted(cards, key=lambda c: (round(by[c[0]].rect[1] / 20), by[c[0]].rect[0])), "columns": cols, "rows": rows}
+    heads = {i: [k.id for k in sorted(ks, key=lambda k: (k.rect[1], k.rect[0]))] for i, ks in kids.items() if i not in cols and i not in named}
+    return {"heads": heads, "cards": sorted(cards, key=lambda c: (round(by[c[0]].rect[1] / 20), by[c[0]].rect[0])), "columns": cols, "rows": rows}
 
 
 def ask(page: dict) -> tuple[set[str], list[dict], str]:
@@ -79,6 +91,7 @@ def ask(page: dict) -> tuple[set[str], list[dict], str]:
     for h, c in m["columns"].items():
         pair = dict(m["cards"])
         say.append(f"- column {h}: " + ", ".join(f"{i}+{pair[i]}" for i in c["cards"]) + (f"; below it {', '.join(c['under'])}" if c["under"] else "") + f". All of it is about what {h} names")
+    say += [f"- {i} is the heading over {', '.join(ks)}: it says what they have in common, and they are about it" for i, ks in m.get("heads", {}).items()]
     say += [f"- {r} names the row of {', '.join(i)}: every one of them answers it in the same way" for r, i in m["rows"]]
     say.append('Cards are answered in "cards", not in "slots": {"' + out[0]["card"] + '": {"name": "", "lines": ["", ""], "src": ["H1"]}, ...}, every card once. One card is one thing: the lines say what is done, how much and by when for '
                "exactly the thing in its name, from the facts in its src. Give no two cards the same thing and leave none empty. Short words: the limits are measured.")

@@ -74,6 +74,11 @@ def from_papers(row: dict) -> bool:
                 or str(p.get("where") or "") in ("papers", "paper"))
 
 
+def of_index(row: dict) -> bool:
+    """A line the project index copied out of a paper (project/space.py), so that search finds it. It is the paper over again."""
+    return (row.get("provenance") or {}).get("agent") == "project" and row.get("type") in ("fact", "style")
+
+
 def generic_note(row: dict) -> bool:
     """A write-back that only says a page was touched, with none of the change."""
     if row.get("type") not in ("edit", "delete"):
@@ -94,8 +99,9 @@ def always_rule(row: dict) -> bool:
 
 def retrieve(store: Store, query: str = "", *, scopes: list[tuple[str, str]] | None = None,
              types: list[str] | None = None, budget: int = 800, limit: int = 40,
-             papers_ok: bool = False) -> list[dict]:
-    """Live memories ranked for this query. scopes is [(scope, scope_id), ...]; user is always included."""
+             papers_ok: bool = False, index: bool = True) -> list[dict]:
+    """Live memories ranked for this query. scopes is [(scope, scope_id), ...]; user is always included.
+    index False: without the lines copied out of the papers, for a prompt that holds the papers themselves."""
     want = list(scopes or [("user", "")])
     if ("user", "") not in want:
         want.insert(0, ("user", ""))
@@ -107,7 +113,7 @@ def retrieve(store: Store, query: str = "", *, scopes: list[tuple[str, str]] | N
                 continue
             if types and r["type"] not in types:
                 continue
-            if generic_note(r):
+            if generic_note(r) or not index and of_index(r):
                 continue
             if r.get("type") == "edit":
                 continue

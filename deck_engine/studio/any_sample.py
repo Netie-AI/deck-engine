@@ -872,6 +872,8 @@ def _json(see, prompt: str, pics: list[bytes], need: str) -> dict:
             last = "no " + need
         except Exception as e:
             last = str(e)[:160]
+            if not getattr(e, "again", True):
+                break
     raise AnyError(f"模型没有看懂这张图（{last}）")
 
 

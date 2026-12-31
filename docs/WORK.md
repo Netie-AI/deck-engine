@@ -17,6 +17,15 @@ and a menu for language and look. Under 900 px the side is a drawer behind one b
 - The Deck, Doc and App editors were written in English. `static/zh.js` holds their labels in Chinese; only a whole label is replaced,
   never somebody's content. A label without a line there stays English.
 
+- What was used stands under each result in one line and on `/#/usage` (menu "..."): docs/SPEND.md.
+
+## The first minute: the keys
+
+While no model is connected the home page shows `static/connect.js` `keyCard()`, the same card as the top of `/#/connect`: three boxes (free,
+default, max), one is enough; a paste moves on to the next empty box, the button or Enter starts. Under each box stands whether its key works.
+It shows the search (`GET /api/providers/progress`, card of live.js), then who writes, corrects and reads pictures, and lets the person choose the
+writer (`POST /api/providers/{kind}/pick`). The words for each trouble are `autoconnect.WHY`, Chinese and English. Everything else on that page is under More.
+
 ## How things hang together
 
 | Thing | What it is | Where it is kept |
@@ -25,6 +34,7 @@ and a menu for language and look. Under 900 px the side is a drawer behind one b
 | Project | the papers of one matter, its chats, results and memory | `STORE/same/projects/<id>/` |
 | Loose chat | a chat outside a project; it has a hidden project of its own and can be moved into a real one with everything | `project.json` with `"loose": true` |
 | Memory | typed local store (user, project, session); the old two shelves still read through `work/memory.py`. Map at `/memory/` (docs/MEMORY.md) | `STORE/memory/memory.sqlite` |
+| Knowledge | how things are done, for every project (docs/KNOWLEDGE.md); a question about "how" is answered from it, a file names what it took | `STORE/knowledge/` |
 | Skill | how one kind of file is made: pages, questions, rules (docs/SKILLS-CONNECTORS.md) | `skills_builtin/`, `STORE/skillbook/` |
 | Template | a finished file whose format is used again (docs/SAME-FORMAT.md) | `STORE/same/samples/` |
 
@@ -32,7 +42,8 @@ Nothing that looks like a key, a password or an ID number is remembered (`memory
 
 ## One message, step by step
 
-1. `brief.intent`: make, change or ask. A question is answered from the facts with its sources. Every result and every answer lists the memories, papers and samples it used; each can be opened or left out, and leaving one out makes it again without that one.
+1. `brief.rules`: the first thing named is the thing ("an ERP for orders and purchasing" is the ERP app); a kind of work found only among its parts does not decide. Every
+   example is checked in tests/test_tiles.py. `brief.intent`: make, change or ask. A question is answered from the facts with its sources. Every result and every answer lists the memories, papers and samples it used; each can be opened or left out, and leaving one out makes it again without that one.
 2. `brief.rules` reads the format, a sample, a skill and a matching project off the words and file names; `brief.understand`
    lets the model correct that. The result is the plan card; every line of it can be changed, no question has to be answered.
    A review, a probation or a site survey is offered a project of its own; so is anything whose names match a project.
@@ -77,6 +88,18 @@ In a deck made in the format of a sample the engine's drawings are copied in nat
 
 `studio/work/demos/<id>/`: `demo.json` (words to type, answers, what to say next) and `files/`, all invented. They are the tiles of the
 front page, the cases of the guide and the demo script (`python docs/guide/build.py`).
+
+## First steps (`static/guide.js`, `guide.json`, `work/guide.py`)
+
+Six levels on the real buttons: a light on one control, one line beside it, and the step ends when the thing has happened (`done`), never by a
+"next". The levels are data. A control is found by `data-guide` (one of many: `data-id`), so a new or moved button keeps its name; tests/test_guide.py
+looks up every name and every quoted word and plays all levels on a laptop, a phone and in English.
+
+- Offered once on an empty studio, then only as "First steps 2/6" in the foot of the side. Kept: level ids and dates in `STORE/guide.json`.
+- Four levels need no model (the finished example, changes by rules). The other two stop at the plan without one and are marked "later", not done.
+- Work that takes minutes is parked: he goes on with another level and is called back. A failed step goes back to where it can be tried again.
+- `#/first` lists the levels. The "?" beside Projects and My templates is the same thing in two sentences.
+- The papers of an example are indexed by rules (`same.add_file(think=False)`): a click on an example asks no model.
 
 ## Not covered
 

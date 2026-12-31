@@ -21,10 +21,10 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import any_sample, crunch, deck_like, pace, sheet_like
+from . import any_sample, crunch, deck_like, pace, provider, sheet_like
 from .cases import ai, assets, formats
 from .cases import papers as P
 
@@ -133,7 +133,8 @@ def _key(p: dict, skip=()) -> str:
 
 
 def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
-    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already."""
+    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already.
+    No model is asked here: the page waits for this (project_space.read_new reads later, in the job that needs it)."""
     d = _dir(store, "projects", pid)
     if Path(name).suffix.lower() in crunch.TABLES and (path.stat().st_size > MAX_PAPER or crunch.big(path := _named(path, name))):
         parts, bad = [(name, None)], []
@@ -404,8 +405,9 @@ def _texts(d: Path, p: dict) -> list[tuple[str, str]]:
     return [x for x in out if x[1].strip()]
 
 
-def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None, *, skip=()) -> dict:
-    """known: lines of memory for the writer. more: kept in run.json with the run. skip: file ids left out of this make."""
+def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None, *, skip=(), how: dict | None = None) -> dict:
+    """known: lines of memory for the writer. more: kept in run.json with the run. skip: file ids left out of this make.
+    how: what the knowledge shelf gives to this request (know/use.py), its facts beside those of the papers."""
     d, sd = _dir(store, "projects", pid), _dir(store, "samples", x.sample)
     s, t0, record = _read(sd / "sample.json", {}), time.time(), []
     p = _read(d / "project.json", {})
@@ -417,12 +419,21 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     if PP.fits(blob, papers, x.request, s.get("kind") or ""):
         return PP.into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more)
     ask = _asker(record, log)
-    facts = read_facts(store, pid, log, record, skip=skip)
+    from .know import use as KU
+    try:
+        facts = read_facts(store, pid, log, record, skip=skip)
+    except SameError:
+        if not how:
+            raise
+        facts = []                                  # the process alone is the content
     files = _texts(d, p)
+    if how:
+        facts = facts + how["facts"]
+        files = files + [KU.text(how)] if s["kind"] == "doc" else files
     from . import same_form as SF
     from . import same_learn as L
     x = x.model_copy(update={"lang": SF.lang_of("\n".join(t for _, t in files), x.request)})
-    want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
+    want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + (f"\n{KU.RULE[x.lang]}" if how else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
     mine = pics = []
     if s["kind"] != "sheet":
         mine = [q for q in p["pictures"] if q["use"] and not any(f["id"] == q["file"] and f.get("role") == "sample" for f in p["files"])][:40]
@@ -826,7 +837,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
                 j["result"] = fn(store(), *a, lambda m: j.update(say=str(m)))
                 j["state"] = "done"
             except errors as e:
-                j.update(state="failed", error=str(e))
+                j.update(state="failed", error=provider.words(e))
             except Exception as e:
                 traceback.print_exc()
                 j.update(state="failed", error=f"{type(e).__name__}: {str(e)[:200]}")
@@ -941,7 +952,7 @@ def build(store, pool, render, static: Path) -> APIRouter:
             from .work import desk                      # a small change shows its pages first; the file is written on demand
             desk.pptx(d, render)
         p = _read(d.parent.parent / "project.json", {})
-        stem = re.sub(r"[^\w. -]+", " ", meta["sample"] if meta.get("how") == "new" else f"{p.get('name')} {meta['sample']}").strip()[:80]
+        stem = re.sub(r"[^\w. -]+", " ", meta["sample"] if meta.get("how") in ("new", "hand") else f"{p.get('name')} {meta['sample']}").strip()[:80]
         if what == "table":                                 # the workbook that belongs to a report: the mail table and the lists
             if not (d / "out.xlsx").is_file():
                 raise HTTPException(404, {"error": "not found"})

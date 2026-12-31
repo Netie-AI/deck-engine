@@ -1,0 +1,433 @@
+{
+ "kind": "deck",
+ "meta": {
+  "title": "Quillboard rollout: ready for the pilot, three decisions open",
+  "lang": "en"
+ },
+ "style": {
+  "pack": "hw-report",
+  "seed": 2,
+  "density": "standard"
+ },
+ "slides": [
+  {
+   "layout": "cover",
+   "kicker": "Status for the sponsor · 18 December",
+   "title": "Quillboard rollout: ready for the pilot, three decisions open",
+   "subtitle": "Six offices, from 11 January to 5 April 2027",
+   "meta": [
+    {
+     "label": "For",
+     "value": "Tobias Fenn"
+    },
+    {
+     "label": "Users",
+     "value": "268"
+    },
+    {
+     "label": "To decide",
+     "value": "3"
+    }
+   ],
+   "image": {
+    "art": "skyline",
+    "hero": true
+   }
+  },
+  {
+   "layout": "auto",
+   "kicker": "1 · Where we are",
+   "title": "The pilot starts on 11 January; ==28 licences== are missing",
+   "subtitle": "One office is getting ready, five have not started their technical work",
+   "source": "Rollout plan draft v3, readiness tracker of 18 Dec, mail thread. Invented example data",
+   "blocks": [
+    {
+     "type": "kpis",
+     "style": "card",
+     "items": [
+      {
+       "icon": "building",
+       "label": "Offices",
+       "value": "6",
+       "foot": "Pilot and three waves"
+      },
+      {
+       "icon": "users",
+       "label": "Users in the plan",
+       "value": "268",
+       "foot": "All six offices"
+      },
+      {
+       "icon": "file",
+       "label": "Licences bought",
+       "value": "240",
+       "foot": "Also the budget for FY2027"
+      },
+      {
+       "icon": "alert",
+       "label": "Licences missing",
+       "value": "28",
+       "foot": "A new PO is needed"
+      }
+     ]
+    },
+    {
+     "type": "cards",
+     "style": "outline",
+     "items": [
+      {
+       "icon": "flag",
+       "title": "Pilot: Port Averin",
+       "text": "Kickoff is done, accounts open on 11 January.",
+       "points": [
+        "Sign-on in testing",
+        "40% of the data moved",
+        "Training booked"
+       ]
+      },
+      {
+       "icon": "calendar",
+       "title": "Northmere cannot do 1 February",
+       "text": "The audit is in the same week. The office asks for 15 February.",
+       "points": [
+        "Not agreed with Priya yet",
+        "55 users move with it"
+       ]
+      },
+      {
+       "icon": "users",
+       "title": "Two gaps with people",
+       "text": "Veltri has no local champion. Oakhollow has no travel budget for trainers.",
+       "points": [
+        "Veltri: go-live 1 March",
+        "Oakhollow: train online"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "In short",
+     "text": "The pilot can go ahead. The waves after it wait for three decisions."
+    }
+   ]
+  },
+  {
+   "layout": "auto",
+   "kicker": "2 · Plan",
+   "title": "165 of 268 users go live by 1 February, if Northmere holds",
+   "subtitle": "Users per office, in the order of go-live",
+   "source": "Rollout plan draft v3, readiness tracker of 18 Dec, mail thread. Invented example data",
+   "blocks": [
+    {
+     "type": "chart",
+     "chart": "column",
+     "categories": [
+      "Port Averin",
+      "Calder Bay",
+      "Northmere",
+      "Sunda Hill",
+      "Veltri",
+      "Oakhollow"
+     ],
+     "series": [
+      {
+       "name": "Users",
+       "values": [
+        62,
+        48,
+        55,
+        41,
+        37,
+        25
+       ]
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "columns": [
+      {
+       "key": "o",
+       "label": "Office"
+      },
+      {
+       "key": "w",
+       "label": "Wave"
+      },
+      {
+       "key": "g",
+       "label": "Go-live"
+      },
+      {
+       "key": "u",
+       "label": "Users",
+       "format": "num"
+      },
+      {
+       "key": "r",
+       "label": "Live by then",
+       "format": "num"
+      }
+     ],
+     "rows": [
+      {
+       "o": "Port Averin",
+       "w": "Pilot",
+       "g": "11 Jan 2027",
+       "u": 62,
+       "r": 62
+      },
+      {
+       "o": "Calder Bay",
+       "w": "Wave 1",
+       "g": "1 Feb 2027",
+       "u": 48,
+       "r": 110
+      },
+      {
+       "o": "Northmere",
+       "w": "Wave 1",
+       "g": "1 Feb 2027",
+       "u": 55,
+       "r": 165
+      },
+      {
+       "o": "Sunda Hill",
+       "w": "Wave 2",
+       "g": "1 Mar 2027",
+       "u": 41,
+       "r": 206
+      },
+      {
+       "o": "Veltri",
+       "w": "Wave 2",
+       "g": "1 Mar 2027",
+       "u": 37,
+       "r": 243
+      },
+      {
+       "o": "Oakhollow",
+       "w": "Wave 3",
+       "g": "5 Apr 2027",
+       "u": 25,
+       "r": 268
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "Open",
+     "text": "Northmere has two dates: 1 February in the plan, 15 February from the office."
+    }
+   ]
+  },
+  {
+   "layout": "auto",
+   "kicker": "3 · Readiness",
+   "title": "Only Port Averin has started; Veltri still needs a champion",
+   "subtitle": "Readiness of the offices on 18 December",
+   "source": "Rollout plan draft v3, readiness tracker of 18 Dec, mail thread. Invented example data",
+   "blocks": [
+    {
+     "type": "table",
+     "columns": [
+      {
+       "key": "o",
+       "label": "Office"
+      },
+      {
+       "key": "s",
+       "label": "Sign-on"
+      },
+      {
+       "key": "d",
+       "label": "Data moved"
+      },
+      {
+       "key": "c",
+       "label": "Local champion"
+      },
+      {
+       "key": "t",
+       "label": "Training"
+      }
+     ],
+     "rows": [
+      {
+       "o": "Port Averin",
+       "s": "Testing",
+       "d": "40%",
+       "c": "M. Okafor",
+       "t": "Booked"
+      },
+      {
+       "o": "Calder Bay",
+       "s": "Not started",
+       "d": "0%",
+       "c": "J. Lindqvist",
+       "t": "Not booked"
+      },
+      {
+       "o": "Northmere",
+       "s": "Not started",
+       "d": "0%",
+       "c": "S. Haddad",
+       "t": "Not booked"
+      },
+      {
+       "o": "Sunda Hill",
+       "s": "Not started",
+       "d": "0%",
+       "c": "R. Tanaka",
+       "t": "Not booked"
+      },
+      {
+       "o": "Veltri",
+       "s": "Not started",
+       "d": "0%",
+       "c": "Vacant",
+       "t": "Not booked"
+      },
+      {
+       "o": "Oakhollow",
+       "s": "Not started",
+       "d": "0%",
+       "c": "D. Mbeki",
+       "t": "Not booked"
+      }
+     ]
+    },
+    {
+     "type": "cards",
+     "style": "outline",
+     "items": [
+      {
+       "icon": "file",
+       "title": "Port Averin asks",
+       "text": "A one-page quick start before accounts open.",
+       "points": [
+        "Most asked: does the old history come across?",
+        "People are curious but a bit wary"
+       ]
+      },
+      {
+       "icon": "clock",
+       "title": "Sunda Hill asks",
+       "text": "Materials a week ahead and one session after 4 pm.",
+       "points": [
+        "Some of the team work late shifts",
+        "41 users, go-live 1 March"
+       ]
+      },
+      {
+       "icon": "building",
+       "title": "Calder Bay asks",
+       "text": "Somebody to book the room on the second floor.",
+       "points": [
+        "The projector there is flaky",
+        "Fine with the date in the plan"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "tone": "soft",
+     "label": "Next",
+     "text": "Book the training for Calder Bay and Northmere first: they follow the pilot."
+    }
+   ]
+  },
+  {
+   "layout": "auto",
+   "kicker": "4 · Decisions",
+   "title": "Three decisions we need from you",
+   "subtitle": "Each one holds up an office",
+   "source": "Rollout plan draft v3, readiness tracker of 18 Dec, mail thread. Invented example data",
+   "blocks": [
+    {
+     "type": "cards",
+     "style": "outline",
+     "items": [
+      {
+       "icon": "calendar",
+       "title": "Move Northmere to 15 February",
+       "value": "55",
+       "unit": "users",
+       "label": "wait for the date",
+       "text": "The audit is in the week of 1 February.",
+       "points": [
+        "The plan still says 1 February",
+        "Priya and S. Haddad have not agreed yet",
+        "Calder Bay can keep its date"
+       ],
+       "foot": "Holds up wave 1"
+      },
+      {
+       "icon": "file",
+       "title": "Buy 28 more licences",
+       "value": "392",
+       "unit": "USD",
+       "label": "more per month",
+       "highlight": true,
+       "text": "28 licences at USD 14 per user per month.",
+       "points": [
+        "268 users in the plan, 240 bought",
+        "The FY2027 budget covers 240",
+        "A new PO is needed"
+       ],
+       "foot": "Needed by 1 March: 243 users are live then"
+      },
+      {
+       "icon": "users",
+       "title": "Name a champion for Veltri",
+       "value": "37",
+       "unit": "users",
+       "label": "have nobody to ask",
+       "text": "The office goes live on 1 March.",
+       "points": [
+        "Every other office has a name",
+        "The champion answers the first questions"
+       ],
+       "foot": "Holds up wave 2"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "columns": [
+      {
+       "key": "a",
+       "label": "Already settled"
+      },
+      {
+       "key": "b",
+       "label": "How"
+      }
+     ],
+     "rows": [
+      {
+       "a": "Training in Oakhollow",
+       "b": "Online, no travel"
+      },
+      {
+       "a": "The old tracker",
+       "b": "Stays read-only for 30 days after each go-live"
+      },
+      {
+       "a": "Success of the pilot",
+       "b": "At least 70% of users active weekly by week four"
+      },
+      {
+       "a": "Training elsewhere",
+       "b": "Two sessions of 90 minutes per office, on site"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

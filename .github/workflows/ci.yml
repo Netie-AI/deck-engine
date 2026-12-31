@@ -38,23 +38,30 @@ jobs:
       - name: fast tests
         run: python -m pytest tests/test_fast.py tests/test_image_fields.py tests/test_missing_cells.py tests/test_engine_plan.py tests/test_studio_provider.py tests/test_dumbbell.py tests/test_pdfread.py tests/test_history_gate.py tests/test_pstack_lint.py tests/test_static_js.py tests/test_look_up_search.py -q
 
-  render:
+  render-part:
     # The render path: Chrome fit and measure, native PPTX charts and tables, every picture
     # listed (law 4), strict refusal (law 5), API lock-down, DMS binding over HTTP (law 8),
     # studio builds with no key. Uses the runner's installed Chrome (no browser download).
     # Fonts: Noto CJK and Liberation behind the same alias map as the image (docker/fonts.conf).
-    name: render
+    # The files are dealt out over five computers (one alone took 48 minutes); the job `render` below is green only when all five are.
+    name: render part ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - name: fonts
+        timeout-minutes: 15                                       # a mirror that stops answering held one part for 40 minutes
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation ffmpeg
+          get() { sudo timeout -k 10 240 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@"; }
+          get update || get update
+          for try in 1 2 3; do get install -y --no-install-recommends fontconfig fonts-noto-cjk fonts-liberation ffmpeg && break; sudo dpkg --configure -a; [ $try -lt 3 ]; done
           sudo cp docker/fonts.conf /etc/fonts/conf.d/65-deck-engine-cjk.conf
           fc-cache -f
       - name: install
@@ -66,15 +73,25 @@ jobs:
         # tests/golden/linux, taken from the "golden-renders" artifact of this job after a person looked at it.
         env:
           DECK_ENGINE_GOLDEN_OUT: golden-renders
-        run: python -m pytest tests -q -rs --durations=15
+        run: ls tests/test_*.py | awk 'NR % 5 == ${{ matrix.part }}' | xargs python -m pytest -q -rs --durations=15
       - name: keep the golden renders
         if: failure()
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: golden-renders
+          name: golden-renders-${{ matrix.part }}
           path: golden-renders
           retention-days: 3
+
+  render:
+    name: render
+    needs: render-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every part passed
+        run: test "${{ needs.render-part.result }}" = success
 
   image:
     name: image

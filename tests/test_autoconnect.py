@@ -133,7 +133,9 @@ def test_a_dead_model_gets_no_job_and_a_gone_one_is_replaced(plaza, monkeypatch)
     store, base = plaza
     Plaza.down = {"deepseek-v4.1-flash"}
     r = autoconnect.discover(store, "ascend", base)
-    assert r["model"] == "glm-5.3" and "deepseek-v4.1-flash" not in r["fallback"]
+    assert r["model"] == "qwen4-35b-a3b" and "deepseek-v4.1-flash" not in r["fallback"]         # not glm-5.3: only the max key opens it
+    Plaza.down = {"deepseek-v4.1-flash", "qwen4-35b-a3b"}
+    assert autoconnect.discover(store, "ascend", base)["model"] == "glm-5.3"                      # no cheaper one answers
     Plaza.down = set()
     monkeypatch.setitem(LISTS, "k-max", ["qwen3.8-27b"])
     monkeypatch.setitem(LISTS, "k-free", ["qwen4-35b-a3b"])
@@ -146,6 +148,8 @@ def test_a_choice_by_hand_stays(plaza):
     autoconnect.discover(store, "ascend", base)
     p = next(x for x in connections.load(store)["providers"] if x["kind"] == "ascend")
     connections.save(store, "ascend", [dict(p, model="qwen3.8-27b", fallback=[])])
+    assert autoconnect.discover(store, "ascend", base)["model"] == "qwen3.8-27b"
+    Plaza.down = {"qwen3.8-27b"}                                  # not answering today is no reason to forget the choice
     assert autoconnect.discover(store, "ascend", base)["model"] == "qwen3.8-27b"
 
 

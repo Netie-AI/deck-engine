@@ -127,7 +127,7 @@ def test_missing_provider_is_an_honest_message_not_a_stack_trace(monkeypatch):
     with pytest.raises(model.ModelError) as ei:
         model.ask("sys", "hi")
     msg = str(ei.value)
-    assert "ASCEND_API" in msg
+    assert "Ascend key" in msg and "paste" in msg and ".env" not in msg          # what to do on the page, not in a file
     assert "Traceback" not in msg
     monkeypatch.setenv("DECK_STUDIO_CURSOR", "1")
     with pytest.raises(model.ModelError) as ei:

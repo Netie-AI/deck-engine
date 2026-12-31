@@ -70,7 +70,6 @@
   "deck_engine/studio/pages.py F401": 1,
   "deck_engine/studio/pages.py F841": 2,
   "deck_engine/studio/prompts.py F401": 2,
-  "deck_engine/studio/same.py F401": 1,
   "deck_engine/studio/sheet_like.py E741": 2,
   "deck_engine/studio/sheet_map.py E741": 14,
   "deck_engine/studio/trace.py E402": 1,

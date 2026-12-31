@@ -38,11 +38,15 @@ URL = re.compile(r"^https?://[^\s'\"<>]{3,300}$")
 SET_BY_PAGE = ("DECK_STUDIO_PROVIDER", "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_MODEL", "DECK_STUDIO_LLM_MAX_TOKENS",
                "DECK_STUDIO_LLM_FALLBACK", "DECK_STUDIO_LLM_VISION_MODEL", "DECK_STUDIO_LLM_PROXY", "ASCEND_API_TIER",
                "DECK_STUDIO_KEY_REACH", "DECK_STUDIO_ROUTE_FAST", "DECK_STUDIO_ROUTE_STRONG", "DECK_STUDIO_ROUTE_VISION")
-AUTO = ("reach", "routes", "checked", "picked")      # what autoconnect.py found; never sent by the page
+AUTO = ("reach", "routes", "checked", "picked", "found", "tried")      # what autoconnect.py found; never sent by the page
 
 
 class ConfigError(ValueError):
-    pass
+    """`zh`: the same line in Chinese, for the pages that speak it."""
+
+    def __init__(self, en: str, zh: str = ""):
+        super().__init__(en)
+        self.zh = zh
 
 
 def path(store: Path) -> Path:
@@ -320,7 +324,8 @@ def add_external(store: Path, env_file: Path, base: str, key: str = "", use: boo
         # some local servers have no /models: keep a typed id if the env already has one
         mid = (os.environ.get("DECK_STUDIO_LLM_MODEL") or "").strip()
         if not mid:
-            raise ConfigError(err or "no models at that address: check the base URL ends in /v1")
+            w = autoconnect.why(err or "empty", "custom")
+            raise ConfigError(w["en"], w["zh"])
         listed = [{"id": mid, "endpoints": [], "context": None}]
     chat = [m["id"] for m in listed if autoconnect.typ(m, set()) == "chat"] or [m["id"] for m in listed]
     chat = chat[:40]
@@ -346,7 +351,7 @@ def public(store: Path) -> dict:
         k = KINDS[p["kind"]]
         out.append({**p, "label": k["label"], "note": k["note"], "key_name": k["key"], "key_set": key_set(p["kind"]),
                     "default_base": provider.DIRECT[p["kind"]]["base"],
-                    **({"slots": {s: bool(os.environ.get(f"ASCEND_API_{s.upper()}")) for s in ("max", "def", "free")}} if p["kind"] == "ascend" else {})})
+                    **({"slots": {s: bool(os.environ.get(f"ASCEND_API_{s.upper()}")) for s in ("max", "def", "free", "key")}} if p["kind"] == "ascend" else {})})
     return {"active": cfg["active"], "providers": out, "env_file": str(_env_file()),
             "using": provider.which(), "available": provider.available()}
 

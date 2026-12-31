@@ -133,7 +133,12 @@ MODEL = DEFAULTS["write"]["model"]
 
 
 class ModelError(Exception):
-    """A model call that did not produce a usable answer. The message is safe to show."""
+    """A model call that did not produce a usable answer. The message is safe to show. nobody: no model answers now (provider.NobodyAnswers);
+    then `again` is False, the same question at once is of no use."""
+
+    def __init__(self, msg: str = "", nobody: "provider.NobodyAnswers | None" = None):
+        super().__init__(msg)
+        self.nobody, self.again = nobody, nobody is None
 
 
 def available() -> bool:
@@ -170,6 +175,14 @@ def info(settings: dict | None = None) -> dict:
             "llm_model": provider.direct_model() if available() else None}
 
 
+def start_line() -> str:
+    """The model in one line for the window that starts the studio: who writes, or what to do."""
+    i = info()
+    if i["available"]:
+        return "model: " + " · ".join(x for x in (i["provider_label"], i["llm_model"]) if x)
+    return "no model yet: paste your Ascend key on the page" if i["provider"] == "ascend" else f"no model: {provider.missing_message()}"
+
+
 def ask(system: str, user, *, model: str | None = None, effort: str | None = None, max_tokens: int = 64000,
         progress=None, schema: dict | None = None, tools: list[dict] | None = None, run_tool=None, on_tool=None,
         max_turns: int = 6) -> tuple[str, dict]:
@@ -190,7 +203,7 @@ def ask(system: str, user, *, model: str | None = None, effort: str | None = Non
                                         progress=progress, tools=tools if run_tool else None, run_tool=run_tool,
                                         on_tool=on_tool, max_turns=max_turns)
     except provider.ProviderError as e:
-        raise ModelError(str(e)) from None
+        raise ModelError(str(e), provider.nobody(e)) from None
     return text, usage
 
 
@@ -199,7 +212,7 @@ def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4
     try:
         return provider.see(prompt, images, system=system, max_tokens=max_tokens)
     except provider.ProviderError as e:
-        raise ModelError(str(e)) from None
+        raise ModelError(str(e), provider.nobody(e)) from None
 
 
 def _messages(system: str, user) -> list[dict]:

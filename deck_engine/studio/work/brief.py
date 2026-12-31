@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 from .. import any_sample, look_up, skillbook
+from ..provider import NobodyAnswers
 
 MAKES = {"deck": "胶片", "doc": "文档", "sheet": "表格", "app": "应用", "poster": "海报", "film": "短片"}
 EXT = {".pptx": "deck", ".docx": "doc", ".xlsx": "sheet"}
@@ -28,6 +29,8 @@ SAME = re.compile(r"照着|照这|按照?(?:这个|此|这份|附件|上次|之�
 LAST = re.compile(r"上次|上一?(?:版|份|期|个月|周)|之前(?:那|做)|last (?:time|one|month|week)|previous", re.I)
 FORMAT_NAME = re.compile(r"样例|模板|示例|范例|参考|格式|template|sample|example|format", re.I)
 THIS = re.compile(r"(?:照着?|按照?|仿照|复制|克隆|复刻|套用?|借用?)(?:这|此|附件|上面|它)|(?:这个|这份|这张|附件)(?:的)?(?:格式|版式|样子|模板)|same (?:format|layout|style|look) as|like (?:this|the attached)|(?:clone|replicate|copy) (?:this|the)|in (?:this|the same) (?:format|layout|style)", re.I)
+PARTS = re.compile(r"[，,。；;：:\n]|管(?!理|道|控|线)|包括|带有|要有|\b(?:for|with|that|which)\b", re.I)     # after this come the parts of a thing
+HEAD = 1800                 # characters of the papers the first reading sees, shared between them
 PAGE = re.compile(r"第\s*(\d{1,2}|[一二三四五六七八九十]{1,3})\s*[页張张]|page\s*(\d{1,2})|p(\d{1,2})\b", re.I)
 CHANGE = re.compile(r"^(?:把|将|请把)|改成|换成|换一|换个|删掉|去掉|加一页|加上|太(?:多|少|长|短|空|密|挤)|不要|缩短|精简|重做|调整|颜色|标题|change|remove|delete|shorter|replace|make it", re.I)
 ASKING = re.compile(r"[?？]\s*$|^(?:什么|怎么|如何|为什么|哪|谁|是不是|有没有|能不能|what|how|why|who|which|when|is|are|do|does)\b", re.I)
@@ -105,7 +108,11 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
     if not make and skill and skill.get("output") in MAKES:
         make = skill["output"]
     from app_studio import ready
-    rid = None if files or make not in (None, "app") else ready.match(t)       # "做一个 ERP": the ready-made app, no papers needed
+    # "做一个 ERP": the ready-made app, no papers needed. What is named first is the thing, the rest are its parts ("做一个ERP，管订单、库存、采购和开票"):
+    # a kind of work that is only found among the parts does not decide
+    thing = PARTS.split(clause, maxsplit=1)[0]
+    of_part = not named and skill and not skillbook.match(store, thing, None)
+    rid = None if files else ready.match(thing) if of_part else ready.match(t) if make in (None, "app") else None
     if rid:
         make, skill = "app", None
     office = [f for f in files if EXT.get(Path(f["name"]).suffix.lower())]
@@ -166,13 +173,13 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         b["pages"] = page_count(b.get("pages"))
         return b
     if ask and not (b["make"] == "poster" and b["sure"]):      # a poster is read off its own words: no model, so it works off the network too
-        shown = "\n".join(f"- {f['name']}: {re.sub(chr(10), ' / ', f.get('head') or '')[:300]}" for f in files) or "none"
+        shown = "\n".join(f"- {f['name']}: {re.sub(chr(10), ' / ', f.get('head') or '')[:max(300, HEAD // len(files))]}" for f in files) or "none"
         try:
             got = ask(READ, f"Message:\n{text}\n\nFiles:\n{shown}\n\nProjects:\n" + ("\n".join(f"- {p['id']} {p['name']}: {(p.get('about') or '')[:120]}" for p in projects[:30]) or "none")
                       + (f"\nThis chat is inside project {here}." if here else "") + "\n\nKinds of work:\n" + "\n".join(f"- {s['slug']}: {s['name']}. {s['description']}"[:200] for s in skills.values())
                       + f"\n\nRemembered:\n{known or 'nothing'}\n\nFirst reading by rules:\n{json.dumps({k: b[k] for k in ('make', 'kind', 'way', 'title', 'project', 'lang')}, ensure_ascii=False)}", "make")
         except Exception as e:                      # no network, a wrong key: the reading by rules stands, and the card says so
-            got, b["no_model"] = {}, str(e)[:200]
+            got, b["no_model"] = {}, (e.said() if isinstance(e, NobodyAnswers) else str(e))[:200]
         if got.get("make") in MAKES and (not b["sure"] or got["make"] != "deck") and not LOOKS.search(text):
             b["make"] = got["make"] if not b["sure"] else b["make"]
         for k in ("title", "about"):
@@ -193,6 +200,8 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")[:3] if b.get("no_model") and b["kind"] else [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]
     elif b["kind"]:
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")[:3]
+    if b.get("way") == "same":
+        b["kind"] = ""
     if LOOKS.search(text) or b.get("looks"):
         b["make"] = "deck"
         b["sure"] = True
@@ -229,6 +238,8 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
             b["kind"] = ap["id"]
             b["kind_name"] = ap.get("zh") or picked.get("zh") or b["kind_name"]
     b["pages"] = page_count(b.get("pages"))
+    if b.get("way") == "same" and b.get("pages") == 2:
+        b["kind"], b["kind_name"] = "", ""
     return b
 
 

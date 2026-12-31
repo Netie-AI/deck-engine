@@ -110,11 +110,22 @@ answers on your own machine use `studio/cli_shim.py` (docs/HARNESS.md).
 
 ### Connect: address and key in, the rest is found (`studio/autoconnect.py`)
 
-`POST /api/providers/{kind}/connect {base, keys: {free, def, max}, proxy}` lists the models of every key, asks the chat models one
+`POST /api/providers/{kind}/connect {base, paste, keys: {free, def, max}, proxy}` lists the models of every key, asks the chat models one
 short question, checks with a random number which one really reads pictures, and gives each job a model and a chain of
-models that step in. Per-task models (video, image, speech) are listed and never called. A call goes to the cheapest key that lists the
-model (free, default, max last); a key that is refused or at its limit is followed by the next. The setup is looked at again at start when it is
+models that step in. Per-task models (video, image, speech) are listed and never called. The setup is looked at again at start when it is
 older than 20 hours; off the company network the last one stays. Keys live only in ~/.deck-studio/.env.
+
+- The card has three boxes, free, default and max; one is enough. Each new key is tried first. Its group is known when the public price list
+  (`/api/pricing`) shows the max group and exactly one group has just the models the key lists. Then the group decides where the key is saved, also
+  when it came in another box; with no group known the box decides. More keys in one box, and `paste`, are keys without a box.
+  A second key of a group is kept as a spare (`ASCEND_API_KEY`). A refused key is not saved. A saved key that works is replaced only by one typed
+  into its own box. The answer's `new` says for each key its `box`, the `slot` it went to and what became of it.
+- `keys` (saved as `tried`) says per key how many models it lists and `why` it does not work: with more than one key, each is asked one question by
+  itself, so a key at its limit shows even when the next one answered. `PUT /api/providers/ascend/key {key: "", slot}` removes one.
+- Cost: free, default, unlabelled, max last. A model only the max key opens becomes writer, fast or stand-in only when no cheaper one answered.
+  Hard corrections and pictures take it when no cheaper model is of the strong kind, or can see. A choice by hand (`/pick`) always wins and stays.
+- A key that is refused, has no such model or is at its limit (429) is followed by the next, and `usage.fallback_from` names it.
+- What goes wrong comes back as `why: {code, zh, en}` (`autoconnect.WHY`): network, key, empty, login, busy, silent, text, full.
 
 ## The flow
 

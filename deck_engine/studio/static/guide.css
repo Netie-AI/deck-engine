@@ -1,0 +1,27 @@
+/* First steps (guide.js): the light, the line beside it, the card of the first visit and the list of levels. */
+.gd-hole { position: fixed; z-index: 78; pointer-events: none; border-radius: 10px; outline: 2px solid var(--accent); box-shadow: 0 0 0 200vmax rgba(20, 16, 12, .42); transition: left .16s, top .16s, width .16s, height .16s; }
+.gd-hole[hidden] { display: none; }
+.gd-tip { position: fixed; z-index: 79; width: 320px; max-width: calc(100vw - 20px); box-sizing: border-box; background: var(--panel); color: var(--ink); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 10px 14px 12px; display: grid; gap: 8px; }
+.gd-tip.gd-dock { right: 16px; top: 66px; } .gd-tip.gd-dock.gd-low { top: auto; bottom: 12px; }
+.gd-tip p { margin: 0; font-size: 14.5px; line-height: 23px; overflow-wrap: anywhere; }
+.gd-tip .ctl, .lead .ctl { font-weight: 600; background: var(--accent-soft); border-radius: 5px; padding: 0 5px; }
+.gd-tip .gd-note { font-size: 13px; line-height: 20px; color: var(--warn); }
+.gd-top { display: flex; align-items: center; gap: 8px; font-size: 12.5px; line-height: 20px; color: var(--ink-3); } .gd-top > :first-child { flex: 1; min-width: 0; }
+.gd-top b { display: flex; align-items: center; gap: 6px; font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.gd-top .mini { margin: -2px -8px -2px 0; }
+.gd-dots { display: inline-flex; gap: 4px; } .gd-dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--line-2); } .gd-dots .was { background: var(--ink-3); } .gd-dots .now { width: 14px; background: var(--accent); }
+.gd-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .gd-btns .btn { max-width: 100%; }
+.gd-skip { margin-left: auto; border: 0; background: none; color: var(--ink-3); font: 12.5px/28px var(--font); cursor: pointer; padding: 0 4px; border-radius: 5px; } .gd-skip:hover { color: var(--ink); }
+.gd-skip:focus-visible, .gd-q:focus-visible, .gd-tip .mini:focus-visible, .gd-last button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.gd-spin { display: inline-block; vertical-align: -2px; margin-right: 8px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.gd-tick { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--good-soft); color: var(--good); } .gd-tick svg, .gd-no svg { width: 13px; height: 13px; }
+.gd-bar { display: flex; gap: 4px; } .gd-bar i { flex: 1; height: 4px; border-radius: 2px; background: var(--line-2); } .gd-bar .on { background: var(--good); } .gd-bar .half { background: var(--good); opacity: .35; }
+.wrap > .gd-bar { max-width: 420px; margin: 18px 0 20px; }
+.gd-hello { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 12px 12px 12px 16px; background: var(--panel); border: 1px solid var(--accent-line); border-radius: var(--r-lg); } .gd-hello .g { flex: 1; min-width: 0; } .gd-hello b { display: block; font-weight: 600; } .gd-hello span { color: var(--ink-3); font-size: 13px; }
+.gd-last { margin-bottom: 20px; } .gd-last button { display: flex; gap: 10px; align-items: center; width: 100%; padding: 13px 16px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; } .gd-last button:last-child { border-bottom: 0; } .gd-last button:hover { background: var(--sunk); } .gd-last .muted { color: var(--accent); white-space: nowrap; }
+.gd-no { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--sunk); color: var(--ink-3); font-size: 12.5px; } .gd-no.on { background: var(--good-soft); color: var(--good); } .rows2 .gd-no svg { width: 13px; height: 13px; color: inherit; }
+.gd-q { flex: none; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: none; color: var(--ink-3); font: 500 11px/16px var(--font); cursor: pointer; } .gd-q:hover { color: var(--ink); border-color: var(--ink-3); } .side-h .gd-q { margin: 0 0 0 7px; }
+.gd-pop { position: fixed; z-index: 77; width: 280px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 12px 14px; } .gd-pop p { margin: 0 0 10px; font-size: 13.5px; line-height: 21px; }
+.gd-call { position: fixed; z-index: 81; left: 50%; top: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 20px); box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; background: var(--panel); border: 1px solid var(--accent-line); border-radius: 12px; box-shadow: var(--shadow-lg); }
+@media (max-width: 900px) { .gd-tip.gd-dock { right: 10px; left: 10px; width: auto; } .gd-hello { flex-wrap: wrap; } .gd-hello .g { flex-basis: 100%; } }
+@media (prefers-reduced-motion: reduce) { .gd-hole { transition: none; } .gd-spin { animation-duration: 3s; } }
