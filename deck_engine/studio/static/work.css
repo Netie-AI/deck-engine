@@ -142,3 +142,4 @@
 .more2 { margin-top: 20px; } .more2 > summary { font-weight: 500; }
 @media (max-width: 520px) { .ck-job { grid-template-columns: minmax(0, 1fr); } .ck-go .btn { width: 100%; } }
 @media (max-width: 700px) { .ck-keys { grid-template-columns: minmax(0, 1fr); } .ck-say { min-height: 0; } }
+@media (max-width: 720px) { .tabs2 { overflow-x: auto; scrollbar-width: none; } .tabs2 button { flex: none; white-space: nowrap; } .sect2 { flex-wrap: wrap; } .sect2 h2 { white-space: nowrap; } .sect2 > .muted.small { order: 9; flex-basis: 100%; } }

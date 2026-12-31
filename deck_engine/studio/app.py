@@ -1211,6 +1211,8 @@ def create_app() -> FastAPI:
     app.include_router(edit_router(lambda: STORE, STATIC))
     from .memory_page import build as memory_router
     app.include_router(memory_router(lambda: STORE, STATIC))
+    from .know import router as knowledge              # how things are done, for every project (docs/KNOWLEDGE.md)
+    app.include_router(knowledge.build(lambda: STORE, STATIC))
 
     # Films need ffmpeg: the exe fetches it once, after it has opened (media_engine/getff.py)
     if os.environ.get("DECK_STUDIO_GET_FFMPEG") == "1":
@@ -1224,7 +1226,7 @@ def create_app() -> FastAPI:
     from . import compare, spend, usage_api
     spend.STORE = lambda: STORE
     app.include_router(usage_api.build(lambda: STORE, RENDER))
-    pace.begin(STORE, {"chat": talks.JOBS, "same": same.JOBS, "cases": case_jobs.JOBS, "usage": compare.JOBS, "deck": JOBS})
+    pace.begin(STORE, {"chat": talks.JOBS, "same": same.JOBS, "cases": case_jobs.JOBS, "usage": compare.JOBS, "knowledge": knowledge.JOBS, "deck": JOBS})
 
     from fastapi.responses import RedirectResponse
 
@@ -1342,7 +1344,10 @@ def create_app() -> FastAPI:
             for key in x.keys.values() if kind != "ascend" else ():
                 if key.strip():
                     connections.set_key(model.ENV_FILE, kind, key)
-            return {**autoconnect.discover(STORE, kind, base, proxy), "new": new}
+            got = autoconnect.discover(STORE, kind, base, proxy)
+            if got["ok"]:
+                spend.refresh()                             # so the usage page knows the prices before the first question
+            return {**got, "new": new}
         r = _conn(go)
         return {**r, "state": connections.public(STORE)}
 
@@ -2018,6 +2023,8 @@ def create_app() -> FastAPI:
                   "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(case_jobs.JOBS.values())]
         said += [{"id": j["id"], "engine": "usage", "kind": "usage", "label": "", "project": j["id"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
                   "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(compare.JOBS.values())]
+        said += [{"id": j["id"], "engine": "knowledge", "kind": "knowledge", "label": j["label"], "project": "", "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
+                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(knowledge.JOBS.values())]
         with LOCK:
             rows = sorted(JOBS.values(), key=lambda x: -x["created"])
             rows = [{"id": j["id"], "engine": j.get("engine") or "deck", "kind": j.get("kind"), "label": j.get("label"), "project": j.get("project"), "status": j["status"],

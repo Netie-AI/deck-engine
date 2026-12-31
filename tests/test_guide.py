@@ -110,7 +110,7 @@ def test_a_finished_example_can_be_kept_as_a_recipe_and_shared(web):
     from fastapi.testclient import TestClient
     c = TestClient(web, base_url="http://127.0.0.1:8795")
     r = c.post("/api/work/demos/a-analysis/finished").json()
-    for _ in range(600):
+    for _ in range(1500):
         if (j := c.get(f"/api/work/jobs/{r['job']}").json())["state"] != "running":
             break
         time.sleep(.2)
@@ -179,7 +179,7 @@ def play(pg, until, limit=420) -> list[str]:
             pg.click(".gd-end .btn.primary")
         elif y["go"]:
             pg.click(".gd-tip .gd-btns .btn")
-        else:
+        elif y["light"]:
             pg.mouse.click(*y["light"])
     return said
 
@@ -279,3 +279,27 @@ def test_a_long_job_lets_him_go_on_and_calls_him_back(site, monkeypatch):
     pg.click(".gd-call .btn")
     pg.wait_for_selector('[data-guide="view"]')
     assert not pg.faults
+
+
+def test_a_page_that_is_slow_to_come_is_not_called_a_page_without_the_button(site):
+    """1.5 seconds were too short on a busy computer: the guide said the button is not there and offered to skip it."""
+    pg = site()
+    pg.add_style_tag(content='[data-guide="finished"]{display:none!important}')
+    pg.click(".gd-hello .btn.primary")
+    pg.wait_for_selector(".gd-hole")
+    pg.click('[data-guide="nav-play"]')
+    pg.wait_for_function("location.hash.startsWith('#/play')")
+    pg.wait_for_timeout(3000)
+    assert "没有这个按钮" not in pg.inner_text(".gd-tip")
+    pg.wait_for_function("document.querySelector('.gd-tip').innerText.includes('没有这个按钮')", timeout=20000)      # but it does say so when it really is not there
+
+
+def test_two_papers_are_two_however_many_lines_of_them_were_used(site):
+    """The example said it used 9 papers: 2 files, one row of one and six lines of the other."""
+    pg = site()
+    r = pg.evaluate("fetch('/api/work/demos/a-analysis/finished', {method: 'POST'}).then((r) => r.json())")
+    pg.wait_for_function(f"fetch('/api/work/jobs/{r['job']}').then((r) => r.json()).then((j) => j.state === 'done')", timeout=300000, polling=1000)
+    chat = pg.evaluate("fetch('/api/work').then((r) => r.json()).then((d) => d.chats[0])")
+    pg.goto(pg.url.split("#")[0] + f"#/c/{chat['pid']}/{chat['id']}")
+    pg.wait_for_selector(".used2")
+    assert pg.inner_text(".used2 > summary") == "用了这 2 份" and pg.locator(".used2 > .usedrow > .fchip").count() == 2

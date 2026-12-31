@@ -469,7 +469,7 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
     first = g["first"] + 1
     todo = [_index(g, r, n) for n in only] if only else list(range(len(pages)))
     old_pages = [copy.deepcopy(pages[i]) for i in todo]
-    known = {} if g.get("own") else {f["id"]: f["text"] for f in desk._facts(store, pid, log, record)[0]}
+    known = {} if g.get("own") else {f["id"]: f["text"] for f in [*desk._facts(store, pid, log, record)[0], *(desk.KU.of_run(desk._run(store, pid, rid)[0]) or {"facts": []})["facts"]]}
     style = desk._read(desk._run(store, pid, rid)[0] / "spec.json")["style"]
     done, kb, kept = dress(pages, todo, first, g["plan"].get("title") or "", g["lang"], style, known, store, desk._ask(record), render, log)
     if not done:

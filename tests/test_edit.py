@@ -94,3 +94,13 @@ def test_no_route_needs_a_package_the_exe_does_not_have():
     root = Path(__file__).resolve().parent.parent
     found = [str(p) for d in ("deck_engine", "doc_studio", "app_studio", "media_engine", "vid_engine", "intake", "gates") for p in (root / d).rglob("*.py") if re.search(r"\bUploadFile\b|= (?:File|Form)\(", p.read_text("utf-8"))]
     assert not found or "python-multipart" in (root / "requirements.txt").read_text("utf-8"), found
+
+
+def test_the_editors_are_in_the_menu_and_every_page_has_its_mark_in_the_tab():
+    from pathlib import Path
+    s = Path(edit.__file__).resolve().parents[1] / "static"
+    assert '["edit", "/edit/",' in (s / "shell.js").read_text("utf-8")
+    assert [p.name for p in s.glob("*.html") if 'rel="icon"' not in p.read_text("utf-8")] == []
+    named = (s / "edit/edit.js").read_text("utf-8").split("const NAMED")[1].split("\n")[0]
+    router.build(lambda: s, s)
+    assert len(edit.KINDS) >= 4 and all(f"{k}: " in named for k in edit.KINDS)                  # a person reads PowerPoint and Excel, not a list of file endings

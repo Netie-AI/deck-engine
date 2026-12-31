@@ -1,0 +1,12 @@
+/* the small flow picture of a process (knowflow.js), in a talk and on the knowledge page */
+.kf { list-style: none; margin: 12px 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 0; }
+.kf li { display: flex; align-items: center; flex: 0 1 190px; min-width: 150px; }
+.kf li:not(:last-child)::after { content: ""; width: 7px; height: 7px; margin: 0 9px 0 5px; border-top: 2px solid var(--ink-4); border-right: 2px solid var(--ink-4); transform: rotate(45deg); flex: none; }
+.kf-s { flex: 1; min-width: 0; align-self: stretch; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 2px 8px; align-content: start; padding: 9px 10px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; color: var(--ink); }
+.kf-s:hover { border-color: var(--accent); } .kf-s:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kf-s i { font-style: normal; grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; }
+.kf-s b { font-weight: 500; font-size: 13.5px; line-height: 20px; overflow-wrap: anywhere; } .kf-s span { font-size: 12px; line-height: 17px; color: var(--ink-3); } .kf-s span.none { color: var(--warn); }
+.kf-s.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.kh { margin-top: 12px; padding: 10px 14px; border-radius: var(--r); background: var(--warn-soft); color: var(--ink); font-size: 13.5px; } .kh b { font-weight: 600; color: var(--warn); }
+.kh ul, .ku ul { margin: 4px 0 0; padding-left: 18px; } .kh li, .ku li { margin: 3px 0; } .ku { margin-top: 10px; font-size: 13px; } .kh a, .ku a { white-space: nowrap; }
+@media (max-width: 560px) { .kf { display: grid; gap: 0; } .kf li { display: block; } .kf li:not(:last-child)::after { display: block; margin: 1px auto 7px; transform: rotate(135deg); } }

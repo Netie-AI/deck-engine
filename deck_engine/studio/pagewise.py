@@ -375,9 +375,21 @@ def _icons(b: dict) -> None:
         b["numbered"] = True
 
 
+def _with_how(pg: dict, source: str) -> str:
+    """The source line of a page; what comes from the knowledge shelf is named apart from the papers."""
+    return "；".join(x for x in (source, pg.get("how")) if x) if re.search(r"[\u3400-\u9fff]", source + (pg.get("how") or "")) else "; ".join(x for x in (source, pg.get("how")) if x)
+
+
+def _how(pg: dict, had: dict, lang: str) -> dict:
+    """Which chapter of the shelf a page rests on, from the facts its blocks name."""
+    got = list(dict.fromkeys(had[i]["from"] for b in pg["blocks"] for i in b.get("facts") or [] if had.get(i, {}).get("type") == "how"))
+    pg["how"] = ("做法：" if lang == "zh" else "How it is done: ") + ("、" if lang == "zh" else ", ").join(got[:2]) if got else ""
+    return pg
+
+
 def own_slide(pg: dict, source: str) -> dict:
     """A page that keeps the layout it was given (a design of the knowledge base): its blocks stand where the design puts them."""
-    out = {"kicker": pg.get("chapter") or "", **pg["own"], **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": pg.get("source") or source, "notes": pg.get("notes") or pg["own"].get("notes") or "",
+    out = {"kicker": pg.get("chapter") or "", **pg["own"], **{k: pg.get(k) or "" for k in ("title", "subtitle", "message")}, "source": _with_how(pg, pg.get("source") or source), "notes": pg.get("notes") or pg["own"].get("notes") or "",
            "blocks": [{k: copy.deepcopy(v) for k, v in b.items() if k not in ENGINE} for b in pg["blocks"]]}
     try:
         from .learnkit.pack import finish_own
@@ -408,7 +420,7 @@ def slide(pg: dict, k: int, source: str) -> dict:
         bs.append({"type": "callout", "label": pg.get("lead") or "", "text": pg["takeaway"]})
         if not bs[-1]["label"]:
             bs[-1].pop("label")
-    out = {"layout": layout, "kicker": pg.get("chapter") or "", "title": pg["title"], "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "blocks": bs, "source": source, "notes": pg.get("notes") or "", "stage": pg.get("stage"), "text_scale": pg.get("text_scale")}
+    out = {"layout": layout, "kicker": pg.get("chapter") or "", "title": pg["title"], "subtitle": pg.get("subtitle") or "", "message": pg.get("message") or "", "blocks": bs, "source": _with_how(pg, source), "notes": pg.get("notes") or "", "stage": pg.get("stage"), "text_scale": pg.get("text_scale")}
     return {a: v for a, v in out.items() if v}
 
 
@@ -502,7 +514,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
                 system = system + "\n" + house
         got_pics = [f"{q} {pics[q]['name']} ({pics[q]['size']}): {pics[q]['about']}" for q in p.get("pics") or [] if q in pics]
         prompt = (f"The deck: {plan.get('title') or request}\nAll pages: {whole}\n\nPage {i + 1}: {p['title']}{' (two topics on one page: write ONE new title that covers both, and a block for each)' if p.get('both') else ''}\nTo remember: {p.get('point') or ''}\nShows: {', '.join(p['shows'])}"
-                  f"{chr(10) + 'Always: ' + known if known else ''}\n\nFacts:\n" + "\n".join(f"{f['id']} {'[' + f['type'] + '] ' if f['type'] in ('data', 'sum') else ''}{f['when'] + ' ' if f['when'] else ''}{f['text']}" for f in mine) + "\n\nPictures:\n" + ("\n".join(got_pics) or "none"))
+                  f"{chr(10) + 'Always: ' + known if known else ''}\n\nFacts:\n" + "\n".join(f"{f['id']} {'[' + f['type'] + '] ' if f['type'] in ('data', 'sum', 'how') else ''}{f['when'] + ' ' if f['when'] else ''}{f['text']}" for f in mine) + "\n\nPictures:\n" + ("\n".join(got_pics) or "none"))
         got = ask(system, prompt, "blocks")
         fix = prove(got, pr, f"page {i + 1}", False)
         if fix or not (got.get("blocks") and got.get("title")):
@@ -534,6 +546,8 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     made = [pg for pg in deck_like.together(one, list(enumerate(todo))) if pg["blocks"]]
     if not made:
         raise deck_like.DeckLikeError("no page could be proved from these papers: add material with figures or dates")
+    for pg in made:
+        _how(pg, had, lang)
     dropped = pr.off[pr_before:]
     out = finish(made, plan, lang, style, seed, _source(files, lang), log, lambda pg, wrong: _repair(pg, wrong, ask, tongue, pr, pics, had), rounds, vary=not like)
     seen = set()
@@ -656,7 +670,7 @@ def rewrite(pg: dict, words: str, ask, lang: str, facts: list[dict], lines: dict
     wrong = [f"The person asks: {words}", "Do what the person asks, also when it means other blocks, another form or other facts.", "Forms you may use:\n" + visuals.told(shows or [], (), True)]
     if pics:
         wrong.append("Pictures you may use ({\"type\": \"image\", \"pic\": \"P1\"}): " + "; ".join(f"{k} {p['about'][:60]}" for k, p in pics.items()))
-    return _repair({**pg, "facts": list(had)}, wrong, ask, LANGS[lang], pr, pics, had), pr.off
+    return _how(_repair({**pg, "facts": list(had)}, wrong, ask, LANGS[lang], pr, pics, had), had, lang), pr.off
 
 
 def build_spec(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: int, source: str) -> dict:

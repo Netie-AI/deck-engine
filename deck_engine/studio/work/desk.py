@@ -26,6 +26,7 @@ from .. import suite as SU
 from .. import taste as TA
 from ... import engine, visuals
 from ..cases import ai
+from ..know import use as KU
 from . import brief as B
 from . import lanes
 from . import memory as M
@@ -244,6 +245,8 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
     if mentioned:
         text = cleaned or text
     what = B.intent(text, _read(d / "runs" / run / "run.json", {}).get("kind", "") if run else "", bool(files))
+    if what == "make" and not files and KU.question(store, p, text):
+        what = "ask"
     if kept and len(M.KEEP.sub("", text).strip(" 。；;，,.!")) < 6:
         return _say(store, pid, cid, role="desk", kind="text", text="记住了。", kept=kept, to=mine["id"])
     if what == "change" or run and _open_ask(c, run):     # the answer to a question of the last change belongs to that change
@@ -335,6 +338,8 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
         b.update(way="new", questions=[], wants_project=bool(b["here"]))
     elif lanes.fits_book(p, b):
         lanes.ask_book(d, p, b, log)
+    if b["make"] in ("deck", "doc", "sheet"):
+        b["how"] = KU.names(store, p, f"{text}\n{b.get('request') or ''}", b.get("lang") or "zh")
     f, c = _chat(store, pid, cid)
     if b["title"]:
         c["title"] = b["title"]
@@ -347,6 +352,11 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
 def _leave(b: dict | None) -> tuple[set[str], set[str]]:
     xs = [x for x in (b or {}).get("without") or [] if isinstance(x, dict)]
     return {x["id"] for x in xs if x.get("kind") in ("file", "sample") and x.get("id")}, {x["id"] for x in xs if x.get("kind") == "memory" and x.get("id")}
+
+
+def _how_out(b: dict | None) -> set[str]:
+    """Places of the knowledge shelf the person left out of this file."""
+    return {x["id"] for x in (b or {}).get("without") or [] if isinstance(x, dict) and x.get("kind") == "how" and x.get("id")}
 
 
 def _held(store: Path, pid: str, b: dict | None = None) -> dict:
@@ -382,6 +392,8 @@ def _stamp(store: Path, pid: str, rid: str, b: dict | None = None, parent: str =
         r["used"], r["without"] = was.get("used") or used_of(store, pid, b), was.get("without") or (b or {}).get("without") or []
     else:
         r["used"], r["without"] = used_of(store, pid, b), (b or {}).get("without") or []
+    if K := KU.settle(rd, rd.parent / parent if parent else None):          # what the file really takes from the knowledge shelf
+        r["used"], r["knowledge"] = [x for x in r["used"] if x["kind"] != "how"] + K["used"], KU.told(K)
     _write(rd / "run.json", r)
 
 
@@ -402,6 +414,13 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, witho
     skip_f, skip_m = _leave(b)
     record: list = []
     log("找答案")
+    try:                                # how something is done is a question to the knowledge shelf; what happened is one to the papers
+        K = KU.talk(store, p, text, same._texts(d, p), _ask(record) if ready() else None, _how_out(b))
+    except Exception as e:
+        log(f"知识没有查成：{type(e).__name__}")
+        K = None
+    if K:
+        return _say(store, reply_pid or pid, cid, role="desk", kind="text", text=K["answer"], src=[f"{c['file']} {c['loc']}：{c['quote']}" for c in K["cites"]][:12], used=K.get("used") or [], flow=K.get("flow"), hints=K.get("hints") or [], without=without or [], ask=text)
     try:
         from ..project_space import cite_answer, read_new
         read_new(d)
@@ -470,7 +489,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
         p = _read(d / "project.json")
     if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
         said_ok = len(_matter(said)) >= 12
-        if not ((b["way"] == "same" and (said_ok or b.get("sample") or b.get("sample_lib"))) or b.get("looks")):
+        if not ((b["way"] == "same" and (said_ok or b.get("sample") or b.get("sample_lib"))) or b.get("looks") or KU.pick(store, p, f"{said}\n{b.get('request') or ''}", b["lang"])):      # the process itself can be the content
             raise Err(("上网没有查到内容：" + "；".join(net["failed"])[:300] + "。" if net and net["failed"] else "还没有资料。") + "把周报、纪要、方案、表格或照片拖进来，再点开始")
         _own_words(store, pid, said)                        # a form or a letter, or one sentence for four looks
         p = _read(d / "project.json")
@@ -661,12 +680,28 @@ def _seed(b: dict) -> int:
 
 
 def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
+    """What the knowledge shelf has for this request goes in with the papers; what the file took from it is kept beside the file."""
+    d, p, K = _dir(store, "projects", pid), _held(store, pid, b), None
+    if b["make"] in ("deck", "doc", "sheet") and not b.get("map"):
+        try:
+            K = KU.pick(store, p, "\n".join(dict.fromkeys(str(b.get(k) or "") for k in ("said", "request", "title"))), b["lang"], same._texts(d, p), _ask([]) if ready() else None, _how_out(b), log)
+        except Exception as e:                  # the shelf is a help: a file is made without it, and that is said
+            log(f"知识没有用上：{type(e).__name__}")
+    rid = _made(store, pid, b, told, log, render, K)
+    if K:
+        KU.save(d / "runs" / rid, K)
+        _stamp(store, pid, rid, b)
+    return rid
+
+
+def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | None = None) -> str:
     d = _dir(store, "projects", pid)
     p = _held(store, pid, b)
     skip_f, skip_m = _leave(b)
     known = M.told(store, d, query=str(b.get("said") or b.get("request") or ""), skip=skip_m)
     raw = str(b.get("said") or b["request"])
     want = (raw if b.get("looks") or B.LOOKS.search(raw) else b["request"]) + (f"\nAnswers of the person:\n{told}" if told else "")
+    ruled = want + (f"\n{KU.RULE[b['lang']]}" if how else "")
     meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about", "said", "looks")}, "told": told}
     if b.get("map"):
         from deck_engine.project.space import make_map
@@ -744,11 +779,11 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         saved = (b.get("said") or b.get("request") or want).strip()
         if told and not same_plan:
             saved = (saved + f"\nAnswers of the person:\n{told}").strip()
-        run = same.make(store, pid, same.Make(sample=sid, request=(saved + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=B.page_count(b.get("pages"))), log, known, meta, skip=skip_f)
+        run = same.make(store, pid, same.Make(sample=sid, request=(saved + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=B.page_count(b.get("pages"))), log, known, meta, skip=skip_f, how=how)
         return run["id"]
     record, t0 = [], time.time()
     if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
-        return _form(store, pid, form, b, want, known, meta, record, t0, log, render)
+        return _form(store, pid, form, b, want, known, meta, record, t0, log, render, how)
     if b["make"] == "deck" and b["way"] != "same" and not b.get("recipe") and (b.get("dense") or os.environ.get("DECK_STUDIO_DENSE") == "1"):
         from .. import dense_mode                           # the long way: every section and every table of the papers gets a page, packed like the house examples
         p, seed = _held(store, pid, b), _seed(b)
@@ -756,7 +791,14 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(dense_mode.STYLE), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
         suites(store, pid, rid, log, render, ask=_ask(record))
         return rid
-    facts, lines = _facts(store, pid, log, record, skip=skip_f)
+    if b["make"] != "doc" or not how:
+        try:
+            facts, lines = _facts(store, pid, log, record, skip=skip_f)
+        except Err:
+            if not how:
+                raise
+            facts, lines = [], {}                           # nothing but the request was put in: the process is the content
+        papers, facts = facts, facts + (how["facts"] if how else [])
     p = _held(store, pid, b)
     if b["make"] == "deck":
         last = d / "runs" / (b.get("like_run") or "-") / "pages.json"
@@ -771,13 +813,13 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
             seed, look = _seed(b), rc["style"]
         if not like:
             from . import front as FR
-            got = FR.try_deck(d, p, facts, want, _ask(record), b, seed, log)
+            got = FR.try_deck(d, p, papers, want, _ask(record), b, seed, log)
             if got:
                 return _deck(store, pid, got, {"seed": seed, "style": {"pack": got["spec"]["style"]["pack"]}, "lang": b["lang"], "source": "front", "front": got.get("front")}, meta, b["request"], record, t0, log, render)
         from . import front as FR
         if not look:                                        # one design for the whole deck, dealt by the request and the seed
             look = SU.draw(1, seed, want, taste=FR.load_taste().get("suites"))[0]["style"]
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), want, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), look, seed, log, like)
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), look, seed, log, like)
         r["cover"] = look.get("cover")
         if not p.get("look"):
             change_project(store, pid, look=SU.only(look))
@@ -792,9 +834,9 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
         return rid
     if b["make"] == "sheet":
         from . import workbook
-        r = workbook.write(facts, lines, want, known, _ask(record), b["lang"], log)
+        r = workbook.write(facts, lines, ruled, known, _ask(record), b["lang"], log)
         return _file(store, pid, "xlsx", r["xlsx"], r["report"], meta, b["request"], record, t0, log)
-    return _doc(store, pid, b, want, known, meta, record, t0, log, render)
+    return _doc(store, pid, b, ruled, known, meta, record, t0, log, render, how)
 
 
 _PAPER_SKIP = frozenset({
@@ -1044,7 +1086,7 @@ def _form_of(b: dict) -> str:
     return forms.kind_of(b.get("said") or b["request"], b.get("kind") or "")
 
 
-def _form(store, pid, form, b, want, known, meta, record, t0, log, render) -> str:
+def _form(store, pid, form, b, want, known, meta, record, t0, log, render, how=None) -> str:
     """周报, 会议纪要, 学习总结: a fixed form (doc_studio/forms.py). Word and the workbook with the mail table come from one record.
     The head (name, team, supervisor) is remembered on this computer; the plan of the last weekly report of the project is checked off in the next."""
     from doc_studio import forms
@@ -1064,6 +1106,8 @@ def _form(store, pid, form, b, want, known, meta, record, t0, log, render) -> st
         files.append(("plan", ("[上周周报里写的计划，本周逐条核对]" if zh else "[last week's plan as it stood in the last report: check it item by item]") + "\n" + before))
     if known:
         files.append(("known", ("[已知的人和称呼，只用来写对名字和表头，不是本次的内容]" if zh else "[known people and names: only for spelling and the head, not content]") + "\n" + known))
+    if how:                                                 # a report says what happened: the process only gives the right names of roles and papers
+        files.append(("how", KU.text(how)[1]))
     hf = store / "work" / "report-head.json"
     keep = forms.FORMS[form].get("keep") or ()
     heads = [[x["k"], x["v"]] for x in (olds[0]["record"]["info"] if olds else [])] + ((_read(hf, {}) or {}).get(b["lang"]) or [])        # this project's last report first
@@ -1093,7 +1137,7 @@ def fmt_wants_sums(want: str) -> bool:
     return bool(re.search("比|报价|价|预算|成本|费用|推荐|方案|compare|quote|price|budget|cost|option|recommend", want, re.I))
 
 
-def _doc(store, pid, b, want, known, meta, record, t0, log, render) -> str:
+def _doc(store, pid, b, want, known, meta, record, t0, log, render, how=None) -> str:
     """A Word document through the doc studio: its formats, figure check and repair rounds."""
     from doc_studio import formats as F
     from doc_studio import work
@@ -1103,9 +1147,11 @@ def _doc(store, pid, b, want, known, meta, record, t0, log, render) -> str:
     d = _dir(store, "projects", pid)
     skip_f, _ = _leave(b)
     files = same._texts(d, _held(store, pid, b))
-    sums = [f["text"] for f in same.read_facts(store, pid, log, record, skip=skip_f) if f["type"] == "sum"] if fmt_wants_sums(want) else []
+    sums = [f["text"] for f in same.read_facts(store, pid, log, record, skip=skip_f) if f["type"] == "sum"] if fmt_wants_sums(b["request"] if how else want) and same._papers(_held(store, pid, b)) else []
     if sums:
         files = [*files, ("系统算出的数" if b["lang"] == "zh" else "Worked out by the system", "\n".join(sums))]
+    if how:
+        files = [*files, KU.text(how)]
     text = "\n\n".join(f"## {n}\n{t}" for n, t in files)
     fmt = {"weekly-report": "weekly", "minutes": "minutes", "probation": "probation"}.get(b.get("kind") or "") or (g if (g := F.guess(b["request"])) != "learning" or re.search("学习|培训总结|心得|learning|course", b["request"], re.I) else "report")
     o = {"prompt": want + (f"\nRemembered:\n{known}" if known else ""), "format": fmt, "lang": b["lang"], "pack": F.get(fmt).get("pack") or "report-blue", "title": b["title"], "answers": "", "sets": [], "private": [], "files": files, "tables": "", "files_text": text[:60_000], "free": want + "\n" + text, "roles": model.info(studio._settings())["roles"], "project": pid, "store": str(store)}
@@ -1634,8 +1680,15 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         _write(f, {**_read(f), "parent": rid, "wishes": wish, "what": text[:80], "request": b["request"], "brief": r.get("brief"), "told": r.get("told", "")})
         _stamp(store, pid, rid2, b)
         return _tell(store, pid, cid, rid2, "按你说的重新做了一版。", kept=list(kept))
-    facts, lines = _facts(store, pid, log, record, skip=_leave(r.get("brief") or {"without": r.get("without")})[0])
     pages, d = g["pages"], _dir(store, "projects", pid)
+    K = _how_more(store, pid, rd, r, text, g["lang"])
+    try:
+        facts, lines = _facts(store, pid, log, record, skip=_leave(r.get("brief") or {"without": r.get("without")})[0])
+    except Err:
+        if not K:
+            raise
+        facts, lines = [], {}
+    facts = facts + (K["facts"] if K else [])
     todo = [n for n in nums if first <= n <= last]
     do, say = "pages", ""
     if not todo or re.search(r"加一?页|增加|add a? ?(?:page|slide)", text, re.I):
@@ -1712,6 +1765,28 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     if cid:
         _learned(store, pid, cid, out["id"], [text])
     return out
+
+
+def _how_more(store: Path, pid: str, rd: Path, r: dict, text: str, lang: str) -> dict | None:
+    """What this deck has from the knowledge shelf, and what the new wish speaks of on top. Kept beside the deck, so the numbers of the facts stay."""
+    K, p = KU.of_run(rd), _read(_dir(store, "projects", pid) / "project.json")
+    try:
+        new = KU.pick(store, p, text, lang, skip=_how_out(r.get("brief") or r))
+    except Exception:
+        new = None
+    if not new:
+        return K
+    if not K:
+        KU.save(rd, new)
+        return new
+    have = {f["text"] for f in K["facts"]}
+    more = [f for f in new["facts"] if f["text"] not in have]
+    if more:
+        n = max(int(f["id"][1:]) for f in K["facts"])
+        K["facts"] += [{**f, "id": f"K{n + i}"} for i, f in enumerate(more, 1)]
+        K["all"] = K.get("all", K["used"]) + [u for u in new["used"] if u["id"] not in {x["id"] for x in K.get("all", K["used"])}]
+        KU.save(rd, K)
+    return K
 
 
 def _ask_keep(store: Path, pid: str, before: str, after: str, rule: str) -> dict | None:

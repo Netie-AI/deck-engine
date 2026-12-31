@@ -58,7 +58,7 @@ class Choose(BaseModel):
 
 class Leave(BaseModel):
     kind: str = Field(max_length=10)
-    id: str = Field(max_length=12)
+    id: str = Field(max_length=40)
     chat: str = Field("", max_length=12)
 
 
