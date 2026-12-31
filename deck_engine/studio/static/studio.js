@@ -1275,7 +1275,7 @@ function openSettings() {
     conn = { wait: true }; paint();
     try {
       conn = await api(`/api/providers/${pk}/connect`, { body: { base: draft.base, keys: newKeys, proxy: !!draft.proxy } });
-      prov = conn.state; newKeys = {}; draft = structuredClone(prov.providers.find((p) => p.kind === pk));
+      prov = conn.state; if (conn.ok) newKeys = {}; draft = structuredClone(prov.providers.find((p) => p.kind === pk));
       if (conn.ok) toast(`Connected. ${draft.label} writes with ${conn.model}.`);
       await refreshInfo();
     } catch (e) { conn = { ok: false, error: e.message, keys: [], models: [] }; }
@@ -1295,7 +1295,7 @@ function openSettings() {
         conn.keys.map((k) => h("div", { class: "small" }, `${k.slot} key: `, k.error || `${k.models} models`)), (conn.changed || []).map((c) => h("div", { class: "small" }, c)),
         (conn.models || []).length ? h("table", { class: "grid models", style: "margin-top:6px" }, h("tr", {}, ["Model", "For", "Keys", "Now", "Job"].map((t) => h("th", {}, t))),
           conn.models.map((m) => h("tr", {}, h("td", {}, m.id), h("td", {}, TYPES[m.type] + (m.sees ? " + pictures" : "")), h("td", {}, m.keys.join(", ")),
-            h("td", {}, m.up === null ? (m.type === "chat" ? "not asked" : "listed, not called") : m.up ? `${(m.ms / 1000).toFixed(1)} s` : m.why), h("td", {}, conn.ok ? job(m.id) : "")))) : null) : null);
+            h("td", {}, m.up === null ? (m.type === "chat" ? "not asked" : "listed, not called") : m.up ? `${(m.ms / 1000).toFixed(1)} s` : { busy: "busy now", slow: "too slow" }[m.why] || "no answer"), h("td", {}, conn.ok ? job(m.id) : "")))) : null) : null);
   };
   const inp = (v, on, attrs = {}) => h("input", { class: "field", value: v ?? "", oninput: (e) => on(e.target.value), ...attrs });
   const provBox = () => {

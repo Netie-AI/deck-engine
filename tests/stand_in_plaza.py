@@ -5,7 +5,11 @@
 Keys: sk-free, sk-default and sk-max each see their own model list; any other key gets 401. GET /v1/models, GET /api/pricing (the ratios
 are invented), POST /v1/chat/completions with a real usage block. The two questions of a connection test ("ok", the number on a picture)
 are answered here. Everything else: --mail DIR writes DIR/q0001.txt and waits for DIR/a0001.txt, so a person or an agent can be the model;
-without it the answer is 503, never invented text. Invented names and numbers only."""
+without it the answer is 503, never invented text. Invented names and numbers only.
+
+The studio against it, on a clean profile: DECK_STUDIO_PROVIDER=ascend DECK_STUDIO_LLM_BASE_URL=http://127.0.0.1:4390/v1 and
+INTAKE_PROVIDERS=ascend,custom (another address than the plaza's counts as custom). start(trouble="login") sends a sign-in page
+instead of the list; `spent` holds the keys at their limit (429)."""
 from __future__ import annotations
 
 import argparse
@@ -30,6 +34,8 @@ class Plaza(BaseHTTPRequestHandler):
     lock = threading.Lock()
     count = 0
     calls: list[dict] = []
+    trouble = ""
+    spent: set = set()
 
     def log_message(self, *a):
         pass
@@ -46,6 +52,10 @@ class Plaza(BaseHTTPRequestHandler):
         return GROUPS.get((self.headers.get("Authorization") or "").removeprefix("Bearer ").strip())
 
     def do_GET(self):
+        if self.trouble == "login":
+            self.send_response(200)
+            self.end_headers()
+            return self.wfile.write(b"<html>please sign in</html>")
         if self.path == "/api/pricing":
             return self._send(200, {"success": True, "group_ratio": {g[0]: g[1] for g in GROUPS.values()}, "data": [
                 *({"model_name": m, "quota_type": 0, "model_ratio": a, "completion_ratio": b, "enable_groups": [g[0] for g in GROUPS.values() if m in g[2]]} for m, (a, b) in RATIO.items()),
@@ -63,6 +73,8 @@ class Plaza(BaseHTTPRequestHandler):
             return self._send(401, {"error": {"message": "invalid token"}})
         if self.path != "/v1/chat/completions" or body.get("model") not in who[2]:
             return self._send(404, {"error": {"message": "this key has no such model"}})
+        if self.headers["Authorization"].removeprefix("Bearer ") in self.spent:
+            return self._send(429, {"error": {"message": "limit"}})
         said = "\n\n".join(f"[{m.get('role')}]\n" + (m["content"] if isinstance(m.get("content"), str) else "\n".join(p.get("text") or "(picture)" for p in m.get("content") or [])) for m in body.get("messages") or [])
         out = self._probe(body, said) or self._mail(said)
         if out is None:
@@ -112,8 +124,8 @@ class Plaza(BaseHTTPRequestHandler):
         return None
 
 
-def start(port: int = 0, mail: Path | None = None) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), type("P", (Plaza,), {"mail": mail, "count": 0, "calls": []}))
+def start(port: int = 0, mail: Path | None = None, trouble: str = "") -> ThreadingHTTPServer:
+    srv = ThreadingHTTPServer(("127.0.0.1", port), type("P", (Plaza,), {"mail": mail, "count": 0, "calls": [], "trouble": trouble, "spent": set()}))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 

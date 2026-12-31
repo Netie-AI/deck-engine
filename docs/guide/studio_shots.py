@@ -217,11 +217,11 @@ def skills(w):
 
 def connect(w):
     w.size(760)
-    w.at("/#/connect", ".res .go .accent", 1.5)
+    w.at("/#/connect", ".ck .btn.accent", 1.5)
     w.pg.evaluate("document.querySelectorAll('.lines2 input').forEach(x => { x.value = '' }); [...document.querySelectorAll('.res .small, .res p, .lines2 + *')].filter(x => /https?:|\\.com/.test(x.textContent) && !x.querySelector('input')).forEach(x => { x.style.visibility = 'hidden' })")            # an address is the reader's own
     z = w.z
-    w.shot("connect", [m(1, ".lines2 .choice2", z("公司内容只用昇腾", "company content: Ascend only"), area=z("用哪一家", "Provider")), m(2, ".lines2 .fl:nth-child(3) input", z("自己的 key，别给别人", "your own key, never shared"), area=z("免费 key", "Free key")), m(3, ".res .go .accent", z("约 30 秒，看到已连上", "30 seconds, then connected"), "circle", pad=0),
-                       m(4, ".cards3 .tile", z("只读，不会改你的文件", "reads only, changes nothing"), name=z("本机文件夹", "Local folder"))], (X, 0, 1200 - X, 760))
+    w.shot("connect", [m(1, ".ck-row .field", z("自己的 key，别给别人", "your own key, never shared"), area=z("粘贴 key", "Paste the key")), m(2, ".ck .btn.accent", z("粘贴后会自动开始", "starts by itself after a paste"), "circle", pad=0), m(3, ".ck-steps", z("没有 key 就照这三步", "three steps to a key"), area=z("三步", "Three steps")),
+                       m(4, ".more2 > summary", z("外部模型和拿资料的地方", "external models, where papers come from"), area=z("更多", "More"))], (X, 0, 1200 - X, 760))
 
 
 def wait(w):

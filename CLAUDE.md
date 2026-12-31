@@ -318,7 +318,7 @@ and share papers and memory; a loose chat can be moved into one. `brief.py` unde
 has two shelves (person, project) and refuses secrets. Slides come from `studio/pagewise.py` (plan, page by page, proof, arrange, vary) and
 `visuals.py` (families of forms; a swap loses nothing and needs no model). Skills and connectors: docs/SKILLS-CONNECTORS.md.
 The navigation of every page is `static/shell.js` (one line per page, no numbers); the editors' Chinese labels are `static/zh.js`.
-The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
+The first key: `static/connect.js` over `studio/autoconnect.py` (docs/STUDIO.md, Connect). The slide editor is at `/deck/`. After a change run tests/test_work.py, tests/test_visuals.py and look at the pages of two examples.
 
 ## Memory (docs/MEMORY.md is the contract)
 
