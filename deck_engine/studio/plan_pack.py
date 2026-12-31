@@ -4843,7 +4843,7 @@ def default_ask():
         from . import ask_schema
         # wording historically used need plan/title; the schema for title is the wording object
         want = None if need in (None, "plan") else ("wording" if need in ("title", "wording") else need)
-        tokens = {"wording": 24000, "title": 12000, "cards": 16000, "slots": 20000, "actions": 20000,
+        tokens = {"wording": 24000, "title": 12000, "cards": 16000, "slots": 20000, "sort": 28000, "actions": 20000,
                   "headers": 4000, "people": 4000, "facts": 8000, "regions": 4000, "unname": 4000,
                   "table": 12000}.get(want or "", 8000)
         if images:
@@ -4858,222 +4858,65 @@ def default_ask():
 
 
 def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "zh", log=lambda t: None) -> dict:
-    from . import require as RQ
+    """With a model: plan_sort (the model sorts and words, the code measures and proves). Without one: the rules' wording, and the report says so."""
     extracted = extract_docx(docx)
     if not looks_like_plan(extracted):
         raise PlanPackError("this document does not look like a scattered plan")
     if slide_count(template) != 2:
         raise PlanPackError("the template needs 2 slides")
+    return _by_model(docx, template, request, ask, lang, log) if ask is not None else _by_rules(extracted, template, request, lang, log)
+
+
+def _by_model(docx: bytes, template: bytes, request: str, ask, lang: str, log) -> dict:
+    """A model that fails is a run that fails: nothing the rules wrote is ever handed over as its work."""
+    from . import plan_sort
+    from . import same_fidelity as F
     calls: list[dict] = []
-    ask_t = _track_ask(ask, calls)
-    parsed = RQ.parse(request, ask_t)
-    plan, extract_rep = make_plan(extracted, request, ask_t, log)
+    try:
+        got = plan_sort.run(docx, template, request, _track_ask(ask, calls), lang, log)
+    except PlanPackError:
+        raise
+    except (RuntimeError, ValueError) as e:
+        raise PlanPackError(f"the model gave no usable answer: {e}") from e
+    report, pngs = got["report"], raster_pptx(got["pptx"])
+    try:
+        fid = F.compare_pages(raster_pptx(template), pngs, see=None)
+    except Exception as e:
+        fid = {"score": None, "ok": False, "why": str(e)}
+    fails, score = report["fails"], fid.get("score")
+    score = None if score is None else round(max(0.0, min(79.0, float(score) - min(30.0, 3.0 * len(fails))) if fails else float(score)), 1)
+    report.update(kind="plan-pack", request=request, formats=["pptx", "xlsx"], fidelity=fid, score=score, hard=list(fails), pages=[{"n": i + 1} for i in range(len(pngs))],
+                  extract={"extract": "model", "ok": True, "issues": report["open"]}, calls=calls, raw=[{"need": c.get("need"), "raw": c.get("raw"), "ok": not c.get("error"), "error": c.get("error") or ""} for c in calls],
+                  model={"name": _model_name(), "model": "model", "calls": len(calls), "errors": [c["error"] for c in calls if c.get("error")]})
+    plan = {**got["plan"], "items": [{"name": t["name"], "group": t["group"], **s} for t in got["plan"]["things"] for s in t["steps"]], "where": got["spots"]}
+    return {"pptx": got["pptx"], "xlsx": got["xlsx"], "plan": plan, "report": report, "pngs": pngs}
+
+
+def _by_rules(extracted: dict, template: bytes, request: str, lang: str, log) -> dict:
+    plan, extract_rep = make_plan(extracted, request, None, log)
     if not plan["items"]:
         raise PlanPackError("no plan items found in the tables")
-    if ask_t is not None:
-        plan["people"] = _people(extracted, ask_t)
-    tagged_names = [p["name"] for p in plan.get("people") or [] if p.get("name") and p.get("name") != p.get("role")]
-    plan["tagged_names"] = tagged_names
     plan["request"] = request
-    words, model_rep = ask_wording(plan, ask_t, log, request)
-    plan = apply_wording(plan, words)
-    plan = apply_request(plan, request)
-    if parsed.get("named"):
-        plan["steps"] = list(parsed["named"])
-    if parsed.get("xlsx_cols"):
-        plan["xlsx_cols"] = list(parsed["xlsx_cols"])
+    plan = apply_request(apply_wording(plan, fallback_wording(plan)), request)
     plan["actions"] = action_list(plan)
-    if parsed.get("no_names") and ask_t is not None:
-        plan = _rewrite_plan_fields(ask_t, plan, plan.get("people") or [])
-    pptx = fill_deck(template, plan, ask_t, log, request)
-    plan["slides_filled"] = True
-    over = _overflow_slot_ids(pptx, template)
-    if ask_t is not None and (over or _overflow_shape_ids(pptx)):
-        plan["reuse_slots"] = True
-        plan["shorten_slots"] = True
-        plan["overflow_slots"] = over
-        try:
-            pptx = fill_deck(template, plan, ask_t, log, request)
-        except Exception:
-            pass
-        plan["shorten_slots"] = False
-        plan["overflow_slots"] = []
-    pptx = _fit_after_render(pptx, template)
+    pptx = _fit_after_render(fill_deck(template, plan, None, log, request), template)
     xlsx = build_xlsx(plan, lang)
-    if parsed.get("no_names"):
-        try:
-            pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-            xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
-        except Exception:
-            pass
     report = gate(pptx, xlsx, plan, template, request)
-    if any(("overflow" in str(f) or "over capacity" in str(f) or "overlap" in str(f)
-            or "over each other" in str(f)) for f in (report.get("fails") or [])) and ask_t is not None:
-        plan["reuse_slots"] = True
-        plan["shorten_slots"] = True
-        plan["overflow_slots"] = _overflow_slot_ids(pptx, template)
-        pptx = fill_deck(template, plan, ask_t, log, request)
-        pptx = _fit_after_render(pptx, template)
-        if parsed.get("no_names"):
-            pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-        report = gate(pptx, xlsx, plan, template, request)
-        plan["shorten_slots"] = False
-    repaired = False
-    kept_pptx, kept_xlsx, kept_report, kept_plan = pptx, xlsx, report, plan
-    kept_table = list(plan.get("table_rows") or [])
-    kept_slots = dict(plan.get("model_slots") or {})
-    if not report["ok"] and ask_t is not None:
-        plan = dict(plan)
-        plan["reuse_slots"] = True
-        plan["model_slots"] = kept_slots
-        fails_now = [str(f) for f in (report.get("fails") or [])]
-        table_bad = any(("table" in f or "empty" in f or "duplicate" in f or "leftover" in f) for f in fails_now)
-        if table_bad:
-            plan["reuse_table"] = False
-            plan["table_rows"] = []
-        else:
-            plan["reuse_table"] = True
-            plan["table_rows"] = kept_table
-        if any(("section" in f or "region" in f or "quarter" in f) for f in fails_now):
-            plan.pop("step_regions", None)
-        try:
-            pptx = fill_deck(template, plan, ask_t, log, request)
-            pptx = _fit_after_render(pptx, template)
-            xlsx = build_xlsx(plan, lang)
-            if parsed.get("no_names"):
-                pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-                xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
-            report = gate(pptx, xlsx, plan, template, request)
-            model_rep = {**model_rep, "repair": "slots"}
-        except Exception as e:
-            model_rep = {**model_rep, "repair_error": str(e)}
-            pptx, xlsx, report, plan = kept_pptx, kept_xlsx, kept_report, kept_plan
-        before = kept_report.get("score")
-        after = report.get("score")
-        filled_now = sum(1 for row in (plan.get("table_rows") or []) if not _row_empty(row))
-        filled_kept = sum(1 for row in kept_table if not _row_empty(row))
-        worse = after is None or (before is not None and after <= before) or filled_now < filled_kept
-        if worse:
-            pptx, xlsx, report, plan = kept_pptx, kept_xlsx, kept_report, kept_plan
-            repaired = False
-        else:
-            repaired = True
-    targeted = [str(f) for f in (report.get("fails") or [])
-                if "required term" in str(f) or "quarters not dates" in str(f) or "blank proof" in str(f)]
-    if targeted and ask_t is not None:
-        plan = dict(plan)
-        plan["reuse_slots"] = True
-        plan["model_slots"] = dict(plan.get("model_slots") or kept_slots)
-        if any("quarters not dates" in f or "required term" in f for f in targeted):
-            plan["shorten_slots"] = False
-        try:
-            if any("blank proof" in f for f in targeted):
-                plan = _repair_blank_proof(plan, extracted, ask_t, request)
-            pptx = fill_deck(template, plan, ask_t, log, request)
-            pptx = _fit_after_render(pptx, template)
-            xlsx = build_xlsx(plan, lang)
-            if parsed.get("no_names"):
-                pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-                xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
-            report = gate(pptx, xlsx, plan, template, request)
-            model_rep = {**model_rep, "repair": "targeted"}
-        except Exception as e:
-            model_rep = {**model_rep, "repair_error": str(e)}
-    if not report["ok"] and not repaired and ask is None:
-        kept = plan.get("words")
-        plan = apply_wording(build_plan(extracted), kept or fallback_wording(build_plan(extracted)))
-        plan = apply_request(plan, request)
-        plan["source"] = source_text(extracted)
-        plan["actions"] = action_list(plan)
-        pptx = fill_deck(template, plan, ask_t, log, request)
-        pptx = _fit_after_render(pptx, template)
-        xlsx = build_xlsx(plan, lang)
-        if parsed.get("no_names"):
-            pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-            xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
-        report = gate(pptx, xlsx, plan, template, request)
-    if ask_t is not None and any("required term" in str(f) for f in (report.get("fails") or [])):
-        plan = dict(plan)
-        plan["reuse_slots"] = True
-        try:
-            pptx = fill_deck(template, plan, ask_t, log, request)
-            pptx = _fit_after_render(pptx, template)
-            xlsx = build_xlsx(plan, lang)
-            if parsed.get("no_names"):
-                pptx = _scrub_pptx(pptx, tagged_names, plan.get("people"), ask_t)
-                xlsx = _scrub_xlsx(xlsx, tagged_names, plan.get("people"), ask_t)
-            report = gate(pptx, xlsx, plan, template, request)
-        except Exception:
-            pass
-    names = _union_plan_names(plan, _people(extracted, ask_t))
-    tagged_names = list(plan.get("tagged_names") or tagged_names)
-    blob_all = _pptx_all_text(pptx) + "\n" + _xlsx_all_text(xlsx)
-    if parsed.get("no_names") and ask_t is not None and any(n and n in blob_all for n in names):
-        try:
-            pptx = _scrub_pptx(pptx, names, plan.get("people"), ask_t)
-            xlsx = _scrub_xlsx(xlsx, names, plan.get("people"), ask_t)
-        except Exception:
-            pass
-        blob_all = _pptx_all_text(pptx) + "\n" + _xlsx_all_text(xlsx)
-    faults = RQ.check(RQ.pptx_text(pptx) + "\n" + RQ.xlsx_text(xlsx), parsed, names, ["pptx", "xlsx"], allow_dates=True)
-    left = [n for n in names if n and n in blob_all]
-    report["names_left"] = left
-    if parsed.get("no_names"):
-        for n in left:
-            faults.append(f"name {n} is still there")
-        if left:
-            report["ok"] = False
-            report["names_left"] = left
-    if parsed.get("quarters"):
-        for i, page in enumerate(RQ.pptx_pages(pptx), 1):
-            if _quarters_on_slide(page or "", plan):
-                faults.append(f"page {i} quarters not dates")
-    slides = "\n".join(RQ.pptx_pages(pptx))
-    for term in _required_terms(request, plan):
-        if term and term not in slides:
-            faults.append(f"required term {term} missing from slides")
-    if faults:
-        report["ok"] = False
-        report["fails"] = list(dict.fromkeys(list(report.get("fails") or []) + faults))
-        if parsed.get("no_names") and any("name " in str(f) and "still" in str(f) for f in report["fails"]):
-            report["ok"] = False
-        report["require"] = faults
-        report["hard"] = _hard_faults(report["fails"])
-        report["score"] = quality_of((report.get("fidelity") or {}).get("score"), report["fails"])
-        report["quality"] = {"score": report["score"], "hard": report["hard"],
-                             "fidelity": (report.get("fidelity") or {}).get("score")}
-    if ask is not None and extract_rep.get("extract") == "rules-fallback":
-        report["ok"] = False
-        report["fails"] = list(dict.fromkeys(list(report.get("fails") or []) + ["规则回退：模型没有抽出行动清单"]))
-    errors = [c["error"] for c in calls if c.get("error")]
-    raws = []
-    try:
-        from . import kb_fill
-        raws = kb_fill.take_raw()
-    except Exception:
-        raws = []
-    for c in calls:
-        if c.get("raw"):
-            raws.append({"need": c.get("need"), "raw": c.get("raw"), "ok": not c.get("error"), "error": c.get("error") or ""})
-    slots_ok = bool(plan.get("model_slots"))
-    cards_ok = any(c.get("need") == "cards" and not c.get("error") for c in calls) or slots_ok
-    wording_ok = (model_rep.get("model") != "fallback") if ask is not None else False
-    model_rep = {
-        "extract": {"ok": extract_rep.get("ok", extract_rep.get("extract") == "model"),
-                    "extract": extract_rep.get("extract"), "issues": extract_rep.get("issues") or []},
-        "wording": {"ok": wording_ok, "model": model_rep.get("model"), "issues": model_rep.get("issues") or []},
-        "cards": {"ok": cards_ok or ask is None, "calls": sum(1 for c in calls if c.get("need") == "cards")},
-        "slots": {"ok": bool(plan.get("model_slots")) or ask is None,
-                  "calls": sum(1 for c in calls if c.get("need") == "slots")},
-        "repair": {"ok": repaired, "error": model_rep.get("repair_error") or ""},
-        "calls": len(calls),
-        "name": _model_name() if ask is not None else "",
-        "errors": errors,
-        "model": model_rep.get("model"),
-    }
-    report.update(model=model_rep, items=len(plan["items"]), request=request, formats=["pptx", "xlsx"],
-                  calls=calls, extract=extract_rep, raw=raws, model_slots=plan.get("model_slots") or {})
+    report.update(model={"name": "", "model": "fallback", "calls": 0, "errors": []}, items=len(plan["items"]), request=request, formats=["pptx", "xlsx"], calls=[], extract=extract_rep, raw=[])
+    pptx = _names_only(pptx)
     return {"pptx": pptx, "xlsx": xlsx, "plan": plan, "report": report, "pngs": raster_pptx(pptx)}
+
+
+def _names_only(pptx: bytes) -> bytes:
+    """The rules tie slides and workbook by number while they work. A reader sees names, so the numbers come off the finished pages."""
+    from pptx import Presentation
+    prs = Presentation(io.BytesIO(pptx))
+    for slide in prs.slides:
+        for t in slide._element.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}t"):
+            t.text = re.sub(r"(?<![A-Za-z0-9])P\d{2}(?!\d)[ :：、]*", "", t.text or "")
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
 
 
 def extracted_people(extracted: dict) -> list[dict]:
@@ -5193,14 +5036,16 @@ def into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more) ->
         "pages": got["report"].get("pages") or [],
         "calls": got["report"].get("calls") or [],
         "extract": got["report"].get("extract") or {},
-        "model_slots": got["report"].get("model_slots") or {},
+        "open": got["report"].get("open") or [],
+        "off_pages": got["report"].get("off_pages") or [],
+        "skipped": got["report"].get("skipped") or [],
     }
     run_meta = {"at": time.time(), "sample": s.get("name"), "kind": "deck", "ext": "pptx", "request": x.request,
                 "seconds": round(time.time() - t0), "calls": len(got["report"].get("calls") or []),
                 "previews": n, "report": report, "how": "same", "sample_id": x.sample, "lang": lang, **(more or {})}
     S._write(rd / "run.json", run_meta)
     S._write(rd / "plan.json", {"items": [{k: r[k] for k in r if k != "due_raw"} for r in got["plan"]["items"]],
-                                "deadlines": got["plan"]["source_deadlines"]})
+                                "deadlines": got["plan"].get("source_deadlines") or [], "where": got["plan"].get("where") or {}})
     (rd / "record.md").write_text(
         f"# plan pack\n\nrequest: {x.request}\nitems: {report['items']}\nok: {report['ok']}\nfails: {report['fails']}\n",
         "utf-8")

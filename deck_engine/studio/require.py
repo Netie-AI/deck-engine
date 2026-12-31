@@ -17,10 +17,11 @@ DATE = re.compile(
 QUARTER = re.compile(r"Q[1-4]|第?[一二三四1-4]季度|[一二三四]季度", re.I)
 XLSX = re.compile(r"excel|xlsx|工作簿|表格", re.I)
 PPTX = re.compile(r"pptx?|胶片|幻灯|slides?", re.I)
-NO_NAMES = re.compile(r"不(?:要|出现|写|带).{0,8}(?:姓名|人名|名字|名称)|无人名|no names?|without names?", re.I)
+# inside one clause: "do not scatter it. Keep the names" is no ban, and a clause that says keep is none either
+NO_NAMES = re.compile(r"不(?:要|出现|写|带)(?:(?!保留|去掉|删)[^。！？!?；;，,\n]){0,8}?(?:姓名|人名|名字|名称)|无人名|\bno names?\b|without names?", re.I)
 NUM_LINE = re.compile(r"每[一行条页].{0,8}(?:数字|个数|一个数)|a number (?:on|per) (?:every|each) line|number on every line", re.I)
 QUARTERS = re.compile(r"季度|quarters?", re.I)
-STEPS_N = re.compile(r"(\d{1,2}|[一二三四五六七八九十])\s*(?:步|个步骤|个阶段|个支柱|steps?|pillars?)", re.I)
+STEPS_N = re.compile(r"(?<!每)(\d{1,2}|[一二三四五六七八九十])\s*(?:步|个步骤|个阶段|个支柱|steps?|pillars?)", re.I)
 NAMED = re.compile(r"(?:步骤|阶段|支柱|steps?|pillars?)\s*[:：]\s*([^\n。]+)", re.I)
 NAMED_N = re.compile(r"(?:\d{1,2}|[一二三四五六七八九十两])\s*步\s*[:：]\s*([^\n。]+)", re.I)
 COLS = re.compile(r"(?:Excel\s*)?(?:列|columns?)\s*[:：]\s*([^\n。]+)", re.I)

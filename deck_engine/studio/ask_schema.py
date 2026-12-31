@@ -39,6 +39,19 @@ SCHEMAS = {
             "evidence": "", "evidence_quote": "",
         },
     },
+    "sort": {
+        "type": "object",
+        "required": ["things"],
+        "properties": {"title": {"type": "string"}, "goal": {"type": "object"}, "people": {"type": "array"}, "gaps": {"type": "array"},
+                       "things": {"type": "array"}, "skip": {"type": "array"}},
+        "example": {
+            "title": "", "goal": {"text": "", "src": ["L3"]}, "people": [{"name": "", "role": ""}],
+            "gaps": [{"about": "", "now": "", "wanted": "", "src": ["L9"]}],
+            "things": [{"name": "", "group": "", "steps": [
+                {"what": "", "due": "", "date": "", "status": "", "proof": "", "src": ["L12"]}]}],
+            "skip": [{"src": ["L7"], "why": ""}],
+        },
+    },
     "cards": {
         "type": "object",
         "required": ["cards"],
@@ -148,6 +161,8 @@ def schema_of(need: str | None) -> dict | None:
 
 
 def example_of(schema: dict) -> dict:
+    if schema.get("example"):                   # nested answers: the example is the field list, for the prompt and for the reader
+        return schema["example"]
     out = {}
     for key, spec in (schema.get("properties") or {}).items():
         kind = (spec or {}).get("type")
