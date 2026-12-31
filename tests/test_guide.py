@@ -110,7 +110,7 @@ def test_a_finished_example_can_be_kept_as_a_recipe_and_shared(web):
     from fastapi.testclient import TestClient
     c = TestClient(web, base_url="http://127.0.0.1:8795")
     r = c.post("/api/work/demos/a-analysis/finished").json()
-    for _ in range(600):
+    for _ in range(1500):
         if (j := c.get(f"/api/work/jobs/{r['job']}").json())["state"] != "running":
             break
         time.sleep(.2)

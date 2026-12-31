@@ -1344,7 +1344,10 @@ def create_app() -> FastAPI:
             for key in x.keys.values() if kind != "ascend" else ():
                 if key.strip():
                     connections.set_key(model.ENV_FILE, kind, key)
-            return {**autoconnect.discover(STORE, kind, base, proxy), "new": new}
+            got = autoconnect.discover(STORE, kind, base, proxy)
+            if got["ok"]:
+                spend.refresh()                             # so the usage page knows the prices before the first question
+            return {**got, "new": new}
         r = _conn(go)
         return {**r, "state": connections.public(STORE)}
 

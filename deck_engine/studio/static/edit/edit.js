@@ -53,12 +53,13 @@ function hist(only) {
   const m = ed.m, all = [{ n: 0, say: "打开时的样子 | As it was opened", at: null }, ...m.history].reverse();
   ed.side(L("历史", "History"), h("div", { class: "e-hist" }, all.map((s) => h("button", { type: "button", class: s.n > m.now ? "gone" : "", "aria-current": String(s.n === m.now), onclick: () => ed.go(s.n).catch(oops) }, both(s.say), s.at ? h("small", {}, new Date(s.at * 1000).toLocaleTimeString(L("zh-CN", "en-GB"), { hour: "2-digit", minute: "2-digit" }) + (s.by === "model" ? L(" · AI 改的", " · by AI") : "")) : null))));
 }
+const NAMED = () => ({ slides: "PowerPoint", sheet: "Excel", word: "Word", image: L("图片", "pictures") });
 async function start() {
   const { files, kinds } = await api("/api/edit"), exts = Object.values(kinds).flat(), pick = $("#pick");
   const take = async (f) => { if (!f) return; try { const m = await api(`/api/edit?filename=${encodeURIComponent(f.name)}`, "POST", f, true); location.hash = "#/" + m.id; } catch (e) { oops(e); } };
   ed.take = take;
   pick.accept = exts.map((e) => "." + e).join(","); pick.onchange = () => { take(pick.files[0]); pick.value = ""; };
-  const drop = h("button", { type: "button", class: "e-drop", onclick: () => pick.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"), ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); } }, h("b", {}, L("把文件拖到这里，或点一下选；截图可以直接粘贴", "Drop a file here, or click to choose. A screenshot can be pasted")), exts.map((e) => "." + e).join("  "));
+  const drop = h("button", { type: "button", class: "e-drop", onclick: () => pick.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"), ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); } }, h("b", {}, L("把文件拖到这里，或点一下选；截图可以直接粘贴", "Drop a file here, or click to choose. A screenshot can be pasted")), h("span", { title: exts.map((e) => "." + e).join(" ") }, Object.keys(kinds).map((k) => NAMED()[k] || k).join(L("、", ", "))));
   $("#top").replaceChildren(ibtn(EI.back, L("返回", "Back"), () => { location.href = "/"; }), h("span", { class: "name" }, L("自己动手改", "Edit by hand"))); ed.side(null);
   $("#main").replaceChildren(h("div", { class: "e-open" }, h("h1", {}, L("打开一个文件，直接改", "Open a file and change it")), h("p", {}, L("原来的文件不会动，每一步都能撤销。", "The original stays as it is. Every step can be undone.")), drop, h("div", { class: "e-rec" }, files.map((f) => h("a", { href: "#/" + f.id }, f.name, h("small", {}, new Date(f.at * 1000).toLocaleDateString(L("zh-CN", "en-GB"))))))));
 }

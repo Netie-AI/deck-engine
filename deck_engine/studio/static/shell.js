@@ -8,6 +8,7 @@
     ["chat", "/", "New chat", "新对话", I('<path d="M8 3v10M3 8h10"/>')],
     ["projects", "/#/projects", "Projects", "项目", I('<path d="M2 4.5A1.5 1.5 0 013.5 3h3L8 4.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/>')],
     ["knowledge", "/knowledge/", "Knowledge", "知识", I('<path d="M3 13V3.8A1.3 1.3 0 014.3 2.5H13v9H4.3A1.3 1.3 0 003 12.8a1.2 1.2 0 001.3 1H13"/><path d="M5.8 5.5h4.4M5.8 8h3"/>')],
+    ["edit", "/edit/", "Open and change a file", "打开文件直接改", I('<path d="M8.5 13.5h5"/><path d="M10.6 2.9a1.4 1.4 0 012 2L5.4 12.1l-2.9.8.8-2.9z"/>')],
     ["library", "/#/library", "Results and templates", "成果和模板", I('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>')],
     ["play", "/#/play", "Examples and guide", "示例和教程", I('<path d="M8 4.2C6.6 3.2 4.6 2.9 2.2 3v9.4c2.4-.1 4.4.2 5.8 1.2 1.4-1 3.4-1.3 5.8-1.2V3c-2.4-.1-4.4.2-5.8 1.2zM8 4.2v9.4"/>')],
     ["custom", "/#/skills", "Skills, memory, connections", "技能、记忆、连接", I('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>')],

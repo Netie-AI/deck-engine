@@ -283,6 +283,7 @@ def test_a_boss_puts_in_his_keys_on_the_home_page(page):
     pg.wait_for_selector(".ck")
     pg.wait_for_function("document.activeElement.id === 'ck-free'")          # a key typed at once never lands in the talk
     assert pg.locator(".ck-key:visible label b").all_inner_texts() == ["free", "default", "max"] and pg.locator(".ck .badge").inner_text() == "还没连上"
+    pg.click(".ck details summary")                                          # how to get one: a press away, so the boxes and the line to write in stay in sight
     assert pg.locator(".ck-steps a").get_attribute("target") == "_blank" and "建三个 key" in pg.locator(".ck-steps").inner_text()
     pg.evaluate(PASTE, ["free", "sk-free"])
     assert on() == "ck-def"
@@ -299,6 +300,7 @@ def test_a_boss_puts_in_his_keys_on_the_home_page(page):
     assert "找到 5 个模型" in pg.locator(".ck").inner_text() and pg.locator(".ck-list li").count() == 5 and "模型已连上" in pg.locator(".sh-model").inner_text()
     pg.select_option(".ck-found select", "glm-5.2")
     pg.wait_for_function("document.querySelector('.ck-found select option').textContent === '自动挑选' && document.querySelector('.ck-found select').value === 'glm-5.2'", timeout=20000)
+    pg.wait_for_function("fetch('/api/usage').then((r) => r.json()).then((u) => !!u.prices)", timeout=20000)      # the prices come with the connection
     pg.goto(pg.url.split("#")[0] + "#/connect")
     pg.wait_for_selector(".more2")
     assert not pg.locator(".more2").get_attribute("open") and pg.locator(".ck-found select").input_value() == "glm-5.2"
