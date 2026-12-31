@@ -15,7 +15,7 @@ from deck_engine.studio.edit import word_flat as F
 TEXT = """() => [...document.querySelectorAll('.wd p[data-p]')].map((p) => { let s = ''; (function w(n) { for (const c of n.childNodes) {
   if (c.nodeType === 3) s += c.data.replaceAll('\\u200b', ''); else if (c.hasAttribute('data-z') || c.classList.contains('e')) continue; else if (c.dataset.c) s += String.fromCharCode(+c.dataset.c); else w(c); } })(p); return s; })"""
 AT = """([i, o, j, o2]) => { const ps = document.querySelectorAll('.wd p[data-p]'), pt = (p, off) => { let n = 0, hit = null; (function w(x) { for (const c of x.childNodes) { if (hit) return;
-  if (c.nodeType === 3) { const l = c.data.replaceAll('\\u200b', '').length; if (n + l >= off && l) { hit = [c, off - n]; return; } n += l; } else if (c.hasAttribute('data-z') || c.classList.contains('e')) continue; else if (c.dataset.c) n++; else w(c); } })(p); return hit || [p, off ? p.childNodes.length : 0]; };
+  if (c.nodeType === 3) { const l = c.data.replaceAll('\\u200b', '').length; if (n + l >= off && l) { hit = [c, Math.max(0, off - n)]; return; } n += l; } else if (c.hasAttribute('data-z') || c.classList.contains('e')) continue; else if (c.dataset.c) n++; else w(c); } })(p); return hit || [p, off ? p.childNodes.length : 0]; };
   document.querySelector('.wd').focus({ preventScroll: true }); const a = pt(ps[i], o), b = j == null ? a : pt(ps[j], o2); ps[j == null ? i : j].scrollIntoView({ block: 'center' }); getSelection().setBaseAndExtent(a[0], a[1], b[0], b[1]); }"""
 
 
@@ -175,6 +175,14 @@ def test_chinese_input_is_written_when_the_word_is_chosen(pg):
     ime("w", "wen", end="文")
     t = pg.same()
     assert t[i + 1] == "中文"
+    pg.type("x")
+    cdp.send("Input.imeSetComposition", {"text": "sh", "selectionStart": 2, "selectionEnd": 2})
+    pg.g.evaluate("() => ed.on.flush()")                    # the window is left in the middle of a word
+    pg.g.wait_for_timeout(300)
+    assert not any("sh" in t for t in pg.file())
+    cdp.send("Input.insertText", {"text": "是"})
+    pg.g.wait_for_timeout(60)
+    assert pg.same()[i + 1] == "中文x是"
     pg.at(i, 1, i + 1, 1)                                   # an input method over a selection of two paragraphs
     ime("h", "he", end="合")
     pg.same()
@@ -209,6 +217,28 @@ def test_format_undo_and_redo(pg):
     pg.g.get_by_role("button", name=re.compile("^撤销")).click()
     pg.g.wait_for_timeout(300)
     assert pg.same()[i] == t
+
+
+def test_size_font_and_colour_from_the_bar_with_and_without_a_selection(pg):
+    i = pg.find("书签")
+    pg.at(i, 0, i, 3)
+    pg.g.get_by_label("字号").fill("18")
+    pg.key("Enter")
+    pg.g.wait_for_timeout(200)
+    pg.at(i, 0, i, 3)
+    pg.g.get_by_label("字体", exact=True).select_option("黑体")
+    pg.at(i, 0, i, 3)
+    pg.g.get_by_role("button", name="文字颜色").click()
+    pg.g.get_by_role("button", name="#1F5FAE").click()
+    pg.same()
+    pr = next(r for r in F.paragraphs(pg.xml())[i].iter(F.R) if "书签里" in "".join(r.itertext())).find(F.RPR)
+    assert (pr.find(F.q("w:sz")).get(F.VAL), pr.find(F.q("w:rFonts")).get(F.q("w:eastAsia")), pr.find(F.q("w:color")).get(F.VAL)) == ("36", "黑体", "1F5FAE")
+    pg.at(i, 4)
+    pg.g.get_by_label("字号").fill("30")
+    pg.key("Enter")
+    pg.type("大")
+    pg.same()
+    assert [r.find(f"{F.RPR}/{F.q('w:sz')}").get(F.VAL) for r in F.paragraphs(pg.xml())[i].iter(F.R) if "".join(r.itertext()) == "大"] == ["60"]
 
 
 def test_the_style_box_lists_and_the_outline(pg):
@@ -406,5 +436,43 @@ def test_the_phone_layout_and_a_header(serve, chrome):
         p.at(i, 1)
         p.type("手机")
         assert p.same()[i].startswith("负手机责人")
+    finally:
+        p.c.close()
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_random_keys_and_the_page_still_shows_the_file(serve, chrome, seed):
+    import random
+    p, rnd, log = Page(serve, chrome, W.rich()), random.Random(seed), []
+    keys = ["Enter", "Enter", "Backspace", "Backspace", "Delete", "Tab", "Shift+Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowDown", "Home", "End",
+            "Control+b", "Control+i", "Control+Backspace", "Control+Delete", "Control+z", "Control+y", "Control+Alt+2", "Control+e", "Control+x", "Control+v"]
+    try:
+        for n in range(120):
+            k = rnd.random()
+            if k < .12:
+                t = p.dom()
+                i = rnd.randrange(len(t))
+                o = rnd.randint(0, len(t[i].encode("utf-16-le")) // 2)
+                log.append(("at", i, o))
+                p.at(i, o)
+            elif k < .5:
+                s = "".join(rnd.choice("甲乙丙 abc12，") for _ in range(rnd.randint(1, 6)))
+                log.append(s)
+                p.type(s)
+            else:
+                s = rnd.choice(keys)
+                log.append(s)
+                p.key(s)
+                if s.startswith("Control+") and s[-1] in "zye2v":
+                    p.g.wait_for_timeout(200)
+            if n % 10 == 9:
+                try:
+                    p.same()
+                except AssertionError:
+                    a, b = p.dom(), p.file()
+                    raise AssertionError((seed, n, log[-14:], p.errs, p.g.locator(".e-toast").all_inner_texts(), [(x, y) for x, y in zip(a, b) if x != y][:3], len(a), len(b))) from None
+        assert len(edit.path(p.store, p.m["id"])[1]["steps"]) > 12, "the keys did something"
+        with F.Doc(p.path()) as d:
+            assert len(d.body.xpath("//w:fldChar[@w:fldCharType='begin']", namespaces=F.NS)) == len(d.body.xpath("//w:fldChar[@w:fldCharType='end']", namespaces=F.NS))
     finally:
         p.c.close()

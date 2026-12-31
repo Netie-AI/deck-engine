@@ -98,7 +98,7 @@ edKind("word", (ed, main) => {
   function sections() {
     root.replaceChildren(); known = []; let k = 0; gapKey = "";
     V.secs.forEach((s, i) => {
-      const box = h("section", { class: "sec" + (i && s.type !== "continuous" ? " on" : ""), style: `width:${s.w}pt;padding:0 ${s.mr}pt 0 ${s.ml}pt` });
+      const box = h("section", { class: "sec" + (i ? (s.type === "continuous" ? " cont" : " on") : "") + (V.secs[i + 1] && V.secs[i + 1].type === "continuous" ? " more" : ""), style: `width:${s.w}pt;padding:0 ${s.mr}pt 0 ${s.ml}pt` });
       let html = "", n = 0;
       for (; k < V.blocks.length && V.blocks[k].s === i; k++, n++) html += V.blocks[k].h;
       const into = s.cols > 1 ? h("div", { class: "cols", style: `column-count:${s.cols};column-gap:${s.gap}pt` }) : box;
@@ -523,7 +523,7 @@ edKind("word", (ed, main) => {
   const spots = (s) => { const all = ps(), r = []; for (let i = s.i; i <= s.j; i++) { const a = i === s.i ? s.a.o : 0, b = i === s.j ? s.b.o : text(all[i]).length; if (b > a) r.push([i, a, b]); } return r; };
   function mark(set, s = sel()) {
     if (!s || locked) return;
-    if (s.flat) { pend = { ...(pend || {}), ...set }; state(); root.focus({ preventScroll: true }); return; }
+    if (s.flat) { root.focus({ preventScroll: true }); select(ps()[s.i], s.a.o); keepSel = sel(); pend = { ...(pend || {}), ...set }; state(); return; }
     flush(); const r = spots(s); if (!r.length) return; send({ do: "mark", r, set });
     const all = ps();
     if (!set.clear) for (const [i, a, b] of r) {
@@ -566,7 +566,7 @@ edKind("word", (ed, main) => {
   function toolbar() {
     T.style = h("select", { class: "style", title: L("样式", "Style"), "aria-label": L("样式", "Style"), onchange: () => para({ style: T.style.value }) });
     T.font = h("select", { class: "font", title: L("字体", "Font"), "aria-label": L("字体", "Font"), onchange: () => mark({ font: T.font.value }, keepSel) });
-    T.size = h("input", { class: "size", inputmode: "decimal", list: "wd-sizes", title: L("字号", "Size"), "aria-label": L("字号", "Size"), onchange: () => { const v = parseFloat(T.size.value); if (v > 0) mark({ size: v }, keepSel); }, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); T.size.blur(); root.focus({ preventScroll: true }); } } });
+    T.size = h("input", { class: "size", inputmode: "decimal", list: "wd-sizes", title: L("字号", "Size"), "aria-label": L("字号", "Size"), onchange: () => { const v = parseFloat(T.size.value); if (v > 0) mark({ size: v }, keepSel); }, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); T.size.blur(); } } });
     T.b = b(I.bold, L("加粗 Ctrl+B", "Bold Ctrl+B"), () => toggle("b")); T.i = b(I.it, L("斜体 Ctrl+I", "Italic Ctrl+I"), () => toggle("i")); T.u = b(I.un, L("下划线 Ctrl+U", "Underline Ctrl+U"), () => toggle("u")); T.s = b(I.st, L("删除线", "Strikethrough"), () => toggle("s"));
     const swatch = (list, fn, none) => [h("div", { class: "sw" }, list.map(([c, v, n]) => h("button", { type: "button", style: "background:" + c, title: n || c, "aria-label": n || c, onclick: () => { unpop(); fn(v); } }))), item(none, () => fn(null))];
     T.color = menu('<span class="col"><b style="font-size:14px">A</b><i class="ink" style="background:#C00000"></i></span>', L("文字颜色", "Text colour"), () => [...swatch(COL.map((c) => [c, c]), (v) => mark({ color: v }, keepSel), L("自动", "Automatic"))]);
@@ -662,13 +662,15 @@ edKind("word", (ed, main) => {
   function pickPic(fn) { const i = h("input", { type: "file", accept: "image/*" }); i.onchange = () => i.files[0] && fn(i.files[0]); i.click(); }
   async function addPic(f) { const s = sel() || keepSel; if (!s) return; if (f.size > 30e6) return toast(L("图片超过 30 MB", "The picture is larger than 30 MB"), true); const d = await file64(f); hard({ do: "pic", p: s.i, at: s.a.o, data: d, alt: "" }, () => caret(s.i, s.a.o + 1)); }
   function unpick() { if (picked) { picked.box.remove(); picked = null; } if (popped && popped._pic) unpop(); }
+  /** Where a picture is in the string; one that text runs round is drawn in front of the paragraph and has a mark at its place. */
+  const spot = (p, ob) => { const n = ob.dataset.m ? p.querySelectorAll(".obm")[+ob.dataset.m] : ob; return offsetOf(p, n.parentNode, [...n.parentNode.childNodes].indexOf(n)); };
   function pick(ob) {
-    unpick(); const p = pOf(ob); if (!p) return; const i = idx(p), at = offsetOf(p, ob.parentNode, [...ob.parentNode.childNodes].indexOf(ob)), knob = h("b", { title: L("拖动改大小", "Drag to resize") }), box = h("div", { class: "wd-pick" }, knob); scroll.append(box); picked = { box, ob, i, at };
+    unpick(); const p = pOf(ob); if (!p) return; const i = idx(p), at = spot(p, ob), knob = h("b", { title: L("拖动改大小", "Drag to resize") }), box = h("div", { class: "wd-pick" }, knob); scroll.append(box); picked = { box, ob, i, at };
     const put = () => { const r = ob.getBoundingClientRect(), v = scroll.getBoundingClientRect(); Object.assign(box.style, { left: r.left - v.left + scroll.scrollLeft - 2 + "px", top: r.top - v.top + scroll.scrollTop - 2 + "px", width: r.width + "px", height: r.height + "px" }); }; put();
     const img = ob.querySelector("img"), W = +ob.dataset.w, H = +ob.dataset.h;
     knob.onpointerdown = (e) => { e.preventDefault(); knob.setPointerCapture(e.pointerId); let w = W; knob.onpointermove = (ev) => { w = Math.max(12, W + (ev.clientX - e.clientX) / (zoom * PT)); const hh = w * H / W; ob.style.width = w + "pt"; img.style.width = w + "pt"; img.style.height = hh + "pt"; put(); }; knob.onpointerup = () => { knob.onpointermove = null; unpick(); if (Math.abs(w - W) > 1) hard({ do: "picset", p: i, at, w: Math.round(w * 10) / 10, h: Math.round(w * H / W * 10) / 10 }); }; };
     const alt = h("input", { value: img ? img.alt : "", placeholder: L("图片说明（读屏软件会念）", "Description, read aloud by screen readers"), "aria-label": L("图片说明", "Description") });
-    const n = pop(ob, item(L("换一张图片", "Replace the picture"), () => pickPic(async (f) => hard({ do: "picset", p: i, at, data: await file64(f) }))), item(L("居中", "Centre"), () => { select(p, at); para({ align: "center" }); }), item(L("靠左", "Left"), () => { select(p, at); para({ align: "left" }); }), item(L("原来一半大", "Half the size"), () => hard({ do: "picset", p: i, at, w: W / 2, h: H / 2 })), h("form", { onsubmit: (e) => { e.preventDefault(); unpop(); unpick(); hard({ do: "picset", p: i, at, alt: alt.value }); } }, alt, h("button", { class: "btn sm" }, L("存", "Save"))), item(L("删除图片", "Delete the picture"), () => { unpick(); cut1(p, at, at + 1); }, "Delete")); n._pic = true; const r = ob.getBoundingClientRect(); if (r.right + 16 + n.offsetWidth < innerWidth) { n.style.left = r.right + 14 + "px"; n.style.top = Math.max(8, Math.min(r.top, innerHeight - n.offsetHeight - 8)) + "px"; } select(p, at, p, at + 1);
+    const n = pop(ob, item(L("换一张图片", "Replace the picture"), () => pickPic(async (f) => hard({ do: "picset", p: i, at, data: await file64(f) }))), item(L("居中", "Centre"), () => { select(p, at); para({ align: "center" }); }), item(L("靠左", "Left"), () => { select(p, at); para({ align: "left" }); }), item(L("原来一半大", "Half the size"), () => hard({ do: "picset", p: i, at, w: W / 2, h: H / 2 })), h("form", { onsubmit: (e) => { e.preventDefault(); unpop(); unpick(); hard({ do: "picset", p: i, at, alt: alt.value }); } }, alt, h("button", { class: "btn sm" }, L("存", "Save"))), item(L("删除图片", "Delete the picture"), () => { unpick(); if (ob.dataset.m) ob.remove(); cut1(p, at, at + 1); }, "Delete")); n._pic = true; const r = ob.getBoundingClientRect(); if (r.right + 16 + n.offsetWidth < innerWidth) { n.style.left = r.right + 14 + "px"; n.style.top = Math.max(8, Math.min(r.top, innerHeight - n.offsetHeight - 8)) + "px"; } select(p, at, p, at + 1);
   }
   root.addEventListener("click", (e) => {
     const ob = e.target.closest(".ob[data-w]"); if (ob) return pick(ob); unpick();
@@ -738,7 +740,7 @@ edKind("word", (ed, main) => {
       try {
         if (!whole) { const r = await post({ a: [fromHere[0], fromHere[1]], b: [fromHere[2], fromHere[3]] }); if (r.ask) return question(r); halt.remove(); if (r.show && !r.steps) cards.append(h("div", { class: "wd-card" }, h("div", { html: preview(r.show) }), h("div", { class: "bad" }, bi(r.bad)))); else if (r.steps) { list.push({ steps: r.steps, on: true }); cards.append(h("div", { class: "wd-card" }, r.show ? h("div", { html: preview(r.show) }) : null, r.bad ? h("div", { class: "warn" }, bi(r.bad)) : null, r.keeps ? h("small", {}, L("表格会加在这段文字下面，原文留着", "The table goes below the text, the text stays")) : null)); } else r.changes.forEach(add); }
         else { let from = 0, n = 0; const all = ps().length; while (from != null && !stop) { say.textContent = L(`AI 在改，看到第 ${from + 1} / ${all} 段`, `AI is working, paragraph ${from + 1} of ${all}`); const r = await post({ from }); if (r.ask && !n) return question(r); (r.changes || []).forEach(add); from = r.next; n++; } halt.remove(); }
-        const good = list.filter((x) => x.on !== null).length; say.textContent = list.length ? L(`${good} 处可以改，看过再用`, `${good} changes. Look, then use them`) : L("没有要改的地方", "Nothing to change");
+        const good = list.filter((x) => x.on !== null).length; say.textContent = list.length && !good ? L("这次的答案改了数字，不能用。再按一次「改」，或换个说法", "This answer changed figures, so it cannot be used. Press Go again or say it in other words") : list.length ? L(`${good} 处可以改，看过再用`, `${good} changes. Look, then use them`) : L("没有要改的地方", "Nothing to change");
         if (good) res.append(h("div", { class: "row" }, h("button", { class: "btn sm accent", onclick: use }, L("用上选中的", "Use the ticked ones")), h("button", { class: "btn sm", onclick: () => res.replaceChildren() }, L("不要", "Discard"))));
       } catch (e) { res.replaceChildren(h("p", { class: "bad" }, e.message)); } finally { go.disabled = false; }
       function question(r) { res.replaceChildren(h("p", {}, r.ask), h("div", { class: "wd-chips" }, (r.choices || []).map((c) => h("button", { type: "button", onclick: () => ask(c) }, c)))); }
@@ -766,7 +768,7 @@ edKind("word", (ed, main) => {
     if (locked && (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete" || e.key === "Tab")) return true;
     if (e.key === "Tab" && !c && !e.altKey) return tabKey(e.shiftKey);
     if (e.key === "Escape") { bar.querySelector("button").focus(); return true; }
-    if (picked && (e.key === "Delete" || e.key === "Backspace")) { const { ob } = picked, p = pOf(ob); const at = offsetOf(p, ob.parentNode, [...ob.parentNode.childNodes].indexOf(ob)); unpick(); cut1(p, at, at + 1); return true; }
+    if (picked && (e.key === "Delete" || e.key === "Backspace")) { const { ob } = picked, p = pOf(ob); const at = spot(p, ob); unpick(); if (ob.dataset.m) ob.remove(); cut1(p, at, at + 1); return true; }
     if (e.altKey && c && /^Digit[0-3]$/.test(e.code)) { const n = +e.code[5]; para({ style: n ? `heading ${n}` : (V.styles.find((s) => s.default) || {}).id }); return true; }
     if (!c || e.altKey) return false;
     if (k === "z") { undo(e.shiftKey ? 1 : -1); return true; } if (k === "y") { undo(1); return true; }

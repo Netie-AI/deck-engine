@@ -64,6 +64,15 @@ def _out(b) -> float:
     return b[1] + float(b[0].partition("pt")[0]) if b else 0.0
 
 
+def dark(c: str | None) -> bool:
+    """On such a ground Word writes automatic text white."""
+    if not c or len(c) != 7:
+        return False
+    v = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    v = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in v]
+    return .2126 * v[0] + .7152 * v[1] + .0722 * v[2] <= .18
+
+
 def attr(s) -> str:
     return escape(str(s), quote=True)
 
@@ -378,7 +387,7 @@ class Styles:
 
     def rcss(self, r: dict, full: bool = True) -> dict[str, str]:
         sz = r.get("sz", 10)
-        o = {"font-family": self.family(r), "font-size": f"{sz:g}pt", "color": r.get("color") or "#000", "font-weight": "700" if r.get("b") else "400",
+        o = {"font-family": self.family(r), "font-size": f"{sz:g}pt", "color": r.get("color") or ("#fff" if dark(r.get("hi") or r.get("shd")) else r.get("auto")) or "#000", "font-weight": "700" if r.get("b") else "400",
              "font-style": "italic" if r.get("i") else "normal", "letter-spacing": f"{r['ls']:g}pt" if r.get("ls") else "normal"}
         if full:
             dec = [w for w, on in (("underline", r.get("u") and r["u"] != "none"), ("line-through", r.get("strike") or r.get("dstrike"))) if on]
@@ -443,7 +452,7 @@ class View:
     def text(self, p, ps: str | None, extra: tuple) -> tuple[str, dict]:
         """The inside of a paragraph and what is known of it: biggest size, breaks, the class for text in an empty one."""
         out, info, last = [], {"sz": 0.0, "tall": 0.0, "lead": False, "tab": False}, None
-        xs = F.pieces(p)
+        xs, head = F.pieces(p), []
         seen = False
         for k, x in enumerate(xs):
             if x.kind == "zero":
@@ -515,10 +524,13 @@ class View:
                 h = f'<span data-c="65532" class="math" contenteditable="false"><math>{"".join(mathml(m) for m in (x.el if x.el.tag.endswith("Para") else [x.el]))}</math></span>'
             else:
                 h = self.obj(x)
+                if "float:" in h[:200] and any(y.text for y in xs[:k] if y.kind not in ("zero", "dead")):       # the text runs beside it from the first line on: drawn in front, its place in the text is a mark
+                    head.append(h.replace('data-c="65532" class="ob"', f'data-z data-m="{len(head)}" class="ob"', 1))
+                    h = '<span data-c="65532" class="obm" contenteditable="false"></span>'
             if (k + 1 == len(xs) or all(y.kind == "zero" for y in xs[k + 1:]) or xs[k + 1].kind not in ("t",)) and x.kind != "br":
                 h += "\u200b"                          # a place for the caret after a thing that is not text
             out.append(open_ + h + close)
-        body = "".join(out)
+        body = "".join(head + out)
         if not seen or (xs and [y for y in xs if y.kind not in ("zero", "dead")][-1:] and [y for y in xs if y.kind not in ("zero", "dead")][-1].kind == "br"):
             body += '<br class="e">'
         return body, info
@@ -795,6 +807,7 @@ class View:
                 s["padding"] = " ".join(f"{m.get(k, 0):g}pt" for k in ("top", "right", "bottom", "left"))
                 if bg:
                     s["background"] = bg
+                    rr.update({"auto": "#fff"} if dark(bg) else {})
                 va = _val(tcp, "vAlign") if tcp is not None else None
                 s["vertical-align"] = {"center": "middle", "bottom": "bottom"}.get(va or "", "top")
                 if tcp is not None and (_val(tcp, "textDirection") or "").startswith(("tbRl", "btLr")):

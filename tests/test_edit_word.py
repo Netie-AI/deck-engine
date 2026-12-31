@@ -659,3 +659,27 @@ def test_without_a_model_the_editor_says_so(web, blob, monkeypatch):
     m = web.post("/api/edit?filename=a.docx", content=blob).json()
     r = web.post(f"/api/edit/{m['id']}/word/say", json={"wish": "更短", "a": [3, 0], "b": [3, 2]})
     assert r.status_code == 422 and "首页" in r.json()["detail"]["error"]
+
+
+def test_a_picture_with_text_round_it_is_drawn_in_front_and_counted_once(tmp_path):
+    d = Document()
+    p = d.add_paragraph("前面的字")
+    p.add_run().add_picture(io.BytesIO(W.png()), width=2000000)
+    x = p._p.find(f".//{F.q('wp:inline')}")
+    x.tag = F.q("wp:anchor")
+    x.insert(1, etree.fromstring(f'<wp:wrapSquare xmlns:wp="{NS["wp"]}" wrapText="bothSides"/>'))
+    b = io.BytesIO()
+    d.save(b)
+    f = File(tmp_path, b.getvalue())
+    h = f.view()["blocks"][0]["h"]
+    assert h.index("<img") < h.index("前面的字") and shown(f.view()) == f.texts() == ["前面的字" + F.OBJ]
+
+
+def test_automatic_text_is_white_on_a_dark_cell(doc):
+    i = doc.texts().index("区域")
+    doc.step(do="table", p=i, op="fill", color="#1F4E79")
+    doc.step(do="table", p=i + 1, op="fill", color="#FFF2CC")
+    v = doc.view()
+    h = "".join(b["h"] for b in v["blocks"])
+    look = lambda n: v["css"].split("." + re.search(rf'<p data-p="{n}" class="(\w+)', h)[1] + "{")[1].split("}")[0]           # noqa: E731
+    assert "color:#fff" in look(i) and "color:#000" in look(i + 1)

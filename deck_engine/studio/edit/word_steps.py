@@ -19,7 +19,7 @@ from lxml import etree
 from . import EditError
 from . import word_flat as F
 from . import word_view as V
-from .word_flat import INS, LINK, NS, PPR, RPR, SDTC, SECT, TBL, TC, TR, VAL, P, R, cut, drop_prop, el, flat, prop_box, put, put_prop, q, text_of
+from .word_flat import INS, LINK, NS, PPR, RPR, SDTC, SECT, TBL, TC, P, R, cut, drop_prop, el, flat, prop_box, put, put_prop, q, text_of
 
 HEX = re.compile(r"^#?([0-9a-fA-F]{6})$")
 COMMENTS = "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"
