@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import tempfile
 from pathlib import Path
@@ -126,7 +127,7 @@ def default_ask():
     return ask
 
 
-BOX = (("is empty in", "这一列有一半以上是空的"), ("too long", "字太多"), ("lines, there is room", "字放不下"), ("lines too many", "表格太高"), ("past the page", "表格超出页面"), ("printed over", "字压着字"), (" needs ", "字比框高"), ("pt wide", "字比框宽"),
+BOX = (("is empty in", "这一列有一半以上是空的"), ("too long", "字太多"), ("lines, there is room", "字放不下"), ("one line of", "字比框宽"), ("lines too many", "表格太高"), ("past the page", "表格超出页面"), ("printed over", "字压着字"), (" needs ", "字比框高"), ("pt wide", "字比框宽"),
        ("is a code", "写了编号，没写名字"), ("the request wants quarters", "写了日期，没写季度"), ("is not in the facts", "有个数字在计划里找不到"), ("empty", "有空框"), ("says the same", "和另一张卡片说的一样"),
        ("same name as card", "两张卡片同名"), ("not about", "内容和标题对不上"), ("does not say so", "没写是哪件事"), ("wants none", "出现了人名"), ("of the sample", "还留着样例的字"),
        ("is printed as words", "写出了排版符号"), ("cannot be read", "字和底色分不开"), ("pulled together", "字挤在一起"), ("pt apart", "行挤在一起"), ("closer than", "行挤在一起"))
@@ -211,7 +212,7 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
     kept = [t for p in deck.val for i, v in p["slots"].items() if v == {"keep": True} for t in s2.slots[i].was] + [c for p in deck.val for i, v in p["slots"].items() if isinstance(v, list) for r in v if r.get("keep") for c in s2.slots[i].was[r["like"]]["c"]]
     texts = {i: x["text"] for i, x in lines.items()}
     lost = DL.check(was, kept, deck.val, pptx, texts, list(s2.frame.values()))["lost"]
-    main = [n for n in (lay or {}).get("main", []) if n in names]
+    main = [n for n in (lay or {}).get("main", []) if n in names][:2]
     ed = {"steps": [], "open": [], "rounds": 0}
     if any(not f["words"] for f in G.spills(pptx, own)):
         pptx = G.settle(pptx)
@@ -230,7 +231,9 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
                 pptx, why = plan_stage.add_page(pptx, stages, got, names, whole, request, ask, lang, log)
         except (RuntimeError, ValueError) as e:
             why = str(e)[:120]
-        if why:
+        if why and one_more and slide_count(pptx) > len(deck.val):      # the page is there, something was taken off it
+            open_.append(why)
+        elif why:
             open_.append(f"按阶段的部分没有做完：{why}" if zh else f"the part by stages is not finished: {why}")
     elif staged:
         open_.append("按阶段需要先连上模型" if zh else "stages need a model")
@@ -269,24 +272,33 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
 
 
 def raster_pptx(blob: bytes) -> list[bytes]:
-    """A PNG of every page, when Office or LibreOffice is there. LibreOffice 24 draws words of a page on top of each other after it has drawn another page with
-    the same letters in another size (the file is right, the page alone is right), so there every page is a file of its own."""
+    """A PNG of every page, when Office or LibreOffice is there. LibreOffice draws each page as a picture itself: in the PDF that LibreOffice 24 writes, letters of clean Chinese
+    text stand on top of each other here and there, while its own picture of the same page is right."""
+    import subprocess
     import sys
 
     from . import refs
-    n = 1 if sys.platform == "win32" else slide_count(blob)
-    out = []
+    n, exe = slide_count(blob), refs.soffice()
     with tempfile.TemporaryDirectory() as tmp:
-        for i in range(n):
-            src, to = Path(tmp) / f"d{i}.pptx", Path(tmp) / f"p{i}"
-            src.write_bytes(blob if n == 1 else _alone(blob, i))
-            to.mkdir()
+        t = Path(tmp)
+        if sys.platform == "win32" or not exe:
+            (t / "d.pptx").write_bytes(blob)
             try:
-                got = refs.render_pptx(src, to, 8)
+                refs.render_pptx(t / "d.pptx", t, 8)
             except Exception:
-                got = 0
-            out += [(to / f"{k:02d}.png").read_bytes() for k in range(1, got + 1) if (to / f"{k:02d}.png").is_file()]
-    return out if n == 1 or len(out) == n else []
+                return []
+            return [(t / f"{i:02d}.png").read_bytes() for i in range(1, n + 1) if (t / f"{i:02d}.png").is_file()]
+        if os.environ.get("DECK_STUDIO_PPT_RENDER", "1") == "0":
+            return []
+        files = [t / f"p{i}.pptx" for i in range(min(n, 8))]
+        for i, f in enumerate(files):
+            f.write_bytes(_alone(blob, i))
+        try:                                                # the picture filter draws the first page of a file, so every page is a file
+            subprocess.run([exe, f"-env:UserInstallation={(t / 'profile').resolve().as_uri()}", "--headless", "--norestore", "--convert-to", "png", "--outdir", str(t), *map(str, files)], capture_output=True, timeout=300, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        out = [f.with_suffix(".png") for f in files]
+        return [f.read_bytes() for f in out] if all(f.is_file() for f in out) else []
 
 
 def _alone(blob: bytes, page: int) -> bytes:

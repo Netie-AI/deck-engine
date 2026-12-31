@@ -8,7 +8,7 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.util import Pt
 
-from deck_engine.studio import deck_like, page_flaws, plan_pack, same_hand
+from deck_engine.studio import deck_like, page_flaws, plan_pack, plan_pages, same_hand
 
 A = deck_like.A
 
@@ -108,3 +108,53 @@ def test_a_small_label_keeps_its_middle_and_its_size():
     out = Presentation(io.BytesIO(deck_like.build(d, val, {}, "zh", {}))).slides[0]
     got = [(x.text_frame.text, x.text_frame._txBody.find(A + "bodyPr").get("anchor"), x.text_frame.paragraphs[0].runs[0].font.size.pt) for x in out.shapes if x.has_text_frame and x.text_frame.text]
     assert got == [("新的说法", "ctr", 10.5)] * 3
+
+
+def test_a_covered_cell_that_stands_on_its_own_again_shows_no_hidden_colour():
+    def merged(box, t) -> None:
+        t.cell(1, 0).merge(t.cell(2, 0))
+        dark(box, t)
+    prs = Presentation(io.BytesIO(deck(merged)))
+    t = next(x for x in prs.slides[0].shapes if x.has_table).table
+    t.rows[2]._tr.getparent().remove(t.rows[1]._tr)        # the row with the seen half of the cell is not used
+    t.cell(1, 0).text = "浇水"
+    deck_like._spans(t)
+    b = io.BytesIO()
+    prs.save(b)
+    assert page_flaws.flaws(b.getvalue()) == []
+
+
+def test_a_new_page_holds_every_line_it_was_given():
+    """The words of a table with a bold word in them were the pattern for the new page: a row through all columns lost its second half."""
+    def bold(box, t) -> None:
+        r = t.cell(1, 1).text_frame.paragraphs[0].add_run()
+        r.text, r.font.size = "上旬", Pt(12)
+    d = same_hand.Hand(deck(bold), wish="加一页")
+    five = [f"花园{q}：继续跟" for q in "甲乙丙丁戊"]
+    same_hand.call(d, "page", {"page": 1, "do": "add", "title": "花园计划", "columns": ["春", "夏"], "rows": [{"name": "种", "cells": ["河东：种树", "河西：修路"]}, {"name": "一直", "cells": ["\n".join(five)]}]})
+    said = "".join(deck_like._words(d.blob))
+    assert all(q in said for q in [*five, "河东：种树", "河西：修路"])
+    third = next(x for x in Presentation(io.BytesIO(d.blob)).slides[1].shapes if x.has_table).table
+    assert third.cell(1, 1).text_frame.paragraphs[0].runs[0].font.bold and not third.cell(1, 1).text_frame.paragraphs[0].runs[1].font.bold
+
+
+def test_pages_are_drawn_one_by_one():
+    from deck_engine.studio import refs
+    if not refs.soffice():
+        pytest.skip("LibreOffice is not here")
+    prs = Presentation(io.BytesIO(deck()))
+    prs.slides.add_slide(prs.slide_layouts[6])
+    b = io.BytesIO()
+    prs.save(b)
+    pics = plan_pack.raster_pptx(b.getvalue())
+    assert len(pics) == 2 and all(p.startswith(b"\x89PNG") for p in pics) and len(pics[0]) > len(pics[1])
+
+
+def test_a_table_gives_back_air_before_it_loses_a_line():
+    def tall(box, t) -> None:
+        for r in t.rows:
+            r.height = Pt(110)
+    was = deck(tall)
+    assert any(not f["words"] for f in plan_pages.spills(was))
+    blob, cut = plan_pages.trim(was)
+    assert cut == [] and deck_like._words(blob) == deck_like._words(was) and plan_pages.spills(blob) == []

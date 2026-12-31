@@ -473,6 +473,7 @@ def test_a_layout_is_measured_against_the_plan_and_the_page(change, why):
     y = {"lanes": [{"name": "一", "things": ["甲", "乙", "丙"]}, {"name": "二", "things": ["丁", "戊", "己"]}], "rows": [{"label": "做", "says": "?"}] * 3, "boxes": [], "main": ["甲"], "columns": [],
          "table": [{"group": "组", "rows": [{"kind": "类", "things": ["甲", "乙"]}]}]}
     assert plan_pages.layout_faults(y, shape, things) == []
+    assert "a word of the sample" in "; ".join(plan_pages.layout_faults(y, shape, things, [lambda t: "a word of the sample" if t == "二" else ""]))
     change(y)
     assert why in "; ".join(plan_pages.layout_faults(y, shape, things))
 
@@ -650,6 +651,114 @@ def test_a_stray_cell_on_the_page_by_time_is_asked_about_once_and_the_page_still
     finally:
         plan_stage.stray = was
     assert got["report"]["pages"] == 3 and sum(need == "timepage" for need, _ in w.asked) == 2
+
+
+def by_time():
+    """An invented plan of two things in two stages: the course goes on into the second, its open step without a date was put into the first."""
+    import datetime as dt
+    step = lambda what, date="", status="todo", proof="": {"what": what, "due": date, "date": date, "status": status, "proof": proof, "src": []}      # noqa: E731
+    things = [{"name": "养花课", "group": "学习", "steps": [step("学完养花课的 40 门课"), step("浇水 6 门学完", "2027-02-10"), step("全部实验课通过", "2027-04-09"), step("每天记一页笔记")]},
+              {"name": "河东花园", "group": "客户", "steps": [step("量好土地", "2026-12-20", "done"), step("种完 30 棵树", "2027-04-01")]}]
+    day = dt.date.fromisoformat
+    got = {"stages": [{"name": "阶段一", "about": "", "from": day("2026-12-01"), "to": day("2027-02-28")}, {"name": "阶段二", "about": "", "from": day("2027-03-01"), "to": day("2027-04-30")}],
+           "along": {"name": "全程", "about": "", "things": []}, "undated": [{"thing": "养花课", "what": s, "stage": "阶段一"} for s in ("学完养花课的 40 门课", "每天记一页笔记")], "rows": []}
+    return got, things
+
+
+@pytest.mark.parametrize(("line", "stage", "wrong"), [
+    ("养花课：40 门课全部学完", 0, True), ("养花课：全部实验课通过", 0, True), ("河东花园：30 棵树种完，完成", 0, True), ("养花课：浇水 6 门学完", 0, False), ("养花课：40 门课继续学", 0, False),
+    ("河东花园：土地量好，完成", 0, False), ("养花课：40 门课全部学完", 1, False), ("河东花园：种完 30 棵树，完成", 1, False), ("考试：全部通过", 0, False)])
+def test_nothing_is_called_finished_in_a_stage_before_its_date(line, stage, wrong):
+    got, things = by_time()
+    rows = [{"name": "工作", "cells": [line, "河东花园：继续"] if not stage else ["河东花园：继续", line]}]
+    late = plan_stage.lines_early(rows, got, things)
+    assert bool(late) == wrong and all(q[:3] == (0, stage, line) for q in late)
+
+
+def test_an_open_step_without_a_date_ends_with_its_thing_and_a_habit_ends_nowhere():
+    got, things = by_time()
+    assert [plan_stage.ends_in(s, things[0], got) for s in things[0]["steps"]] == ["阶段二", "阶段一", "阶段二", "阶段一"]
+    assert any("belongs to 阶段二, not to 阶段一" in f for f in plan_stage.faults(got, things, {}))
+
+
+def test_a_line_that_disagrees_with_its_date_leaves_and_its_thing_keeps_the_state_of_the_plan():
+    got, things = by_time()
+    rows = [{"name": "学", "cells": ["养花课：40 门课全部学完", "河东花园：继续"]}, {"name": "做", "cells": ["河东花园：土地量好\n养花课：全部实验课通过", "养花课：接着学"]}]
+    new, off = plan_stage.without_early(rows, got, things, ["养花课", "河东花园"], "zh")
+    assert [r["cells"] for r in new] == [["养花课：未开始", "河东花园：继续"], ["河东花园：土地量好", "养花课：接着学"]] and len(off) == 2
+
+
+def test_a_writer_who_insists_on_too_early_is_asked_again_and_the_words_do_not_reach_the_file():
+    class Early(Tidy):
+        def timepage(self, system, prompt):
+            got = super().timepage(system, prompt)
+            got["rows"][0]["cells"][0] = "转正答辩：答辩完成\n" + got["rows"][0]["cells"][0]
+            return got
+
+        def stages(self, system, prompt):
+            got = super().stages(system, prompt)
+            next(r for r in got["rows"] if r["thing"] == "转正答辩").update(done="答辩完成")
+            return got
+    w = Early()
+    got = P.run(A.plan_docx(), A.template_pptx(), STAGED, w, "zh")
+    asked = [q for need, q in w.asked if need == "timepage"]
+    assert len(asked) == 2 and "Say what is really reached in 阶段一" in asked[1]
+    third = flat("\n".join(c.text for x in Presentation(io.BytesIO(got["pptx"])).slides[2].shapes if x.has_table for r in x.table.rows for c in r.cells))
+    assert "答辩完成" not in third and "转正答辩" in third and any("答辩完成" in q for q in got["report"]["open"])
+
+
+def test_when_the_part_by_stages_fails_the_two_pages_are_there_and_it_is_told():
+    class Silent(Tidy):
+        def stages(self, system, prompt):
+            raise RuntimeError("the line is dead")
+    got = P.run(A.plan_docx(), A.template_pptx(), STAGED, Silent(), "zh")
+    assert got["report"]["pages"] == 2 and got["report"]["ok"] and any("按阶段的部分没有做完" in q for q in got["report"]["open"])
+
+
+def test_at_most_two_things_carry_the_accent():
+    from deck_engine.studio import same_hand
+    blob = plan_pages.stand_out(_coloured(lanes_sample()), ["花10", "花00", "花01", "花02"])
+    blue = {"".join(c["name"].was) for q in same_hand.Hand(blob).lanes(1) for c in q["cards"] if "0070C0" in [e.get("val") for e in c["name"].shape._element.iter(deck_like.A + "srgbClr")]}
+    assert blue == {"花10", "花00"}
+
+
+def test_long_names_leave_room_for_fewer_cards():
+    assert plan_pages.shape_of(lanes_sample(), 9)["most"] < plan_pages.shape_of(lanes_sample(), 3)["most"]
+
+
+def test_what_has_to_leave_a_card_is_not_its_last_line():
+    prs = Presentation(io.BytesIO(lanes_sample()))
+    card = next(x for x in prs.slides[0].shapes if x.has_text_frame and x.text_frame.text.startswith("三月进货"))
+    size = card.text_frame.paragraphs[0].runs[0].font.size
+    card.text_frame.text = "\n".join([*(f"第{k}种花上架" for k in range(12)), "四月十日前"])
+    for p in card.text_frame.paragraphs:
+        p.runs[0].font.size = size
+    b = io.BytesIO()
+    prs.save(b)
+    blob, cut = plan_pages.trim(b.getvalue())
+    left = next(x.text_frame.text for x in Presentation(io.BytesIO(blob)).slides[0].shapes if x.has_text_frame and x.text_frame.text.startswith("第0种"))
+    assert cut and left.endswith("四月十日前") and not any("四月十日前" in q for q in cut)
+
+
+def test_a_line_that_does_not_wrap_and_touches_both_sides_does_not_fit():
+    def one(words):
+        prs = Presentation(io.BytesIO(lanes_sample()))
+        x = next(x for x in prs.slides[0].shapes if x.has_text_frame and x.text_frame.text == "会包花会配色")
+        x.text_frame.paragraphs[0].runs[0].text, x.text_frame.word_wrap = words, False
+        b = io.BytesIO()
+        prs.save(b)
+        return [f["why"] for f in plan_pages.spills(b.getvalue())]
+    assert one("会包花") == [] and "one line of 24 characters" in one("会包花会配色" * 4)[0]
+
+
+@pytest.mark.parametrize(("line", "want"), [("x: left out, not proved: 9 棵", "找不到依据"), ("no words for it", "no words for it")])
+def test_open_points_are_told_in_the_words_of_the_person(line, want):
+    assert want in P.told(line, "zh") and P.told(line, "en") == line
+
+
+def test_a_line_full_to_the_last_character_counts_as_two():
+    para = lambda t: [(t, 10.0)]      # noqa: E731
+    assert plan_pages._tight(para("目标缩短 70%"), 63) > deck_like.height(para("目标缩短 70%"), 63) and plan_pages._tight(para("目标缩短"), 63) == deck_like.height(para("目标缩短"), 63)
 
 
 # ---- before anything is written, and without a model

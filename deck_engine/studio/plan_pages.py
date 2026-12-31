@@ -53,7 +53,7 @@ Page 1
 - "lanes": SHAPE Each lane holds one kind of thing; its "name" says which kind and to what end, at most 12 characters. "things": the names of its cards, the most important first. Customers and running projects have a card each; what is finished and leads to nothing more has none.
 - "rows": exactly ROWS, from top to bottom: "label" at most 4 characters, "says" the question it answers. The first is the row of cards. The others answer what the cards leave open: what is done already, what is missing, how it is measured. Every lane must be able to give an answer of the same kind, so check it for each lane before you choose; a row of the sample whose question this plan cannot answer in every lane gets another question. Names of people only when the plan names a person for that very work in every lane.
 - "boxes" (both pages): one for each of these other places: BOXES. "about": a label or heading that is true of what stands there, and what each place says. A label "gap" stands before what is missing, never before the goal. It is what it says that no card and no row says: how the goal is reached, how success is measured, what rhythm the work has. Two places never say the same.
-- "main": the things the reader asks about first, 1 to 6 names: the person's running customer matters and the results that count, as the answers of the person say when there are any.
+- "main": the one or two things the reader asks about first, the first one first: what the person named first in an answer or in the request, else the largest running customer matter. Only these stand out in colour, so two at most.
 Page 2
 - "columns": for each column of the table (HEADS; column WIDE is the widest and holds the lines of the things) its head in new words and the one kind of thing it holds in every row: only customers and projects, or only proofs, or only dates, never a mixture. Go through your rows: a column that some of them cannot fill ("customer" for a course) is the wrong column, take one that all can (the proof, the next date with the person, what it helps).
 - "table": groups of rows; a row has a "kind" (at most 5 characters) and its "things", 1 to 4 names that are all of that kind (a course does not stand in a row of customers). Every thing that is not finished stands in exactly one row. At most TABLEROWS rows, and TABLELINES things in all.
@@ -491,6 +491,11 @@ Which one would you hand over? Name the points of the list where they differ, th
 JSON only: {"differ": [""], "better": "A or B"}"""
 
 
+def _tight(paras: list[tuple], w: float) -> float:
+    """How tall words are when the last characters of a full line go to the next: fonts differ, and between Chinese and a figure a program leaves a little air."""
+    return DL.height([(re.sub(r"(?<=[\u4e00-\u9fff])( ?)(?=[A-Za-z0-9])|(?<=[A-Za-z0-9%])( ?)(?=[\u4e00-\u9fff])", lambda m: m[0] + " ", t), *q) for t, *q in paras], w)
+
+
 def spills(blob: bytes, own: dict | None = None) -> list[dict]:
     """[{page, at, by, words, why}]: every box and table whose words need more room than there is. own: {place: how much too tall the sample itself is there}."""
     s, out = DL.Sample(blob), []
@@ -503,10 +508,12 @@ def spills(blob: bytes, own: dict | None = None) -> list[dict]:
                 over = x.rect[1] + sum(max(r.height / DL.EMU, _need(x, i)) for i, r in enumerate(x.shape.table.rows)) - s.H * .985
                 if over > free:
                     out.append({"page": n, "at": at, "by": over, "slot": x.id, "words": "", "why": f"page {n}, the table: {-(-over // (min(x.looks.values()) * DL.LINE)):.0f} lines too many"})
-            elif x.kind == "text" and not x.vertical and (q := same_map.ink(x, DL.height, DL.width, DL._side)):
+            elif x.kind == "text" and not x.vertical and (q := same_map.ink(x, _tight, DL.width, DL._side)):
                 z = min(k["size"] for k in x.looks.values())
                 has = max(x.rect[3], x.room)
-                if q[3] - has > free + z * .6:              # half a line is within what fonts differ by
+                if x.shape.text_frame._txBody.find(DL.A + "bodyPr").get("wrap") == "none" and q[2] * 1.05 - x.rect[2] > free and len(x.was) == 1:
+                    out.append({"page": n, "at": at, "by": q[2] * 1.05 - x.rect[2], "slot": x.id, "words": x.was[0][:60], "why": f"page {n}, \"{x.was[0][:60]}\": one line of {len(x.was[0])} characters, there is room for {int(x.rect[2] * .95 // z)}"})
+                elif q[3] - has > free + z * .6:              # half a line is within what fonts differ by
                     lines, room = round(q[3] / (z * DL.LINE)), max(1, int(has / (z * DL.LINE)))
                     out.append({"page": n, "at": at, "by": q[3] - has, "slot": x.id, "words": " / ".join(x.was)[:60], "why": f"page {n}, \"{' / '.join(x.was)[:60]}\": takes {lines} lines, there is room for {room} of {int(x.rect[4] // z)} characters each"})
     return out
@@ -543,9 +550,10 @@ def trim(blob: bytes, own: dict | None = None) -> tuple[bytes, list[str]]:
                 continue
             body = d.s.slots[f["slot"]].shape.text_frame._txBody
             ps = _paras(body)
-            if len(ps) > 1:
-                gone.append(f"{_text(ps[0])[:14]}：{_text(ps[-1])}")
-                ps[-1].getparent().remove(ps[-1])
+            if len(ps) > 1:                                 # the last line of a card is its time or its state: that stays as long as another line can go
+                off = ps[-2] if len(ps) > 2 else ps[-1]
+                gone.append(f"{_text(ps[0])[:14]}：{_text(off)}")
+                off.getparent().remove(off)
                 did = True
         if not did:
             break
@@ -718,7 +726,7 @@ def stand_out(blob: bytes, main: list[str]) -> bytes:
     from .deck_like import A
     from .same_hand import Hand
     d = Hand(blob)
-    want, did = {same(n) for n in main}, False
+    want, did = {same(n) for n in main[:2]}, False          # an accent on many is an accent on none
     for p in range(1, len(d.s.pages) + 1):
         cards = [c for q in d.lanes(p) for c in q["cards"]]
         on = [same("".join(c["name"].was)) in want for c in cards]
