@@ -36,13 +36,15 @@ class Kind:
     exts: tuple[str, ...]
     view: Callable[[Path, dict], dict]
     apply: Callable[[Path, dict], tuple[bytes, str]]
+    keep: str = ""                          # ending of the versions after the original, for a kind whose versions are a list of what was done (json)
+    out: Callable[[Path, dict], tuple[bytes, str, str]] | None = None      # (version, meta) -> bytes, name, type to download; None: the version itself
 
 
 KINDS: dict[str, Kind] = {}
 
 
-def kind(name: str, exts: tuple[str, ...], view, apply) -> None:
-    KINDS[name] = Kind(name, exts, view, apply)
+def kind(name: str, exts: tuple[str, ...], view, apply, keep: str = "", out=None) -> None:
+    KINDS[name] = Kind(name, exts, view, apply, keep, out)
 
 
 def kind_of(name: str) -> Kind:
@@ -91,10 +93,14 @@ def open_file(store: Path, name: str, blob: bytes, origin: dict | None = None) -
     return m
 
 
+def _file(m: dict, n: int) -> str:
+    return f"v{n:04d}.{(KINDS[m['kind']].keep if n and m['kind'] in KINDS else '') or m['ext']}"
+
+
 def path(store: Path, eid: str) -> tuple[Path, dict]:
     d = _dir(store, eid)
     m = _meta(d)
-    return d / f"v{m['now']:04d}.{m['ext']}", m
+    return d / _file(m, m["now"]), m
 
 
 def view(store: Path, eid: str, q: dict) -> dict:
@@ -119,7 +125,7 @@ def step(store: Path, eid: str, s: dict, by: str = "me", at: int | None = None) 
         for old in m["steps"][m["now"]:]:                   # a change after undo: what was undone is gone
             (f.parent / old["file"]).unlink(missing_ok=True)
         n = m["now"] + 1
-        name = f"v{n:04d}.{m['ext']}"
+        name = _file(m, n)
         (f.parent / name).write_bytes(blob)
         m["steps"] = [*m["steps"][:m["now"]], {"say": say[:120], "at": time.time(), "by": by, "file": name}]
         m["now"], m["at"] = n, time.time()
@@ -133,7 +139,7 @@ def go(store: Path, eid: str, n: int) -> dict:
     """Undo, redo, or any version of the history."""
     with LOCKS.setdefault(eid, threading.Lock()):
         f, m = path(store, eid)
-        if not 0 <= n <= len(m["steps"]) or not (f.parent / f"v{n:04d}.{m['ext']}").is_file():
+        if not 0 <= n <= len(m["steps"]) or not (f.parent / _file(m, n)).is_file():
             raise EditError("没有这一步了 | That step is no longer there")
         m["now"] = n
         _save(f.parent, m)

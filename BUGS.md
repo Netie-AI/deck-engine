@@ -147,3 +147,4 @@ No security holes, keys or customer data here.
 - [open] 2026-12-31 deck_engine/studio/work/desk.py | raw-error-text | a model that does not answer shows '没有做成：RuntimeError: the model gave no usable JSON ...' in the chat, developer English to a reader of Chinese
 - [open] 2026-12-31 deck_engine/studio/work/desk.py | swap-rule-zh | the rule kept after a swap is Chinese in an English project ('第 3 页：Columns 换成Bars')
 - [open] 2026-12-31 deck_engine/studio/static/work.css | phone-send-wrap | at 390 px the send button of the big box drops to a second line on the left
+- [open] 2026-12-31 deck_engine/studio/same.py:995 | openapi-500 | GET /openapi.json answers 500: the request model Vary is a class inside a function, so pydantic cannot find it by name. Pages do not use it
