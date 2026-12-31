@@ -157,13 +157,13 @@ def preset(name: str, w: float, h: float, adj: dict | None = None) -> list[tuple
         pts = [(0, H / 2), (x, 0), (x, H / 2 - t), (W - x, H / 2 - t), (W - x, 0), (W, H / 2), (W - x, H), (W - x, H / 2 + t), (x, H / 2 + t), (x, H)]
         return F(poly(*([(y, x_) for x_, y in pts] if up else pts)))
     if name == "bentUpArrow":
-        t, k, l = s * a[0], s * a[1], s * a[2]
-        return F(poly((w - k * 2, l), (w - k, 0), (w, l), (w - k + t / 2, l), (w - k + t / 2, h), (0, h), (0, h - t), (w - k - t / 2, h - t), (w - k - t / 2, l)))
+        t, k, v = s * a[0], s * a[1], s * a[2]
+        return F(poly((w - k * 2, v), (w - k, 0), (w, v), (w - k + t / 2, v), (w - k + t / 2, h), (0, h), (0, h - t), (w - k - t / 2, h - t), (w - k - t / 2, v)))
     if name in ("rightArrowCallout", "downArrowCallout"):
         up = name[0] == "d"
         W, H = (h, w) if up else (w, h)
-        t, k, l, b = s * a[0] / 2, s * a[1], s * a[2], W * a[3]
-        pts = [(0, 0), (b, 0), (b, H / 2 - t), (W - l, H / 2 - t), (W - l, H / 2 - k), (W, H / 2), (W - l, H / 2 + k), (W - l, H / 2 + t), (b, H / 2 + t), (b, H), (0, H)]
+        t, k, v, b = s * a[0] / 2, s * a[1], s * a[2], W * a[3]
+        pts = [(0, 0), (b, 0), (b, H / 2 - t), (W - v, H / 2 - t), (W - v, H / 2 - k), (W, H / 2), (W - v, H / 2 + k), (W - v, H / 2 + t), (b, H / 2 + t), (b, H), (0, H)]
         return F(poly(*([(y, x_) for x_, y in pts] if up else pts)))
     if name in ("plus", "mathPlus"):
         if name == "plus":

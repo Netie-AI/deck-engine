@@ -358,10 +358,10 @@ class Paint:
             i = self.sheet.uid()
             stops = "".join(f'<stop offset="{p:.4g}" stop-color="{css((*c[:3], 1))}"' + (f' stop-opacity="{c[3]:.3g}"' if c[3] < .999 else "") + "/>" for p, c in self.stops)
             if self.radial and self.boxy and w and h:        # from the edge of the sheet to the box in the middle, side by side
-                l, t, r, b = self.core[0] * w, self.core[1] * h, w - self.core[2] * w, h - self.core[3] * h
+                le, t, r, b = self.core[0] * w, self.core[1] * h, w - self.core[2] * w, h - self.core[3] * h
                 defs, inside = "", f'<rect width="{f(w)}" height="{f(h)}" fill="{css(self.stops[0][1])}"/>'
-                for k, (x1, y1, x2, y2, pts) in enumerate((((l + r) / 2, t, (l + r) / 2, 0, ((0, 0), (w, 0), (r, t), (l, t))), ((l + r) / 2, b, (l + r) / 2, h, ((0, h), (w, h), (r, b), (l, b))),
-                                                           (l, 0, 0, 0, ((0, 0), (l, t), (l, b), (0, h))), (r, 0, w, 0, ((w, 0), (r, t), (r, b), (w, h))))):
+                for k, (x1, y1, x2, y2, pts) in enumerate((((le + r) / 2, t, (le + r) / 2, 0, ((0, 0), (w, 0), (r, t), (le, t))), ((le + r) / 2, b, (le + r) / 2, h, ((0, h), (w, h), (r, b), (le, b))),
+                                                           (le, 0, 0, 0, ((0, 0), (le, t), (le, b), (0, h))), (r, 0, w, 0, ((w, 0), (r, t), (r, b), (w, h))))):
                     if abs(x2 - x1) + abs(y2 - y1) > .01:
                         defs += f'<linearGradient id="{i}_{k}" gradientUnits="userSpaceOnUse" x1="{f(x1)}" y1="{f(y1)}" x2="{f(x2)}" y2="{f(y2)}">{stops}</linearGradient>'
                         inside += f'<path d="{G.poly(*pts)}" fill="url(#{i}_{k})"/>'
@@ -408,17 +408,17 @@ def picture(sheet: Sheet, part: str, el, alt: str = "") -> str:
     if not src:
         return '<div class="nop"></div>'
     s = el.find(A + "srcRect")
-    l, t, r, b = ((int(float(s.get(k) or 0)) / 100000 if s is not None else 0) for k in "ltrb")
+    le, t, r, b = ((int(float(s.get(k) or 0)) / 100000 if s is not None else 0) for k in "ltrb")
     box = el.find(f"{A}stretch/{A}fillRect")
-    if box is not None and box.attrib and not (l or t or r or b):
+    if box is not None and box.attrib and not (le or t or r or b):
         x0, y0, x1, y1 = (int(float(box.get(k) or 0)) / 100000 for k in "ltrb")
         kw, kh = 1 - x0 - x1, 1 - y0 - y1                   # the picture stands inside the box, or hangs over it
-        l, t = -x0 / kw if kw else 0, -y0 / kh if kh else 0
+        le, t = -x0 / kw if kw else 0, -y0 / kh if kh else 0
     else:
-        kw, kh = 1 / max(.01, 1 - l - r), 1 / max(.01, 1 - t - b)
+        kw, kh = 1 / max(.01, 1 - le - r), 1 / max(.01, 1 - t - b)
     am = blip.find(A + "alphaModFix")
     gray = blip.find(A + "grayscl") is not None
-    st = f"left:{f(-l * kw * 100)}%;top:{f(-t * kh * 100)}%;width:{f(kw * 100)}%;height:{f(kh * 100)}%" + (f";opacity:{int(am.get('amt') or 100000) / 100000:.3g}" if am is not None else "") + (";filter:grayscale(1)" if gray else "")
+    st = f"left:{f(-le * kw * 100)}%;top:{f(-t * kh * 100)}%;width:{f(kw * 100)}%;height:{f(kh * 100)}%" + (f";opacity:{int(am.get('amt') or 100000) / 100000:.3g}" if am is not None else "") + (";filter:grayscale(1)" if gray else "")
     return f'<img src="{src}" alt="{esc(alt)}" draggable="false" style="{st}">'
 
 
@@ -846,7 +846,7 @@ def shape(sheet: Sheet, part: str, key: str, el, kx: float, ky: float, ox: float
     if c is not None and c.get("hidden") in ("1", "true") or x is None and el.tag != P + "grpSp":
         return ""
     X, Y, W, H, rot, fh, fv = place(x)
-    l, t, w, h = (X - ox) * kx / PX, (Y - oy) * ky / PX, W * kx / PX, H * ky / PX
+    le, t, w, h = (X - ox) * kx / PX, (Y - oy) * ky / PX, W * kx / PX, H * ky / PX
     tr = (f"rotate({f(rot)}deg)" if rot else "")
     kind = {P + "pic": "pic", P + "grpSp": "group", P + "cxnSp": "line"}.get(el.tag, "shape")
     inner, extra = "", ""
@@ -856,7 +856,7 @@ def shape(sheet: Sheet, part: str, key: str, el, kx: float, ky: float, ox: float
         p = fill_el(el.find(P + "grpSpPr"))
         g = Paint(sheet, part, p, None, group) if p is not None else group
         if x is None:
-            l = t = 0
+            le = t = 0
         inner = "".join(shape(sheet, part, k, e, kx * sx, ky * sy, cx, cy, page, g, parity ^ fh ^ fv, still) for k, e in _kids(sheet, part, el))
     elif el.tag == P + "graphicFrame":
         kind, inner, extra = _frame(sheet, part, el, w, h, page)
@@ -911,8 +911,8 @@ def shape(sheet: Sheet, part: str, key: str, el, kx: float, ky: float, ox: float
         extra += f' data-g="{esc(name if cust is None else "custom")}"'
     k = "" if still else f' data-k="{key}"'
     n = esc((c.get("name") if c is not None else "") or "")
-    st = f"left:{f(l)}px;top:{f(t)}px;width:{f(w)}px;height:{f(h)}px" + (f";transform:{tr.strip()}" if tr else "")
-    box = f' data-b="{f(l)},{f(t)},{f(w)},{f(h)},{f(rot)},{int(fh)},{int(fv)}"' if not still else ""
+    st = f"left:{f(le)}px;top:{f(t)}px;width:{f(w)}px;height:{f(h)}px" + (f";transform:{tr.strip()}" if tr else "")
+    box = f' data-b="{f(le)},{f(t)},{f(w)},{f(h)},{f(rot)},{int(fh)},{int(fv)}"' if not still else ""
     return f'<div class="s"{k} data-t="{kind}" data-n="{n}"{box}{extra} style="{st}">{inner}</div>'
 
 

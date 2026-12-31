@@ -505,3 +505,216 @@ def svg(root, w: float, h: float, th) -> str | None:
 
 def _wrap(w, h, out) -> str:
     return f'<svg class="g ch" viewBox="0 0 {G.n(w)} {G.n(h)}">{"".join(out)}</svg>'
+
+
+# ------------------------------------------------------------------ other numbers
+
+S = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+
+
+def _letters(n: int) -> str:
+    out = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
+def _span(f: str | None) -> tuple | None:
+    """(sheet, column, first row, last row) of 'Sheet1'!$B$2:$B$5; None for anything that is not one column."""
+    m = re.fullmatch(r"(?:'((?:[^']|'')+)'|([^'!(),]+))!\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?", (f or "").strip())
+    if not m or m[5] and m[5] != m[3]:
+        return None
+    col = 0
+    for c in m[3]:
+        col = col * 26 + ord(c) - 64
+    return (m[1] or m[2]).replace("''", "'"), col, int(m[4]), int(m[6] or m[4])
+
+
+def _name(sheet: str) -> str:
+    return sheet if re.fullmatch(r"\w+", sheet) and not sheet[0].isdigit() else "'" + sheet.replace("'", "''") + "'"
+
+
+def _fill_cache(el, vals: list, text: bool, sheet: str | None, col: int, r0: int) -> None:
+    """The kept values of a reference, and the cells it points at."""
+    from lxml import etree
+    from .slides_steps import clean
+    old = next((q for q in el if isinstance(q.tag, str)), None)
+    code = old.findtext(f".//{C}formatCode") if old is not None else None
+    if sheet is not None:
+        kind, cache = ("strRef", "strCache") if text else ("numRef", "numCache")
+        box = etree.Element(C + kind)
+        etree.SubElement(box, C + "f").text = f"{_name(sheet)}!${_letters(col)}${r0}" + (f":${_letters(col)}${r0 + len(vals) - 1}" if len(vals) > 1 else "")
+        c = etree.SubElement(box, C + cache)
+    else:
+        box = c = etree.Element(C + ("strLit" if text else "numLit"))
+    if not text:
+        etree.SubElement(c, C + "formatCode").text = code or "General"
+    etree.SubElement(c, C + "ptCount", val=str(len(vals)))
+    for i, v in enumerate(vals):
+        if v is not None and v != "":
+            etree.SubElement(etree.SubElement(c, C + "pt", idx=str(i)), C + "v").text = clean(v) if text else f"{v:.15g}"
+    if old is not None:
+        el.replace(old, box)
+    else:
+        el.insert(0, box)
+
+
+def _cell(root, row: int, col: int, v) -> None:
+    """One cell of a sheet's XML; its style stays."""
+    from lxml import etree
+    from .slides_steps import clean
+    data, ref_ = root.find(S + "sheetData"), f"{_letters(col)}{row}"
+    r = next((q for q in data if q.get("r") == str(row)), None)
+    if r is None:
+        r = etree.Element(S + "row", r=str(row))
+        after = [q for q in data if int(q.get("r") or 0) < row]
+        data.insert(len(after), r)
+    c = next((q for q in r if q.get("r") == ref_), None)
+    if c is None:
+        c = etree.Element(S + "c", r=ref_)
+        key = lambda q: (len(re.sub(r"\d", "", q.get("r") or "")), re.sub(r"\d", "", q.get("r") or ""))      # noqa: E731
+        r.insert(sum(key(q) < key(c) for q in r), c)
+    for q in list(c):
+        c.remove(q)
+    c.attrib.pop("t", None)
+    r.attrib.pop("spans", None)
+    if v is None or v == "":
+        return
+    if isinstance(v, str):
+        c.set("t", "inlineStr")
+        etree.SubElement(etree.SubElement(c, S + "is"), S + "t").text = clean(v)
+    else:
+        etree.SubElement(c, S + "v").text = f"{v:.15g}"
+
+
+def _book(pack, part: str):
+    """(name of the workbook part inside the chart, that workbook as a Pack, {sheet name: its part}) or None."""
+    from .slides_zip import R, Pack
+    t = next((t for k, t, x in pack.rels(part).values() if k == "package" and not x and pack.has(t) and t.endswith((".xlsx", ".xlsm"))), None)
+    if not t:
+        return None
+    try:
+        b = Pack(pack.read(t))
+        main = b.to("", "officeDocument")
+        rel = b.rels(main)
+        return t, b, {e.get("name"): rel[e.get(R + "id")][1] for e in b.xml(main).iter(S + "sheet") if e.get(R + "id") in rel}
+    except Exception:                                       # a workbook that cannot be read is left alone, the chart keeps its own numbers
+        return None
+
+
+def write(pack, part: str, cats: list, series: list) -> None:
+    """The grid of the page into the chart and its workbook. Series are changed, added (they look like the last one) or taken away at the end."""
+    import copy
+
+    from . import EditError
+    from .slides_steps import num
+    root = pack.xml(part, True)
+    if data(root) is None or not series or not cats:
+        raise EditError("这个图表的数字在这里改不了 | The numbers of this chart cannot be changed here")
+    n, r = min(len(cats), 2000), read(root)
+    plots = r["plots"]
+    xy = any(p["kind"] in DOTS for p in plots)
+    value = lambda v: None if v is None or str(v).strip() == "" else num(str(v).replace(",", "").replace("，", ""), -1e300, 1e300)      # noqa: E731
+    cats = [value(c) for c in cats[:n]] if xy else ["" if c is None else f"{c:g}" if isinstance(c, float) else str(c) for c in cats[:n]]
+    rows = [{"name": str(q.get("name") or ""), "vals": [value(v) for v in [*(q.get("vals") or []), *[None] * n][:n]]} for q in series[:60]]
+    ser = [s["el"] for p in plots for s in p["ser"]]
+    numeric = not xy and r["plots"][0]["ser"][0]["x"] is not None and r["plots"][0]["ser"][0]["x"].find(f"{C}numRef") is not None
+    if numeric:                                             # years as numbers, or dates: they stay numbers when they are
+        try:
+            cats = [value(c) for c in cats]
+        except EditError:
+            numeric = False
+    while len(ser) > len(rows):
+        ser.pop().getparent().remove(plots[-1]["ser"].pop()["el"])
+        if not plots[-1]["ser"]:
+            raise EditError("这种图要留住每一组的样子，最后一组删不掉 | This chart keeps at least one series of each kind")
+    book, used = _book(pack, part), set()
+    spans = [_span(ref(s.find(C + ("yVal" if s.find(C + "yVal") is not None else "val")))) for s in ser]
+    while len(ser) < len(rows):
+        new = copy.deepcopy(ser[-1])
+        for tag in ("idx", "order"):
+            new.find(C + tag).set("val", str(max(int(_val(s, tag, 0)) for s in ser) + 1))
+        for x in [x for x in new if x.tag in (C + "dPt", C + "extLst")]:
+            new.remove(x)
+        pr = new.find(C + "spPr")
+        for f in [f for f in pr.iter(A + "solidFill")] if pr is not None else []:      # a colour of its own
+            f[:] = [f.makeelement(A + "schemeClr", {"val": f"accent{len(ser) % 6 + 1}"})]
+        ser[-1].addnext(new)
+        ser.append(new)
+        spans.append((spans[-1][0], max(q[1] for q in spans if q) + 1, *spans[-1][2:]) if spans[-1] else None)
+    cat_span = _span(ref(ser[0].find(C + ("xVal" if xy else "cat"))))
+    cat_was = len(points(ser[0].find(C + ("xVal" if xy else "cat")))) if cat_span else 0
+    trees, heads = {}, {}
+
+    def sheet(name):
+        if not book or name not in book[2]:
+            return None
+        return trees.setdefault(name, book[1].xml(book[2][name], True))
+
+    def cells_(sp, vals, before: int):
+        if sp and (t := sheet(sp[0])) is not None:
+            for i, v in enumerate([*vals, *[None] * max(0, before - len(vals))]):
+                _cell(t, sp[2] + i, sp[1], v)
+            used.add((sp[0], sp[1], sp[2] + len(vals) - 1))
+    for i, (s, q) in enumerate(zip(ser, rows, strict=True)):
+        y, x, sp = s.find(C + ("yVal" if xy else "val")), s.find(C + ("xVal" if xy else "cat")), spans[i]
+        was = len(points(y))
+        if x is None and any(cats):
+            x = root.makeelement(C + "cat", {})
+            y.addprevious(x)
+        if x is not None:
+            _fill_cache(x, cats, not xy and not numeric, cat_span[0] if cat_span else None, *(cat_span[1:3] if cat_span else (0, 0)))
+        _fill_cache(y, q["vals"], False, sp[0] if sp else None, *(sp[1:3] if sp else (0, 0)))
+        cells_(sp, q["vals"], was)
+        tx = s.find(C + "tx")
+        t = _span(ref(tx)) if tx is not None else None
+        if i >= len(r["plots"][0]["ser"]) and t and sp and t[1] != sp[1]:
+            t = (sp[0], sp[1], sp[2] - 1, sp[2] - 1)
+        if tx is None:
+            tx = root.makeelement(C + "tx", {})
+            s.find(C + "order").addnext(tx)
+        if t:
+            _fill_cache(tx, [q["name"]], True, *t[:3])
+            cells_(t, [q["name"]], 1)
+            heads[t[1], t[2]] = q["name"]
+        else:
+            for c in list(tx):
+                tx.remove(c)
+            tx.append(tx.makeelement(C + "v", {}))
+            tx[0].text = q["name"]
+        for z in [z for z in s.iter(C + "dPt") if int(_val(z, "idx", 0)) >= n] + [z for z in s.iter(C + "dLbl") if int(_val(z, "idx", 0)) >= n]:
+            z.getparent().remove(z)
+    cells_(cat_span, cats, cat_was)
+    if book:
+        _table_size(book[1], used, heads)
+        pack.write(book[0], book[1].save())
+
+
+def _table_size(b, used: set, heads: dict) -> None:
+    """The named table around the numbers grows with them (never shrinks: a cell outside is only a cell). heads: {(column, row): words}; a
+    table calls its columns by the words that stand above them, or Excel wants to repair the file."""
+    if not used:
+        return
+    col, row = max(q[1] for q in used), max(q[2] for q in used)
+    for name in [q for q in b.names() if re.fullmatch(r"xl/tables/[^/]+\.xml", q)]:
+        t = b.xml(name)
+        m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", t.get("ref") or "")
+        if not m:
+            continue
+        first, last = (sum((ord(c) - 64) * 26 ** i for i, c in enumerate(reversed(q))) for q in (m[1], m[3]))
+        if row > int(m[4]) or col > last:
+            t = b.xml(name, True)
+            new = f"{m[1]}{m[2]}:{_letters(max(col, last))}{max(row, int(m[4]))}"
+            t.set("ref", new)
+            if t.find(S + "autoFilter") is not None:
+                t.find(S + "autoFilter").set("ref", new)
+            cols = t.find(S + "tableColumns")
+            for k in range(last + 1, col + 1) if cols is not None else ():
+                ids = [int(c.get("id")) for c in cols]
+                cols.append(cols.makeelement(S + "tableColumn", {"id": str(max(ids) + 1), "name": f"Column{k}"}))
+                cols.set("count", str(len(cols)))
+        for k, c in enumerate(t.find(S + "tableColumns") if t.find(S + "tableColumns") is not None else ()):
+            if (q := heads.get((first + k, int(m[2])))) and q != c.get("name"):
+                b.xml(name, True)
+                c.set("name", q)
