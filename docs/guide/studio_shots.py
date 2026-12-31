@@ -67,7 +67,7 @@ def home(w):
     z = w.z
     w.shot("home", [m(1, ".composer2 textarea", z("用自己的话写要做什么", "say what you need, any words"), area=z("输入框", "Message box")), m(2, ".composer2 .bar .btn:first-child", z("放文件，几份都行", "add files, as many as you have"), "circle", pad=0),
                     m(3, ".send", z("写好了按这里", "press when ready"), "circle", pad=-1), m(4, ".composer2 select", z("不选也行，它会判断", "leave it, it works it out"), "circle", pad=0), m(5, ".tile", z("点一下，资料已备好", "one click, papers included"), name=z("表格变汇报胶片", "Rollout status for a sponsor")),
-                    m(6, ".engines a[href='/#/play']", z("全部例子在这里", "every example is here"))], (0, 0, 1200, 860))
+                    m(6, "a[href='#/play']", z("全部例子在这里", "every example is here"))], (0, 0, 1200, 860))
 
 
 def play(w):

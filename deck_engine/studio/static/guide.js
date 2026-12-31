@@ -17,7 +17,9 @@
   const shown = (n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
   function find(name) {
     const [n, id] = name.replace("EX", G.example[lang()]).split("@");
-    return [...document.querySelectorAll(`[data-guide="${n}"]${id ? `[data-id="${id}"]` : ""}`)].filter((x) => shown(x) || x.closest("#side")).pop() || null;
+    const hit = [...document.querySelectorAll(`[data-guide="${n}"]${id ? `[data-id="${id}"]` : ""}`)].filter((x) => shown(x) || x.closest("#side")).pop() || null;
+    if (hit && hit.closest(".sh-more-list") && hit.closest(".sh-more-list").hidden && window.dsShell.openMore) window.dsShell.openMore();
+    return hit;
   }
   const here = () => ((/^#\/c\/([^/]+)\/([^/]+)/.exec(location.hash) || []).slice(1).join("/")) || "";
   const talkNow = () => (here() && S.v && S.v.chat && here() === `${S.v.id}/${S.v.chat.id}` ? S.v : null);
@@ -218,11 +220,11 @@
   }
   /** The card of the first visit, in the flow of the front page. It goes for good with "not now", or once there is a chat. */
   function welcome() {
-    const box = h("div", { class: "gd-hello", hidden: true });
+    const box = h("div", { class: "gd-hello gd-chip", hidden: true });
     loaded.then(() => {
       if (!G || state.off || state.at || count() || Object.keys(state.later).length || S.home.chats.length || S.home.projects.length) return;
-      box.append(h("div", { class: "g" }, h("b", {}, L("第一次用？带你走一遍（3 分钟）", "New here? Show me around (3 minutes)")), h("span", {}, L("点着真的按钮学，不用资料，也不用 key。", "Learn on the real buttons. No papers and no key needed."))),
-        h("button", { class: "btn primary", onclick: () => start("look") }, L("开始", "Start")), h("button", { class: "btn ghost", onclick: () => { box.remove(); mark({ off: true }); } }, L("先不用", "Not now")));
+      box.append(h("span", {}, L("带我看看", "Show me around")),
+        h("button", { class: "btn primary sm", onclick: () => start("look") }, L("开始", "Start")), h("button", { class: "btn ghost sm", onclick: () => { box.remove(); mark({ off: true }); } }, L("先不用", "Not now")));
       box.hidden = false;
     });
     return box;

@@ -7,11 +7,12 @@ line by line and is reached from Projects. `/same/` and `/claw/` lead to the fro
 
 ## One shell
 
-`static/shell.js` and `shell.css` draw the left side of every page: New chat, Projects, Results and templates, Skills with memory
-and connections (one page, three tabs), the editors (can be folded), then what the page lists, then a foot with what runs now
+`static/shell.js` and `shell.css` draw the left side of every page: New chat, Projects, Results, then More (examples, skills,
+memory, knowledge, editors). Knowledge lives on the Projects page. Opening a file or a result opens the editor with the chat beside it.
+A keyword in the box (知识, 用量, 打开文件直接改, 做海报, 改表格) goes to that place. Then what the page lists, then a foot with what runs now
 and a menu for language and look. Under 900 px the side is a drawer behind one button.
 
-- A new page is one line in `NAV` or `EDITORS` and an empty `<nav class="engines"></nav>` in its HTML. No page writes its own navigation.
+- A new page is one line in `NAV` or `MORE` and an empty `<nav class="engines"></nav>` in its HTML. No page writes its own navigation.
 - No numbers and no number keys in the navigation: they said nothing about where to go.
 - Start is always the box on the front page. A result opens its own editor with "Fine-tune"; nobody has to know the editors to make a file.
 - The Deck, Doc and App editors were written in English. `static/zh.js` holds their labels in Chinese; only a whole label is replaced,
@@ -21,8 +22,9 @@ and a menu for language and look. Under 900 px the side is a drawer behind one b
 
 ## The first minute: the keys
 
-While no model is connected the home page shows `static/connect.js` `keyCard()`, the same card as the top of `/#/connect`: three boxes (free,
-default, max), one is enough; a paste moves on to the next empty box, the button or Enter starts. Under each box stands whether its key works.
+The home page puts the input and the example cards first. While no model is connected it then shows `static/connect.js` `keyCard()`, the same three boxes (free,
+default, max) as `/#/connect`, compact, below the examples: one is enough; a paste moves on to the next empty box, the button or Enter starts. Under each box stands whether its key works.
+Once connected the card folds to a chip that opens the same panel.
 It shows the search (`GET /api/providers/progress`, card of live.js), then who writes, corrects and reads pictures, and lets the person choose the
 writer (`POST /api/providers/{kind}/pick`). The words for each trouble are `autoconnect.WHY`, Chinese and English. Everything else on that page is under More.
 

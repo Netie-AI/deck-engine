@@ -9,5 +9,8 @@
  "then": [
   "做一个CRM",
   "再做一个工单系统"
- ]
+ ],
+ "title_en": "One line to a whole ERP",
+ "say_en": "make an ERP for orders, stock, purchasing and invoicing",
+ "about_en": "No papers needed: a ready system, with sample rows or empty"
 }

@@ -10,5 +10,8 @@
  "then": [
   "第 4 页太满，拆成两页",
   "写一份一页的 Word 操作卡"
- ]
+ ],
+ "title_en": "Process rules to a training deck",
+ "say_en": "make a training deck for new people on this process",
+ "about_en": "A rule book with no figures becomes a swimlane, a decision flow and a comparison table"
 }

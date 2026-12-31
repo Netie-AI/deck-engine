@@ -1,4 +1,10 @@
-body.edit{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;height:100vh;height:100dvh;margin:0;overflow:hidden;background:var(--sunk)}
+body.edit{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto auto;height:100vh;height:100dvh;margin:0;overflow:hidden;background:var(--sunk)}
+.e-chat{width:280px;overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px}
+.e-chat[hidden]{display:none}
+.e-chat h2{font-size:14px;margin:0}
+.e-chat .e-msgs{flex:1;overflow:auto;display:grid;gap:8px;align-content:start}
+.e-chat .e-msg{font-size:13px;line-height:20px;padding:8px 10px;border-radius:8px;background:var(--sunk);white-space:pre-wrap}
+.e-chat textarea{width:100%;min-height:64px;resize:vertical}
 .e-top{grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);min-height:52px;box-sizing:border-box}
 .e-top .name{font-weight:600;min-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:34vw}
 .e-top .sp{flex:1}
@@ -32,7 +38,8 @@ body.edit{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;heigh
 .e-toast.bad{background:#A32021}
 .edit .sh-menu{display:none}
 @media (max-width:720px){
-  body.edit{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}
+  body.edit{grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr)}
+  .e-chat{width:auto;max-height:36vh;border-left:0;border-top:1px solid var(--line)}
   .e-top{overflow-x:auto;scrollbar-width:none;gap:0;padding:6px 0 6px 4px}.e-top .saved:not(.bad){display:none}.e-top .name{max-width:34vw}.e-top>*{flex:none}
   .e-top .e-end{position:sticky;right:0;margin-right:8px;padding-left:8px;box-shadow:0 0 0 8px var(--panel);background:var(--panel);z-index:2}
   .e-ib{min-width:44px;height:44px}

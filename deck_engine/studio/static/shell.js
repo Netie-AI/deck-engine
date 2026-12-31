@@ -1,5 +1,5 @@
-/* The one shell of the studio. Every page has the same left side: say what you need, projects, results, then the editors, then
-   what this page lists, then one foot (what runs now, and a menu for language and look). A new page is one line in NAV or EDITORS.
+/* The one shell of the studio. Every page has the same left side: new chat, projects, results, then More for the rest, then
+   what this page lists, then one foot (what runs now, and a menu for language and look). A new page is one line in NAV or MORE.
    An editor's page has <nav class="engines"> where the navigation goes; the front page (work.js) places nav() and foot() itself. */
 (() => {
   "use strict";
@@ -7,12 +7,7 @@
   const NAV = [
     ["chat", "/", "New chat", "新对话", I('<path d="M8 3v10M3 8h10"/>')],
     ["projects", "/#/projects", "Projects", "项目", I('<path d="M2 4.5A1.5 1.5 0 013.5 3h3L8 4.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/>')],
-    ["knowledge", "/knowledge/", "Knowledge", "知识", I('<path d="M3 13V3.8A1.3 1.3 0 014.3 2.5H13v9H4.3A1.3 1.3 0 003 12.8a1.2 1.2 0 001.3 1H13"/><path d="M5.8 5.5h4.4M5.8 8h3"/>')],
-    ["edit", "/edit/", "Open and change a file", "打开文件直接改", I('<path d="M8.5 13.5h5"/><path d="M10.6 2.9a1.4 1.4 0 012 2L5.4 12.1l-2.9.8.8-2.9z"/>')],
-    ["library", "/#/library", "Results and templates", "成果和模板", I('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>')],
-    ["play", "/#/play", "Examples and guide", "示例和教程", I('<path d="M8 4.2C6.6 3.2 4.6 2.9 2.2 3v9.4c2.4-.1 4.4.2 5.8 1.2 1.4-1 3.4-1.3 5.8-1.2V3c-2.4-.1-4.4.2-5.8 1.2zM8 4.2v9.4"/>')],
-    ["custom", "/#/skills", "Skills, memory, connections", "技能、记忆、连接", I('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>')],
-    ["memory", "/memory/", "Memory map", "记忆地图", I('<path d="M3 4.5h10v8H3z"/><path d="M5.5 7h5M5.5 9.5h3.5"/>')],
+    ["library", "/#/library", "Results", "成果", I('<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>')],
   ];
   const EDITORS = [
     ["deck", "/deck/", "Slides", "胶片", I('<rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.2"/><path d="M8 11v2.6M5.4 13.6h5.2M5 7.8V6.4M8 7.8V5M11 7.8V6"/>')],
@@ -20,6 +15,14 @@
     ["book", "/doc/workbook/", "Workbooks", "表格", I('<rect x="2" y="2.5" width="12" height="11" rx="1.4"/><path d="M2 6h12M2 9.7h12M6.2 6v7.5"/>')],
     ["app", "/app/", "Apps", "应用", I('<rect x="2" y="2.5" width="12" height="11" rx="1.4"/><path d="M2 5.6h12M5.4 8.4h2.2v2.6H5.4zM10 8.6h1.6M10 10.8h1.6"/>')],
     ["media", "/media/", "Posters and video", "海报和视频", I('<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.4"/><path d="M2.4 11.4l3.2-3.3 2.4 2.3 2.2-2 3.4 3.2"/><circle cx="6" cy="5.9" r="1"/>')],
+  ];
+  const MORE = [
+    ["play", "/#/play", "Examples and guide", "示例和教程", I('<path d="M8 4.2C6.6 3.2 4.6 2.9 2.2 3v9.4c2.4-.1 4.4.2 5.8 1.2 1.4-1 3.4-1.3 5.8-1.2V3c-2.4-.1-4.4.2-5.8 1.2zM8 4.2v9.4"/>')],
+    ["custom", "/#/skills", "Skills, memory, connections", "技能、记忆、连接", I('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>')],
+    ["memory", "/memory/", "Memory map", "记忆地图", I('<path d="M3 4.5h10v8H3z"/><path d="M5.5 7h5M5.5 9.5h3.5"/>')],
+    ["knowledge", "/knowledge/", "Knowledge", "知识", I('<path d="M3 13V3.8A1.3 1.3 0 014.3 2.5H13v9H4.3A1.3 1.3 0 003 12.8a1.2 1.2 0 001.3 1H13"/><path d="M5.8 5.5h4.4M5.8 8h3"/>')],
+    ["edit", "/edit/", "Open and change a file", "打开文件直接改", I('<path d="M8.5 13.5h5"/><path d="M10.6 2.9a1.4 1.4 0 012 2L5.4 12.1l-2.9.8.8-2.9z"/>')],
+    ...EDITORS,
   ];
   const DOTS = I('<path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/>'), CHEV = I('<path d="M6 4l4 4-4 4"/>'), MENU = I('<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>');
   const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -38,6 +41,7 @@
     if (path.startsWith("/video")) return "media";              // the film page is a part of posters and video
     if (path.startsWith("/memory")) return "memory";
     if (path.startsWith("/knowledge")) return "knowledge";
+    if (path.startsWith("/edit")) return "edit";
     return ([...EDITORS].sort((a, b) => b[1].length - a[1].length).find((t) => path.startsWith(t[1])) || [""])[0];
   }
   function link(t, on) {
@@ -47,14 +51,15 @@
   }
   /** The navigation, the same on every page. */
   function nav() {
-    const on = current(), box = el("nav", "engines shell"), here = EDITORS.some((t) => t[0] === on), kept = get("ds-editors");
+    const on = current(), box = el("nav", "engines shell"), here = MORE.some((t) => t[0] === on), kept = get("ds-more");
     box.setAttribute("aria-label", L("Main", "主导航"));
-    const list = el("div", "sh-ed"), head = el("button", "sh-more"); head.type = "button"; head.innerHTML = CHEV; head.append(el("span", "", L("Editors", "精细编辑")));
-    head.title = L("Work by hand on one kind of file", "想自己动手细调时用");
+    const list = el("div", "sh-ed sh-more-list"), head = el("button", "sh-more"); head.type = "button"; head.dataset.guide = "nav-more"; head.innerHTML = CHEV; head.append(el("span", "", L("More", "更多")));
+    head.title = L("Examples, skills, editors and the other pages", "示例、技能、编辑页和其他页");
     const open = (b) => { list.hidden = !b; head.setAttribute("aria-expanded", String(b)); };
-    head.onclick = () => { open(list.hidden); put("ds-editors", list.hidden ? "0" : "1"); };
-    list.append(...EDITORS.map((t) => link(t, on))); open(here || (kept ? kept === "1" : innerHeight >= 760));
+    head.onclick = () => { open(list.hidden); put("ds-more", list.hidden ? "0" : "1"); };
+    list.append(...MORE.map((t) => link(t, on))); open(here || kept === "1");
     box.append(...NAV.map((t) => link(t, on)), head, list);
+    window.dsShell.openMore = () => open(true);
     return box;
   }
 

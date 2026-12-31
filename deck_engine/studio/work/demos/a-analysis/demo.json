@@ -10,5 +10,8 @@
  "then": [
   "第 3 页换成折线图",
   "换个样子"
- ]
+ ],
+ "title_en": "Timesheet to a report deck",
+ "say_en": "this month's hours analysis, for my manager",
+ "about_en": "A timesheet plus meeting notes become a deck with a conclusion, charts and decisions"
 }

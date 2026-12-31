@@ -71,6 +71,22 @@ async function start() {
   const drop = h("button", { type: "button", class: "e-drop", onclick: () => pick.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"), ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); } }, h("b", {}, L("把文件拖到这里，或点一下选；截图可以直接粘贴", "Drop a file here, or click to choose. A screenshot can be pasted")), h("span", { title: exts.map((e) => "." + e).join(" ") }, Object.keys(kinds).map((k) => NAMED()[k] || k).join(L("、", ", "))));
   $("#top").replaceChildren(ibtn(EI.back, L("返回", "Back"), () => { location.href = "/"; }), h("span", { class: "name" }, L("自己动手改", "Edit by hand"))); ed.side(null);
   $("#main").replaceChildren(h("div", { class: "e-open" }, h("h1", {}, L("打开一个文件，直接改", "Open a file and change it")), h("p", {}, L("原来的文件不会动，每一步都能撤销。", "The original stays as it is. Every step can be undone.")), drop, h("div", { class: "e-rec" }, files.map((f) => h("a", { href: "#/" + f.id }, f.name, h("small", {}, new Date(f.at * 1000).toLocaleDateString(L("zh-CN", "en-GB"))))))));
+  $("#chat").hidden = true;
+}
+async function beside() {
+  const box = $("#chat"), o = (ed.m && ed.m.origin) || {};
+  let chat = { pid: o.pid, cid: o.cid };
+  try { const s = JSON.parse(sessionStorage.getItem("ds-edit-chat") || "null"); if (s && s.pid) chat = { pid: s.pid, cid: s.cid || chat.cid }; } catch (e) { /* private window */ }
+  if (!chat.pid || !chat.cid) { box.hidden = true; return; }
+  box.hidden = false;
+  const paint = async () => {
+    const v = await api(`/api/work/projects/${chat.pid}/chats/${chat.cid}`).catch(() => null);
+    if (!v) { box.hidden = true; return; }
+    const ta = h("textarea", { class: "field", rows: 3, "aria-label": L("在对话里说一句", "Say a line in the chat") });
+    const send = h("button", { class: "btn sm primary", type: "button", onclick: async () => { if (!ta.value.trim()) return; await api(`/api/work/projects/${chat.pid}/chats/${chat.cid}/say`, "POST", { text: ta.value.trim(), files: [] }); ta.value = ""; await paint(); } }, L("发送", "Send"));
+    box.replaceChildren(h("h2", {}, L("对话", "Chat")), h("div", { class: "e-msgs" }, (v.chat.messages || []).slice(-12).map((m) => h("div", { class: "e-msg" }, m.text || ""))), ta, send, h("a", { class: "small", href: `/#/c/${chat.pid}/${chat.cid}` }, L("回到对话", "Back to the chat")));
+  };
+  await paint();
 }
 async function route() {
   if (ed.on && ed.on.leave) ed.on.leave();
@@ -79,7 +95,7 @@ async function route() {
     if (!id) return await start();
     ed.id = id; ed.m = await api("/api/edit/" + id); document.title = ed.m.name; bar(); ed.side(null); $("#main").replaceChildren(h("div", { class: "e-open" }, h("p", {}, L("正在打开", "Opening"))));
     if (!EK[ed.m.kind]) await new Promise((ok, no) => { const s = h("script", { src: `/static/edit/${ed.m.kind}.js`, onload: ok, onerror: () => no(new Error(L("这种文件的编辑器还没有装好", "The editor of this kind of file is missing"))) }); document.head.append(s); if (["sheet", "word", "slides", "image"].includes(ed.m.kind)) document.head.append(h("link", { rel: "stylesheet", href: `/static/edit/${ed.m.kind}.css` })); });
-    ed.on = await EK[ed.m.kind](ed, $("#main")); bar(); await ed.on.refresh(null);
+    ed.on = await EK[ed.m.kind](ed, $("#main")); bar(); await ed.on.refresh(null); await beside();
   } catch (e) { $("#main").replaceChildren(h("div", { class: "e-open" }, h("h1", {}, L("打不开", "It does not open")), h("p", {}, e.message), h("p", {}, h("a", { href: "/edit/" }, L("打开别的文件", "Open another file"))))); }
 }
 addEventListener("keydown", (e) => {

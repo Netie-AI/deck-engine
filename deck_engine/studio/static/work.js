@@ -34,6 +34,38 @@ const ICON = { plus: P('<path d="M8 3v10M3 8h10"/>'), send: P('<path d="M8 13V3M
   plug: P('<path d="M6 2v3M10 2v3M4 5h8v2.5a4 4 0 01-8 0zM8 11.5V14"/>'), brain: P('<path d="M8 2.5v11M8 4a2 2 0 00-3.7 1A2.2 2.2 0 003 9a2.3 2.3 0 002 3.4A2 2 0 008 12M8 4a2 2 0 013.7 1A2.2 2.2 0 0113 9a2.3 2.3 0 01-2 3.4A2 2 0 018 12"/>'), file: P('<path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/>'), x: P('<path d="M4 4l8 8M12 4l-8 8"/>'), more: P('<path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/>'), gear: P('<circle cx="8" cy="8" r="2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6L5 5M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>') };
 const ic = (n) => h("span", { html: ICON[n], style: "display:inline-flex" });
 const MAKES = () => ({ "": L("自动判断", "Auto"), deck: L("胶片", "Slides"), doc: L("文档", "Document"), sheet: L("表格", "Workbook"), app: L("应用", "App"), poster: L("海报", "Poster"), film: L("短片", "Film") });
+const inLang = (x, key) => (S.lang === "en" ? (x[key + "_en"] || x[key]) : (x[key + "_zh"] || x[key]));
+const cardSay = (x) => inLang(x, "say"), cardAbout = (x) => inLang(x, "about") || cardSay(x);
+async function openHand(pid, cid, rid) {
+  try { sessionStorage.setItem("ds-edit-chat", JSON.stringify({ pid, cid: cid || "" })); } catch (e) { /* private window */ }
+  const m = await api("/api/edit/run", "POST", { pid, cid: cid || "", rid });
+  location.href = "/edit/#/" + m.id;
+}
+async function editFile(pid, cid, f) {
+  try { sessionStorage.setItem("ds-edit-chat", JSON.stringify({ pid, cid: cid || "" })); } catch (e) { /* private window */ }
+  const blob = await fetch(`/api/same/projects/${pid}/files/${f.id}`).then((r) => { if (!r.ok) throw new Error(L("打不开这份资料", "This paper does not open")); return r.blob(); });
+  const r = await fetch(`/api/edit?filename=${encodeURIComponent(f.name)}`, { method: "POST", body: blob });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.detail && j.detail.error) || j.error || L("这种文件还不能直接改", "This kind of file cannot be edited here yet"));
+  location.href = "/edit/#/" + j.id;
+}
+function goWord(text) {
+  const t = (text || "").trim(), low = t.toLowerCase();
+  const hit = [
+    [/^(知识|打开知识|knowledge)$/i, () => { location.href = "/knowledge/"; }],
+    [/^(用量|usage)$/i, () => go("#/usage")],
+    [/^(打开文件直接改|打开文件|open and change a file|edit a file)$/i, () => { location.href = "/edit/"; }],
+    [/^(做海报|海报|make a poster|poster)$/i, () => { location.href = "/media/"; }],
+    [/^(改表格|表格|edit workbook|workbook)$/i, () => { location.href = "/doc/workbook/"; }],
+    [/^(示例和教程|examples and guide)$/i, () => go("#/play")],
+    [/^(记忆地图|memory map)$/i, () => { location.href = "/memory/"; }],
+    [/^(技能|skills)$/i, () => go("#/skills")],
+    [/^(连接|connections)$/i, () => go("#/connect")],
+  ].find(([re]) => re.test(t) || re.test(low));
+  if (!hit) return false;
+  hit[1]();
+  return true;
+}
 
 async function api(path, method, body, raw) {
   let r;
@@ -118,11 +150,22 @@ function composer(ctx, big) {
       chain = chain.then(async () => { try { const c = await where(); const got = await put(c.pid, f, (s) => { x.state = s; paint(); }); x.ids = got.added.map((a) => a.id); x.state = ""; if (got.skipped.length) toast(got.skipped.join("；"), true); } catch (e) { x.bad = e.message; toast(e.message, true); } paint(); });
     }
   }
-  const make = h("select", { class: "field", style: "width:auto;height:32px;font-size:13px", "aria-label": L("做成什么", "Make"), onchange: () => { d.make = make.value; } }, Object.entries(MAKES()).map(([k, t]) => h("option", { value: k }, t)));
+  const make = h("select", { class: "field pick", "data-guide": "make", "aria-label": L("做成什么", "Make"), onchange: () => { d.make = make.value; } }, Object.entries(MAKES()).map(([k, t]) => h("option", { value: k }, t)));
   make.value = d.make;
+  const modelPick = h("select", { class: "field pick", "data-guide": "model-pick", "aria-label": L("写内容用哪个模型", "The model that writes"), hidden: true });
+  if (S.home && S.home.ai && S.home.ai.ready) api("/api/providers").then((p) => {
+    const x = (p.providers || []).find((q) => q.kind === (p.active || "ascend")) || (p.providers || [])[0];
+    const chats = ((x && (x.found || x.models)) || []).filter((m) => !m.type || m.type === "chat");
+    if (!chats.length) return;
+    modelPick.hidden = false;
+    modelPick.replaceChildren(h("option", { value: "" }, L("自动挑选", "Choose for me")), ...chats.map((m) => h("option", { value: m.id }, m.id)));
+    modelPick.value = x.picked === "hand" ? (x.model || "") : "";
+    modelPick.onchange = () => api("/api/providers/" + (x.kind || "ascend") + "/pick", "POST", { model: modelPick.value }).catch(fail);
+  }).catch(() => {});
   const btn = h("button", { class: "send", "data-guide": "send", "aria-label": L("发送", "Send"), html: ICON.send, onclick: () => send() });
   async function send() {
     if (btn.disabled || (!d.text.trim() && !d.files.length)) return ta.focus();
+    if (!d.files.length && goWord(d.text)) { S.draft = { text: "", make: "", files: [], kind: "" }; return; }
     btn.disabled = true;
     try {
       await chain;
@@ -135,8 +178,8 @@ function composer(ctx, big) {
   }
   const box = h("div", { class: "composer2" }, chips, ta, h("div", { class: "bar" },
     h("button", { class: "btn ghost sm", onclick: () => pickFiles(add) }, ic("clip"), L("资料", "Files")),
-    h("button", { class: "btn ghost sm", onclick: act(async () => fromConnector(async (tk) => { const c = await where(); const got = await W(`/projects/${c.pid}/take`, "POST", { token: tk.token }); d.files.push({ name: tk.filename, ids: got.added.map((a) => a.id) }); paint(); })) }, ic("plug"), L("从连接里拿", "From a connection")),
-    h("span", { class: "sp" }), big ? make : null, btn));
+    h("button", { class: "btn ghost sm", title: L("从连接里拿", "From a connection"), "aria-label": L("从连接里拿", "From a connection"), onclick: act(async () => fromConnector(async (tk) => { const c = await where(); const got = await W(`/projects/${c.pid}/take`, "POST", { token: tk.token }); d.files.push({ name: tk.filename, ids: got.added.map((a) => a.id) }); paint(); })) }, ic("plug")),
+    h("span", { class: "sp" }), big ? make : null, modelPick, btn));
   drops(box, add); paint();
   box.focusIn = () => ta.focus(); box.setText = (t) => { ta.value = d.text = t; grow(); ta.focus(); };
   return box;
@@ -144,28 +187,33 @@ function composer(ctx, big) {
 
 /* ---------------------------------------------------------------- pages */
 function show(...kids) { $("#main").replaceChildren(...kids.flat().filter(Boolean)); $("#main").scrollTop = 0; }
-const noModel = () => { if (S.home.ai.ready) return null; const n = h("div", { style: "margin:14px 0" }); api("/api/providers").then((p) => { n.replaceChildren(keyCard(p, { home: true })); if (!S.draft.text) n.querySelector("input").focus({ preventScroll: true }); }).catch(fail); return n; };      // connect.js
+const keysHome = () => { const n = h("div", { class: "home-keys" }); api("/api/providers").then((p) => { n.replaceChildren(keyCard(p, { home: true, compact: true })); if (!S.home.ai.ready && !S.draft.text) n.querySelector("input")?.focus({ preventScroll: true }); }).catch(fail); return n; };      // connect.js
 
-/** One example of every kind first, those in the language of the page before the others. */
+/** One example of every kind first. Every card is in the language of the page. */
 function examples(all) {
-  const mine = [...all].sort((a, b) => (b.lang === S.lang) - (a.lang === S.lang)), first = Object.keys(MAKES()).map((k) => mine.find((x) => x.make === k)).filter(Boolean);
-  return [...first, ...mine.filter((x) => !first.includes(x))].slice(0, 6);
+  const want = S.lang === "en" ? "g-rollout" : "a-analysis";
+  const lead = all.find((x) => x.id === want);
+  const pool = lead ? [lead, ...all.filter((x) => x !== lead)] : all;
+  const first = Object.keys(MAKES()).map((k) => pool.find((x) => x.make === k)).filter(Boolean);
+  return [...first, ...pool.filter((x) => !first.includes(x))].slice(0, 6);
 }
 function home() {
   const c = composer({}, true), H = S.home;
-  show(h("div", { class: "wrap" }, h("div", { class: "hello" }, h("h1", {}, L("今天要做什么？", "What do you need today?")), h("p", {}, L("说一句，把资料拖进来。胶片、文档、表格、应用、海报、短片都在这里做。", "Say it in a line and drop your papers. Slides, documents, workbooks, apps, posters and films are all made here."))), ...(S.home.ai.ready ? [c, window.dsGuide.welcome()] : [window.dsGuide.welcome(), noModel(), c]),
+  show(h("div", { class: "wrap" }, h("div", { class: "hello" }, h("h1", {}, L("今天要做什么？", "What do you need today?")), h("p", {}, L("说一句，把资料拖进来。胶片、文档、表格、应用、海报、短片都在这里做。", "Say it in a line and drop your papers. Slides, documents, workbooks, apps, posters and films are all made here."))),
+    c, window.dsGuide.welcome(),
     h("div", { class: "sect2" }, h("h2", {}, L("用示例试一次", "Try an example")), h("span", { class: "muted small" }, L("资料是虚构的，已经备好。点一下，再按发送", "Invented papers, ready to use. Click one, then send")), h("a", { class: "small", style: "margin-left:auto", href: "#/play" }, L("全部例子和教程", "All examples and the guide"))),
-    h("div", { class: "cards3" }, examples(H.demos).map((x) => h("button", { class: "tile", "data-guide": "example", "data-id": x.id, onclick: act(async () => { const r = await W(`/demos/${x.id}`, "POST"); S.draft = { text: r.say, make: "", files: x.files.map((n, i) => ({ name: n, ids: [r.files[i]] })) }; go(`#/c/${r.pid}/${r.cid}`); }) }, h("b", {}, L(x.title, x.title_en)), h("p", {}, "「" + x.say + "」"), h("div", { class: "foot" }, h("span", { class: "badge" }, MAKES()[x.make]), x.files.length ? h("span", { class: "badge" }, L(`${x.files.length} 份资料`, `${x.files.length} file${x.files.length > 1 ? "s" : ""}`)) : null)))),
+    h("div", { class: "cards3" }, examples(H.demos).map((x) => h("button", { class: "tile", "data-guide": "example", "data-id": x.id, onclick: act(async () => { const r = await W(`/demos/${x.id}`, "POST"); S.draft = { text: cardSay(x) || (S.lang === "en" ? r.say_en : r.say_zh) || r.say, make: "", files: x.files.map((n, i) => ({ name: n, ids: [r.files[i]] })) }; go(`#/c/${r.pid}/${r.cid}`); }) }, h("b", {}, inLang(x, "title")), h("p", {}, cardAbout(x)), h("div", { class: "foot" }, h("span", { class: "badge" }, MAKES()[x.make]), x.files.length ? h("span", { class: "badge" }, L(`${x.files.length} 份资料`, `${x.files.length} file${x.files.length > 1 ? "s" : ""}`)) : null)))),
+    keysHome(),
     kindsBlock(H),
     H.chats.length ? [h("div", { class: "sect2" }, h("h2", {}, L("接着做", "Go on"))), h("div", { class: "rows2" }, H.chats.slice(0, 6).map((t) => h("a", { href: `#/c/${t.pid}/${t.id}` }, ic("chat"), h("div", { class: "g" }, t.title), t.project ? h("span", { class: "badge" }, t.project) : null, h("span", { class: "muted small" }, day(t.at)))))] : null));
-  c.focusIn();
+  if (S.home.ai.ready) c.focusIn();
 }
 function kindsBlock(H) {
   const kinds = (H.kinds || []).filter((k) => k.class !== "style");
   const styles = (H.kinds || []).filter((k) => k.class === "style");
   const topics = H.topics || [];
   if (!kinds.length && !styles.length && !topics.length) return null;
-  const tile = (k) => h("button", { class: "tile", onclick: act(async () => startKind(k)) }, h("b", {}, k.zh || k.id), h("p", {}, ((k.needs || []).slice(0, 3).join(" · ")) || k.topic || (k.class === "style" ? L("样子", "Look") : "")), h("div", { class: "foot" }, h("span", { class: "badge" }, k.origin === "same" ? L("学会的", "Learned") : L("自带", "Built in")), k.class === "style" ? h("span", { class: "badge" }, L("样子", "Look")) : null, k.topic ? h("span", { class: "badge" }, k.topic) : null, k.pages ? h("span", { class: "badge" }, L(`${k.pages} 页`, `${k.pages} pages`)) : null));
+  const tile = (k) => h("button", { class: "tile", onclick: act(async () => startKind(k)) }, h("b", {}, S.lang === "en" ? (k.en || k.id) : (k.zh || k.id)), h("p", {}, S.lang === "en" ? (k.topic || (k.class === "style" ? L("样子", "Look") : "")) : (((k.needs || []).slice(0, 3).join(" · ")) || k.topic || (k.class === "style" ? L("样子", "Look") : ""))), h("div", { class: "foot" }, h("span", { class: "badge" }, k.origin === "same" ? L("学会的", "Learned") : L("自带", "Built in")), k.class === "style" ? h("span", { class: "badge" }, L("样子", "Look")) : null, k.topic && S.lang !== "en" ? h("span", { class: "badge" }, k.topic) : null, k.pages ? h("span", { class: "badge" }, L(`${k.pages} 页`, `${k.pages} pages`)) : null));
   return [h("div", { class: "sect2" }, h("h2", {}, L("学会的类型和样子", "Learned types and looks")), h("span", { class: "muted small" }, L("照着样例做过的，可以再选。类型和样子分开。", "From samples you used. Types and looks stay separate."))),
     kinds.length ? h("div", { class: "cards3" }, kinds.slice(0, 8).map(tile)) : null,
     styles.length ? h("div", { class: "cards3", style: "margin-top:8px" }, styles.slice(0, 8).map(tile)) : null,
@@ -360,7 +408,7 @@ function result(v, cid, m, r, newest) {
   const fid = R.fidelity || {};
   const fidBadge = fid.vision === "model" && fid.score != null ? h("span", { class: "badge" }, L(`像样例 ${fid.score}`, `Like sample ${fid.score}`)) : (fid.vision === "failed" ? h("span", { class: "badge" }, L("观感核对失败", "Visual check failed")) : (fid.vision === "skipped" || R.visual_check === "skipped" || R.visual_check === "failed" ? h("span", { class: "badge" }, L("观感核对已跳过", "Visual check skipped")) : (fid.score != null ? h("span", { class: "badge" }, L(`结构 ${fid.score}`, `Structure ${fid.score}`)) : null)));
   return h("div", { class: "it" }, h("div", { class: "say2", style: "margin-bottom:10px" }, tell(m.text)), h("div", { class: "res" }, h("div", { class: "rh" }, h("b", {}, r.title || r.sample), h("span", { class: "badge" }, KIND_OF(r)), r.how === "hand" ? h("span", { class: "badge" }, L("你改过的", "Changed by you")) : R.ok ? h("span", { class: "badge good" }, L("检查通过", "Checked")) : h("span", { class: "badge warn" }, L("有地方要看", "Please check")), fidBadge, h("span", { class: "sp" }),
-      r.ext === "app" ? [h("a", { class: "btn sm accent", href: R.app, target: "_blank" }, L("打开应用", "Open")), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm", href: R.zip }, L("下载", "Download"))] : [imgs.length ? h("button", { class: "btn sm", "data-guide": "view", onclick: () => viewer(pid, cid, r, 1) }, r.ext === "pptx" || r.ext === "png" ? L("看和改", "View and edit") : r.ext === "mp4" ? L("播放", "Play") : L("看", "View")) : null, again, deckTools, (R.more || []).map((x) => h("a", { class: "btn sm", href: x.url, target: /download/.test(x.url) ? null : "_blank" }, L(x.name, x.en))), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, S.home.edits && S.home.edits.includes(r.ext) ? h("button", { class: "btn sm", "data-guide": "hand", onclick: act(async () => { const m = await api("/api/edit/run", "POST", { pid, cid, rid: r.id }); location.href = "/edit/#/" + m.id; }) }, L("自己动手改", "Edit by hand")) : null, h("a", { class: "btn sm accent", "data-guide": "download", href: runUrl(pid, r.id, "file") }, L("下载", "Download"))]),
+      r.ext === "app" ? [h("a", { class: "btn sm accent", href: R.app, target: "_blank" }, L("打开应用", "Open")), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, h("a", { class: "btn sm", href: R.zip }, L("下载", "Download"))] : [imgs.length ? h("button", { class: "btn sm", "data-guide": "view", onclick: () => viewer(pid, cid, r, 1) }, r.ext === "pptx" || r.ext === "png" ? L("看和改", "View and edit") : r.ext === "mp4" ? L("播放", "Play") : L("看", "View")) : null, again, deckTools, (R.more || []).map((x) => h("a", { class: "btn sm", href: x.url, target: /download/.test(x.url) ? null : "_blank" }, L(x.name, x.en))), R.edit ? h("a", { class: "btn sm", href: R.edit }, L("细调", "Fine-tune")) : null, S.home.edits && S.home.edits.includes(r.ext) ? h("button", { class: "btn sm", "data-guide": "hand", onclick: act(async () => { await openHand(pid, cid, r.id); }) }, L("自己动手改", "Edit by hand")) : null, h("a", { class: "btn sm accent", "data-guide": "download", href: runUrl(pid, r.id, "file") }, L("下载", "Download"))]),
     !imgs.length && ["pptx", "docx", "xlsx"].includes(r.ext) ? h("p", { class: "small muted", style: "margin:8px 0 0" }, L("这台电脑没有 Office，画不出预览图。文件是完整的，点「自己动手改」就能看每一页。", "No Office on this computer, so there are no preview pictures. The file is complete: press Edit by hand to see every page.")) : null,
     grid, pickRow, suiteRow, imgs.length > few ? h("button", { class: "btn ghost sm", style: "margin-top:8px", onclick: (e) => { paint(true); e.target.remove(); } }, film ? L(`全部 ${imgs.length} 个镜头`, `All ${imgs.length} shots`) : L(`全部 ${imgs.length} 页`, `All ${imgs.length} pages`)) : null,
     R.read && R.read.length ? h("details", { open: true }, h("summary", {}, L("从图上读到的数字，请核对", "Figures read from the picture, please check")), h("ul", { style: "margin:4px 0;padding-left:18px" }, R.read.slice(0, 20).map((x) => h("li", {}, x)))) : null,
@@ -439,7 +487,7 @@ async function viewer(pid, cid, r, n) {
 /* papers of a talk or a project */
 function paperRows(v, again) {
   const pid = v.id;
-  return h("div", { class: "rows2" }, v.files.map((f) => h("div", {}, ic("file"), h("div", { class: "g" }, f.name, h("small", {}, [f.kind === "table" ? L("数据表，用 SQL 算", "table, read with SQL") : f.kind === "picture" ? L("图片", "picture") : `${(f.chars || 0).toLocaleString()} ${L("字", "characters")}`, size(f.size), f.note].filter(Boolean).join(" · "))),
+  return h("div", { class: "rows2" }, v.files.map((f) => h("div", { class: "paper", onclick: act(async (e) => { if (e.target.closest("button, select, a")) return; await editFile(pid, v.chat && v.chat.id, f); }) }, ic("file"), h("div", { class: "g" }, f.name, h("small", {}, [f.kind === "table" ? L("数据表，用 SQL 算", "table, read with SQL") : f.kind === "picture" ? L("图片", "picture") : `${(f.chars || 0).toLocaleString()} ${L("字", "characters")}`, size(f.size), f.note].filter(Boolean).join(" · "))),
     FORMAT.test(f.name) ? h("select", { class: "field", style: "width:auto;height:30px;font-size:12.5px", "aria-label": L("当什么用", "Use as"), onchange: act(async (e) => { await W(`/projects/${pid}/files/${f.id}/role/${e.target.value}`, "POST"); again(); }) }, h("option", { value: "paper", selected: f.role !== "sample" }, L("当资料", "As content")), h("option", { value: "sample", selected: f.role === "sample" }, L("只借格式", "As format"))) : null,
     h("button", { class: "mini", "aria-label": L("去掉 ", "Remove ") + f.name, html: ICON.x, onclick: act(async () => { await api(`/api/same/projects/${pid}/files/${f.id}`, "DELETE"); again(); }) }))));
 }
@@ -456,18 +504,20 @@ async function projectPage(pid, tab) {
   const views = {
     chats: () => [composer({ pid }, true), h("div", { class: "rows2", style: "margin-top:18px" }, v.chats.length ? v.chats.map((c) => h("a", { href: `#/c/${pid}/${c.id}` }, ic("chat"), h("div", { class: "g" }, c.title), h("span", { class: "muted small" }, day(c.at)))) : h("div", { class: "muted" }, L("还没有对话。上面说一句就开始。", "No chats yet. Say something above.")))],
     papers: () => [v.files.length ? paperRows(v, again) : null, (() => { const z = h("button", { class: "drop2", style: "margin-top:12px", onclick: () => pickFiles(up) }, h("b", {}, L("把资料拖进来，或者点这里", "Drop papers here or click")), L("读一次，这个项目的所有对话都能用。只加新的时，也只读新的", "Read once, used by every chat of this project")); const up = async (fs) => { for (const f of fs) await put(pid, f, (s) => { z.firstChild.textContent = `${f.name} ${s}`; }).catch(fail); again(); }; drops(z, up); return z; })(),
-      h("label", { class: "small", style: "display:flex;gap:8px;align-items:center;margin-top:14px" }, h("input", { type: "checkbox", checked: !v.no_knowledge, onchange: (e) => api(`/api/knowledge/projects/${pid}`, "PATCH", { on: e.target.checked }).catch(fail) }), h("span", {}, L("这个项目也用「", "This project also uses "), h("a", { href: "/knowledge/" }, L("知识", "Knowledge")), L("」里的流程、角色和资料清单", ": processes, roles and lists of papers")))],
+      h("label", { class: "small", style: "display:flex;gap:8px;align-items:center;margin-top:14px" }, h("input", { type: "checkbox", checked: !v.no_knowledge, onchange: (e) => api(`/api/knowledge/projects/${pid}`, "PATCH", { on: e.target.checked }).catch(fail) }), h("span", {}, L("这个项目也用「", "This project also uses "), h("a", { href: "/knowledge/", "data-guide": "nav-knowledge" }, L("知识", "Knowledge")), L("」里的流程、角色和资料清单", ": processes, roles and lists of papers")))],
     runs: () => [v.runs.length ? h("div", { class: "cards3" }, v.runs.map((r) => runTile(pid, r))) : h("div", { class: "empty" }, L("做好的文件会放在这里", "Finished files appear here"))],
     memory: () => [memoryList(v.memory, pid, again)],
   };
   show(h("div", { class: "wrap" }, name, h("div", { style: "margin-top:10px" }, about), h("div", { class: "tabs2", role: "tablist" }, Object.entries(T).map(([k, t]) => h("button", { role: "tab", "data-guide": "tab-" + k, "aria-selected": k === tab, class: k === tab ? "on" : null, onclick: () => projectPage(pid, k) }, t)), h("span", { style: "flex:1" }), h("button", { class: "btn ghost sm", onclick: act(async () => { if (!confirm(L("删掉这个项目，连同资料、对话和成果？", "Delete this project with its papers, chats and results?"))) return; await api(`/api/same/projects/${pid}`, "DELETE"); await load(); go("#/projects"); }) }, L("删掉项目", "Delete"))), views[tab]()));
 }
 const KIND_OF = (r) => (r.kind === "film" ? L("短片", "Film") : { app: L("应用", "App"), png: L("海报", "Poster"), mp4: L("会动的海报", "Moving poster") }[r.ext] || r.ext.toUpperCase());
-const runTile = (pid, r, sub) => h("button", { class: "tile", onclick: () => (r.previews ? viewer(pid, null, r, 1) : (location.href = runUrl(pid, r.id, "file"))) }, r.previews ? h("img", { src: pageJpg(pid, r, 1), loading: "lazy", alt: "", style: `width:100%;aspect-ratio:16/9;object-fit:${r.kind === "poster" || r.kind === "film" ? "contain" : "cover"};background:var(--sunk);object-position:top;border-radius:6px;margin-bottom:8px` }) : null, h("b", {}, r.title || r.sample), h("p", {}, [r.what, sub, day(r.at)].filter(Boolean).join(" · ")), h("div", { class: "foot" }, h("span", { class: "badge" }, KIND_OF(r)), h("span", { class: "badge " + (r.report && r.report.ok ? "good" : "warn") }, r.report && r.report.ok ? L("检查通过", "Checked") : L("要看", "Check"))));
+const runTile = (pid, r, sub) => h("button", { class: "tile", onclick: act(async () => { if (S.home.edits && S.home.edits.includes(r.ext)) return openHand(pid, r.chat || "", r.id); if (r.previews) viewer(pid, null, r, 1); else location.href = runUrl(pid, r.id, "file"); }) }, r.previews ? h("img", { src: pageJpg(pid, r, 1), loading: "lazy", alt: "", style: `width:100%;aspect-ratio:16/9;object-fit:${r.kind === "poster" || r.kind === "film" ? "contain" : "cover"};background:var(--sunk);object-position:top;border-radius:6px;margin-bottom:8px` }) : null, h("b", {}, r.title || r.sample), h("p", {}, [r.what, sub, day(r.at)].filter(Boolean).join(" · ")), h("div", { class: "foot" }, h("span", { class: "badge" }, KIND_OF(r)), h("span", { class: "badge " + (r.report && r.report.ok ? "good" : "warn") }, r.report && r.report.ok ? L("检查通过", "Checked") : L("要看", "Check"))));
 
 function projectsPage() {
   show(h("div", { class: "wrap wide" }, h("div", { class: "sect2", style: "margin-top:0" }, h("h1", {}, L("项目", "Projects")), h("span", { class: "sp" }), h("button", { class: "btn primary", onclick: newProject }, ic("plus"), L("新建项目", "New project"))), h("p", { class: "muted" }, L("一个项目里可以有很多个对话。它们共用资料、记忆和样子；项目和项目之间互不串。", "A project holds many chats. They share papers, memory and look. Projects never see each other.")),
     S.home.projects.length ? h("div", { class: "cards3" }, S.home.projects.map((p) => h("a", { class: "tile", href: `#/p/${p.id}` }, h("b", {}, p.name), h("p", {}, (p.about || "").slice(0, 90)), h("div", { class: "foot" }, h("span", { class: "badge" }, `${p.files} ${L("份资料", "papers")}`), h("span", { class: "badge" }, `${p.chats} ${L("个对话", "chats")}`), h("span", { class: "badge" }, `${p.runs} ${L("个成果", "results")}`))))) : h("div", { class: "empty" }, L("还没有项目", "No projects yet")),
+    h("div", { class: "sect2" }, h("h2", {}, L("知识", "Knowledge")), h("span", { class: "muted small" }, L("公司怎么做事：流程、角色、要准备的资料。每个项目提问和做文件时都会用。", "How the company works: processes, roles, papers to prepare. Every project uses it when it answers and when it makes a file."))),
+    h("div", { class: "rows2" }, h("a", { href: "/knowledge/", "data-guide": "nav-knowledge" }, ic("book"), h("div", { class: "g" }, L("打开知识", "Open Knowledge"), h("small", {}, L("放进来一次，答案会写出出处", "Put it in once. Answers name the source"))))),
     h("div", { class: "sect2" }, h("h2", {}, L("评审资料逐项核对", "Check review papers line by line"))), h("div", { class: "rows2" }, h("a", { href: "/cases/" }, ic("folder"), h("div", { class: "g" }, L("DTRb 核对和评审胶片", "DTRb check and review deck"), h("small", {}, L("把 PO、SOW、BOQ、纪要里的数字和条款逐条对一遍，冲突的列成问题，再出评审胶片", "Checks PO, SOW, BOQ and minutes line by line, turns conflicts into questions, then makes the review deck")))))));
 }
 
@@ -590,7 +640,7 @@ async function playPage(part) {
   const named = (t) => t.split(/(\[\[.+?\]\])/).map((x) => (x.startsWith("[[") ? h("b", { class: "ctl" }, x.slice(2, -2)) : x));
   const pic = (c) => { const p = (c.pic || "").replace("LANG", k); return !p ? null : p.startsWith("/") ? p : `/api/work/playbook/${encodeURIComponent(p.replace(/\//g, "-"))}`; };
   const open = async (c) => {
-    if (c.do.demo) { const r = await W(`/demos/${c.do.demo}`, "POST"); S.draft = { text: r.say, make: "", files: c.files.map((n, i) => ({ name: n, ids: [r.files[i]] })) }; go(`#/c/${r.pid}/${r.cid}`); }
+    if (c.do.demo) { const r = await W(`/demos/${c.do.demo}`, "POST"); S.draft = { text: (S.lang === "en" ? r.say_en : r.say_zh) || r.say, make: "", files: c.files.map((n, i) => ({ name: n, ids: [r.files[i]] })) }; go(`#/c/${r.pid}/${r.cid}`); }
     else if (c.do.ready) { toast(L("正在打开，几秒钟", "Opening, a few seconds")); const r = await api(`/api/app/ready/${c.do.ready}`, "POST", { lang: k, rows: true }); location.href = `/app/#/p/${r.id}`; }
     else location.href = c.do.open;
   };
