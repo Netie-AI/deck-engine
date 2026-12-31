@@ -347,15 +347,16 @@ def test_a_deck_uses_a_step_names_it_and_says_what_is_missing(desk, tmp_path):
     pid, cid, r = make(desk, "做一份交付评审汇报胶片", [("项目周报.md", PAPER)])
     chip = [x for x in r["used"] if x["kind"] == "how"]
     assert [x["name"] for x in chip] == ["交付评审 · 港机流程手册.html"] and chip[0]["open"].startswith("/knowledge/#/at/")
-    step = next(x for x in r["how"]["items"] if "做出厂检查" in x["text"])
+    assert r["how"] == "new"                            # the page shows its design buttons by this word
+    step = next(x for x in r["knowledge"]["items"] if "做出厂检查" in x["text"])
     assert step["on"] == [2] and step["loc"] == "交付评审 › 2. 做出厂检查" and shelf.place(tmp_path, step["open"].rsplit("/", 1)[1])["file"] == "港机流程手册.html"
-    assert any("吊装许可" in h["text"] for h in r["how"]["hints"]) and not any("勘察报告" in h["text"] for h in r["how"]["hints"])
+    assert any("吊装许可" in h["text"] for h in r["knowledge"]["hints"]) and not any("勘察报告" in h["text"] for h in r["knowledge"]["hints"])
     blob = desk.get(f"/api/same/projects/{pid}/runs/{r['id']}/file").content
     words = " ".join(s.text_frame.text for sl in Presentation(io.BytesIO(blob)).slides for s in sl.shapes if s.has_text_frame)
     assert "做法：港机流程手册 · 交付评审" in words
     new = done(desk, desk.post(f"/api/work/projects/{pid}/runs/{r['id']}/without", json={"kind": "how", "id": chip[0]["id"], "chat": cid}))
     r2 = next(x for x in desk.get(f"/api/work/projects/{pid}").json()["runs"] if x["id"] == new["run"])
-    assert not [x for x in r2["used"] if x["kind"] == "how"] and not r2.get("how")
+    assert not [x for x in r2["used"] if x["kind"] == "how"] and not r2.get("knowledge")
 
 
 def test_the_process_alone_is_content_enough_and_a_changed_deck_keeps_its_source(desk):
@@ -366,7 +367,7 @@ def test_the_process_alone_is_content_enough_and_a_changed_deck_keeps_its_source
     page = next(p["page"] for p in parts["pages"] if b in p["parts"])
     new = done(desk, desk.post(f"/api/work/projects/{pid}/runs/{r['id']}/swap", json={"page": page, "block": b["block"], "form": next(o["form"] for o in b["options"] if not o["now"]), "chat": cid}))
     r2 = next(x for x in desk.get(f"/api/work/projects/{pid}").json()["runs"] if x["id"] == new["run"])
-    assert [x["name"] for x in r2["used"] if x["kind"] == "how"] and r2["how"]["items"]
+    assert [x["name"] for x in r2["used"] if x["kind"] == "how"] and r2["knowledge"]["items"]
 
 
 def test_a_workbook_takes_roles_from_the_shelf(desk, tmp_path):
@@ -374,7 +375,7 @@ def test_a_workbook_takes_roles_from_the_shelf(desk, tmp_path):
     pid, _, r = make(desk, "把交付评审要的资料和谁给做成 Excel 表格", [("项目周报.md", PAPER)], make="sheet")
     ws = load_workbook(io.BytesIO(desk.get(f"/api/same/projects/{pid}/runs/{r['id']}/file").content)).active
     assert [c.value for c in ws[5]][:2] == ["勘察报告", "勘察工程师"] and [c.value for c in ws[6]][:2] == ["吊装许可", "安全主管"]
-    assert [x for x in r["used"] if x["kind"] == "how"] and any("吊装许可" in x["text"] for x in r["how"]["items"])
+    assert [x for x in r["used"] if x["kind"] == "how"] and any("吊装许可" in x["text"] for x in r["knowledge"]["items"])
 
 
 def test_a_document_gets_the_process_as_a_paper_that_says_what_it_is(desk, monkeypatch):
@@ -395,8 +396,8 @@ def test_a_document_gets_the_process_as_a_paper_that_says_what_it_is(desk, monke
     _, _, r = make(desk, "写一份交付评审说明文档", [("项目周报.md", PAPER)], make="doc")
     name, text = seen["files"][-1]
     assert name.startswith("知识：") and text.startswith("[知识架：这件事该怎么做。不是本项目发生过的事") and "不能写成已经做了" in seen["prompt"]
-    assert [x["name"] for x in r["used"] if x["kind"] == "how"] and not any("收齐评审资料" in x["text"] for x in r["how"]["items"])       # only what stands in the document is named
-    assert any("安全主管" in x["text"] for x in r["how"]["items"])
+    assert [x["name"] for x in r["used"] if x["kind"] == "how"] and not any("收齐评审资料" in x["text"] for x in r["knowledge"]["items"])       # only what stands in the document is named
+    assert any("安全主管" in x["text"] for x in r["knowledge"]["items"])
 
 
 def test_a_workbook_in_the_format_of_a_sample_uses_the_process(tmp_path, monkeypatch):

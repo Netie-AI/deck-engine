@@ -385,7 +385,7 @@ def _stamp(store: Path, pid: str, rid: str, b: dict | None = None, parent: str =
     else:
         r["used"], r["without"] = used_of(store, pid, b), (b or {}).get("without") or []
     if K := KU.settle(rd, rd.parent / parent if parent else None):          # what the file really takes from the knowledge shelf
-        r["used"], r["how"] = [x for x in r["used"] if x["kind"] != "how"] + K["used"], KU.told(K)
+        r["used"], r["knowledge"] = [x for x in r["used"] if x["kind"] != "how"] + K["used"], KU.told(K)
     _write(rd / "run.json", r)
 
 
