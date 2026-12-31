@@ -206,11 +206,14 @@ class Row:
                     continue
                 f = fa = x = None
                 rest = at + b">" + inner + b"</c>"
-                if b"<f" in inner and (m := _F.search(inner)):
+                if inner.startswith(b"<f>"):
+                    f, _, inner = inner[3:].partition(b"</f>")
+                    f = untext(f)
+                elif b"<f" in inner and (m := _F.search(inner)):
                     f = untext(m[2]) if m[2] else ""
                     fa = {k.decode(): untext(v) for k, v in _ATT.findall(m[1])} if m[1] else None
                 if t == b"inlineStr":
-                    v = "".join(untext(z) for z in _T.findall(re.sub(rb"<rPh.*?</rPh>", b"", inner, flags=re.S)))
+                    v = untext(inner[7:-9]) if inner.startswith(b"<is><t>") and inner.count(b"<t") == 1 and inner.endswith(b"</t></is>") else "".join(untext(z) for z in _T.findall(re.sub(rb"<rPh.*?</rPh>", b"", inner, flags=re.S)))
                 else:
                     if inner.startswith(b"<v>") and inner.endswith(b"</v>"):
                         raw = inner[3:-4]

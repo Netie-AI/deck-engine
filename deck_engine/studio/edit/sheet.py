@@ -12,6 +12,7 @@ A parsed version stays in memory with the versions before it, so a step and an u
 from __future__ import annotations
 
 import collections
+import gc
 import hashlib
 import threading
 from pathlib import Path
@@ -20,7 +21,8 @@ from fastapi import Body
 from fastapi.responses import Response
 
 from . import EditError, kind, path
-from . import sheet_shift as _shift  # noqa: F401  registers its steps
+from . import sheet_chart as _chart  # noqa: F401  registers its steps
+from . import sheet_shift as _shift  # noqa: F401
 from . import sheet_view as V
 from .sheet_book import Book, area, q
 from .sheet_calc import Engine
@@ -63,7 +65,13 @@ def engine(b: Book) -> Engine:
     """The values of this version. What the file itself says is not fresh (no value, "work it out on opening", the day of today) is worked out when it is looked at."""
     e = b.__dict__.get("engine")
     if e is None:
-        e = b.engine = Engine(b)
+        on = gc.isenabled()
+        gc.disable()                                       # hundreds of thousands of small objects that all stay: looking for garbage costs a third
+        try:
+            e = b.engine = Engine(b)
+        finally:
+            if on:
+                gc.enable()
         pr = b.workbook().find(q("calcPr"))
         e.stale(bool(getattr(b, "first", True) and pr is not None and pr.get("fullCalcOnLoad") in V.YES))
     return e
@@ -91,6 +99,8 @@ def view(f: Path, x: dict) -> dict:
             return V.look_for(b, i, x)
         if "values" in x:
             return V.filter_values(b, i, e, *area(x["values"])[:2])
+        if "jump" in x:
+            return {"at": V.jump(b, i, *area(x["jump"])[:2], x.get("way", "down"))}
         if "around" in x:
             return {"around": list(around(b.sheets[i].load(), *area(x["around"])[:2]))}
         return V.layout(b, i, e)
@@ -138,7 +148,17 @@ def routes(r, store, say) -> None:
                                                                 "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
         return say(get)
 
+    @r.post("/api/edit/{eid}/ask")
+    def ask(eid: str, x: dict = Body(...)):
+        """A wish in words about what is selected: {sheet, ref, text, said} -> steps and what they would change. Nothing is changed here."""
+        from . import sheet_ai
+
+        def get():
+            f, m = path(store(), eid)
+            if m["kind"] != "sheet":
+                raise EditError("这里只能改工作簿 | Only a workbook can be changed here")
+            return sheet_ai.ask(f, x)
+        return say(get)
+
 
 kind("sheet", ("xlsx", "xlsm"), view, apply)
-
-__all__ = ["Body", "apply", "view"]

@@ -529,3 +529,56 @@ def test_fifty_thousand_rows_open_in_time(tmp_path):
     again = time.monotonic() - t
     print(f"open {opened:.2f} s, scroll {scroll * 1000:.0f} ms, first step {step:.2f} s, next {again:.2f} s")
     assert opened < 3 and scroll < .3 and again < 1.5 and e.text("K1") == str(1249975000 + 5 + 6) and e.text("I2") == "14"
+
+
+# ---------- charts, pictures, AI
+
+@pytest.mark.parametrize("kind", ["column", "bar", "line", "pie", "area", "scatter"])
+def test_a_native_chart_is_added_and_the_old_one_keeps_its_bytes(ed, tmp_path, kind):
+    before = ed.parts()
+    ed.do("chart", ref="A1:B7" if kind != "scatter" else "B1:C7", type=kind, title="数量")
+    x = ed.parts()
+    assert x["xl/charts/chart1.xml"] == before["xl/charts/chart1.xml"] and "'" not in re.search(rb"<c:f>[^<]*</c:f>", x["xl/charts/chart2.xml"])[0].decode()
+    got = [d["chart"] for d in ed.view(sheet=0)["draws"] if d["k"] == "chart"]
+    assert len(got) == 2 and got[1]["series"][0]["v"] == ([10, 4, 7, 1, 6, 3] if kind != "scatter" else [2.5, 10, 3, 99.5, 1.25, 20]) and got[1]["title"] == "数量"
+    ws = openpyxl.load_workbook(ed.path)["数据"]
+    assert len(ws._charts) == 2, "another reader finds both charts"
+    ed.do("chart", sheet=1, ref="A1:B5", type=kind)
+    assert len(openpyxl.load_workbook(ed.path)["My sum"]._charts) == 1, "a sheet that had no drawing"
+    ed.do("draw", n=2, off=True)
+    assert [d["k"] for d in ed.view(sheet=0)["draws"]] == ["pic", "chart"] and "xl/charts/chart2.xml" not in ed.parts()
+    ed.do("draw", n=1, at="C30", dx=5, dy=5, px=[300, 200])
+    d = ed.view(sheet=0)["draws"][1]
+    assert d["from"] == [30, 3, 5, 5] and d["ext"] == [300, 200] and d["chart"]
+
+
+def _ai(ed, answers, text="改一下", ref="D2:D7", seen=None):
+    from deck_engine.studio.edit import sheet_ai
+    it = iter(answers)
+
+    def model(system, prompt):
+        if seen is not None:
+            seen.append(prompt)
+        return next(it)
+    return sheet_ai.ask(ed.path, {"sheet": 0, "ref": ref, "text": text}, model)
+
+
+def test_ai_steps_are_shown_first_and_are_one_undo(ed):
+    before, seen = ed.path.read_bytes(), []
+    j = _ai(ed, [{"say": "金额加税 | Tax", "steps": [{"do": "set", "ref": "D2:D7", "text": "=B2*C2*(1+Rate)"}]}], seen=seen)
+    assert j["n"] >= 7 and j["big"] and not j["warn"] and j["changes"][0]["at"] == "D2" and j["changes"][0]["now"] == "27.50" and [2, 4, 7, 4] in j["areas"][0]
+    assert ed.path.read_bytes() == before and "D2: =B2*C2 -> 25.00" in seen[0] and "Selected: D2:D7" in seen[0]
+    ed.do("many", steps=j["steps"], say=j["say"])
+    assert ed.text("D9") == "278.30"
+    edit.go(ed.store, ed.id, 0)
+    assert ed.text("D9") == "253.00"
+
+
+def test_ai_gets_its_mistake_back_and_figures_of_its_own_are_named(ed):
+    seen = []
+    j = _ai(ed, [{"steps": [{"do": "set", "at": "H5", "cells": [["=SUM(B2:"]]}], "say": "x"}, {"steps": [{"do": "set", "at": "H5", "cells": [["777"]]}], "say": "x"}], seen=seen)
+    assert "not complete" in seen[1] and j["warn"] == ["777"] and not j["big"]
+    assert _ai(ed, [{"steps": [], "ask": {"q": "哪一列？", "choices": ["数量", "金额"]}}])["ask"]["choices"] == ["数量", "金额"]
+    assert _ai(ed, [{"steps": [], "explain": "D2 是数量乘单价。"}])["explain"].startswith("D2")
+    with pytest.raises(edit.EditError, match="cannot be done"):
+        _ai(ed, [{"steps": [{"do": "fly"}]}] * 3)

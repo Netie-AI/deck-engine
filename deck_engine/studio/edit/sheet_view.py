@@ -118,7 +118,7 @@ def layout(b: Book, i: int, e: Engine | None) -> dict:
             "grid": v.get("showGridLines") not in ("0", "false"), "rtl": v.get("rightToLeft") in YES, "at": list(area(sel.get("activeCell"))[:2]) if sel is not None else [1, 1],
             "links": links, "lists": lists, "notes": notes, "draws": draws, "filters": [{"a": list(a), "on": [int(k.get("colId")) for k in f.findall(q("filterColumn"))]} for a, f in filters(b, i)],
             "tables": [{"name": t["name"], "a": [t["r1"], t["c1"], t["r2"], t["c2"]], "head": t["head"], "look": table_look(b, t)} for t in tables(b) if t["si"] == i], "pivots": pivots, "kept": kept,
-            "locked": p is not None and p.get("sheet") in YES, "font": b.styles.look(0).get("ff", "Calibri"), "size": b.styles.look(0).get("fs", 11)}
+            "styles": {str(c[3]): b.styles.look(c[3]) for c in cols if c[3]}, "locked": p is not None and p.get("sheet") in YES, "font": b.styles.look(0).get("ff", "Calibri"), "size": b.styles.look(0).get("fs", 11)}
 
 
 def filters(b: Book, i: int) -> list:
@@ -550,6 +550,31 @@ def choices(b: Book, i: int, e: Engine, r: int, c: int) -> list[str]:
             code = b.styles.code(k.s) if k else code
         return [x for x in (show(y, code, b.d1904)[0] for y in v[:2000] if y is not None) if x]
     return []
+
+
+def jump(b: Book, i: int, r: int, c: int, way: str) -> list[int]:
+    """Where Ctrl with an arrow goes: the end of the block, or the next filled cell, or the edge."""
+    s = b.sheets[i].load()
+    off = {y for y, row in s.rows.items() if b'hidden="1"' in row.attrs}
+
+    def full(y, x):
+        k = s.cell(y, x)
+        return k is not None and (k.v is not None or k.f is not None)
+    if way in ("up", "down"):
+        on = [y for y in s.order() if y not in off and full(y, c)]
+        at, edge = r, 1 if way == "up" else MAX_R
+    else:
+        on = sorted(x for x, k in s.cells(r).items() if k.v is not None or k.f is not None)
+        at, edge = c, 1 if way == "left" else MAX_C
+    d = -1 if way in ("up", "left") else 1
+    ahead = [x for x in on if (x - at) * d > 0][::d]
+    if not ahead:
+        to = edge
+    elif at in on and ahead[0] == at + d:
+        to = next((x for x, y in zip(ahead, ahead[1:], strict=False) if y != x + d), ahead[-1])
+    else:
+        to = ahead[0]
+    return [to, c] if way in ("up", "down") else [r, to]
 
 
 def look_for(b: Book, i: int, x: dict) -> dict:
