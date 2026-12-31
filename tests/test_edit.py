@@ -99,7 +99,9 @@ def test_no_route_needs_a_package_the_exe_does_not_have():
 def test_the_editors_are_in_the_menu_and_every_page_has_its_mark_in_the_tab():
     from pathlib import Path
     s = Path(edit.__file__).resolve().parents[1] / "static"
-    assert '["edit", "/edit/",' in (s / "shell.js").read_text("utf-8")
+    shell = (s / "shell.js").read_text("utf-8")
+    work = (s / "work.js").read_text("utf-8")
+    assert 'path.startsWith("/edit")' in shell and "/edit/" in work          # the editor stays reachable; it is no longer a left-rail row
     assert [p.name for p in s.glob("*.html") if 'rel="icon"' not in p.read_text("utf-8")] == []
     named = (s / "edit/edit.js").read_text("utf-8").split("const NAMED")[1].split("\n")[0]
     router.build(lambda: s, s)

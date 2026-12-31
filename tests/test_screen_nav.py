@@ -212,13 +212,16 @@ def test_keywords_open_knowledge_usage_and_the_file_editor(site):
     box.fill("知识")
     pg.click("[data-guide=send]")
     pg.wait_for_url(re.compile(r"/knowledge/|#/projects|#/p/"), timeout=8000)
-    home = pg.url.split("/knowledge")[0].split("/edit")[0].rstrip("/") + "/#/"
+    origin = pg.url.split("#")[0]
+    home = origin[: origin.find("/", origin.find("//") + 2)] + "/#/"
     pg.goto(home)
+    pg.wait_for_selector(".hello")
     pg.wait_for_selector(".composer2 textarea")
     pg.fill(".composer2 textarea", "用量")
     pg.click("[data-guide=send]")
     pg.wait_for_function("location.hash.startsWith('#/usage')")
     pg.goto(home)
+    pg.wait_for_selector(".hello")
     pg.wait_for_selector(".composer2 textarea")
     pg.fill(".composer2 textarea", "打开文件直接改")
     pg.click("[data-guide=send]")

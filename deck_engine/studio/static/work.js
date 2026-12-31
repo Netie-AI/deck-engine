@@ -164,6 +164,7 @@ function composer(ctx, big) {
   }).catch(() => {});
   const btn = h("button", { class: "send", "data-guide": "send", "aria-label": L("发送", "Send"), html: ICON.send, onclick: () => send() });
   async function send() {
+    d.text = ta.value;
     if (btn.disabled || (!d.text.trim() && !d.files.length)) return ta.focus();
     if (!d.files.length && goWord(d.text)) { S.draft = { text: "", make: "", files: [], kind: "" }; return; }
     btn.disabled = true;
@@ -198,6 +199,8 @@ function examples(all) {
   return [...first, ...pool.filter((x) => !first.includes(x))].slice(0, 6);
 }
 function home() {
+  const typed = $("#main .hello") && $("#main .composer2 textarea");
+  if (typed && typed.value) S.draft.text = typed.value;   // a second home paint must not wipe words already in the box
   const c = composer({}, true), H = S.home;
   show(h("div", { class: "wrap" }, h("div", { class: "hello" }, h("h1", {}, L("今天要做什么？", "What do you need today?")), h("p", {}, L("说一句，把资料拖进来。胶片、文档、表格、应用、海报、短片都在这里做。", "Say it in a line and drop your papers. Slides, documents, workbooks, apps, posters and films are all made here."))),
     c, window.dsGuide.welcome(),
@@ -669,14 +672,17 @@ async function playPage(part) {
     parts.filter(([id]) => !on || id === on).map(([id, zh, en]) => [h("h2", { class: "partname" }, L(zh, en)), h("div", { class: "plays" }, B.cases.filter((c) => c.part === id).map(card))])));
 }
 
+let going = 0;
 async function route() {
+  const mine = ++going;
   if (/^#\/p\/[^/]+\/(?!memory$)./.test(location.hash)) { location.replace("/deck/" + location.hash); return; }      // an address saved from the editor when it was the front page
   clearTimeout(S.poll); closeViewer(); document.querySelectorAll(".modal").forEach((m) => m.remove());
   document.documentElement.lang = S.lang === "en" ? "en" : "zh-CN";
   const m = location.hash.slice(2).split("/");
   try {
     if (!S.home || m[0] === "" || m[0] === "projects" || m[0] === "p") await load(); else side();
+    if (mine !== going) return;                         // a later hash already started; that paint wins
     if (m[0] === "c") await talk(m[1], m[2]); else if (m[0] === "p") await projectPage(m[1], m[2]); else if (m[0] === "projects") projectsPage(); else if (m[0] === "library") await library(); else if (m[0] === "skills") await skillsPage(); else if (m[0] === "memory") await memoryPage(); else if (m[0] === "learn") await learnPage(); else if (m[0] === "connect") await connectPage(); else if (m[0] === "play") await playPage(m[1]); else if (m[0] === "usage") await usagePage(m[1]); else if (m[0] === "first") window.dsGuide.page(); else if (m[0] === "tools") location.replace("#/projects"); else home();
-  } catch (e) { fail(e); if (m[0] === "c" || m[0] === "p") { await load().catch(() => {}); home(); } }
+  } catch (e) { fail(e); if (mine === going && (m[0] === "c" || m[0] === "p")) { await load().catch(() => {}); home(); } }
 }
 addEventListener("hashchange", route); route();
