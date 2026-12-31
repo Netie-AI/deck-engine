@@ -295,7 +295,8 @@ def words(d, page, **k):
         raise ToolError("give title, subtitle, message or takeaway")
     _prove(d, {**k, "blocks": []}, f"page {page}")
     d.page(page).update(k)
-    return "words changed: " + ", ".join(k)
+    names = {"title": "标题", "subtitle": "副标题", "message": "核心观点", "takeaway": "结论"}
+    return "改了：" + "、".join(names.get(x, x) for x in k)
 
 
 @tool("block", "Add a block to a page, or drop one. do: add | drop. new: a whole block in the engine's fields, as other blocks show them.", {"page": "int", "do": "str", "block": "int?", "new": "{type, ...}?"})

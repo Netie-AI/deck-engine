@@ -85,6 +85,7 @@ window.dsSay = [
 ["用资料库版式要用模型。没有模型时可以点「换个排法」", "Knowledge base designs need a model. Without one, use New layout"],
 ["样例是 PDF，表格先重做成 Excel 再照着做", "The sample is a PDF: its tables were rebuilt in Excel first"],
 ["(?:这把 )?key 的额度用完了，或者问得太快", "the key is at its limit, or was asked too fast"],
+["有 (\\d+) 页内容太少，已并到旁边一页并拿掉。", "$1 thin page(s) were merged into the page beside them and removed."],
 ["移过去会超出可读范围，所以没有搬。文件还是原样。", "Moving it would go past a readable size, so it was not moved. The file is as it was."],
 ["，只学了前 (\\d+) 页（共 (\\d+) 页）", ", only the first $1 of $2 pages were learned"],
 ["一季度和二季度还缺着，对照没有做。文件还是原样。", "Q1 and Q2 are still missing, so no comparison was made. The file is as it was."],

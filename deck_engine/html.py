@@ -44,7 +44,7 @@ em.hl{font-style:normal;font-weight:800;color:var(--hl,var(--accent-text,var(--a
 .nw{white-space:nowrap}
 b{font-weight:700}
 /* head */
-.hd{position:absolute}
+.hd{position:absolute;overflow:hidden}
 .hd-title{font-family:var(--f-display);font-size:var(--t-title);font-weight:var(--title-weight,700);line-height:1.18;letter-spacing:-.005em;color:var(--title-ink,var(--ink))}
 .hd-sub{font-size:var(--t-subtitle);color:var(--muted);line-height:1.4;margin-top:8px}
 .hd-kick{font-size:var(--t-small);font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--accent-text,var(--accent));margin-bottom:10px}
@@ -605,7 +605,7 @@ def head_html(s, st, fr, deck_meta) -> str:
     if ts == "bar" and not centre:   # a left bar does not sit with a centred title
         out.append(f'<div data-x="box" class="hd-bar" style="height:{st.t["title"] * 1.1:.0f}px"></div>')
     if ts == "rail" and not centre:       # a heavy accent rail from the page edge, as tall as the title block
-        out.append(f'<div data-x="box" class="hd-rail" style="left:{-x:.0f}px;top:{-y:.0f}px;width:{max(x * 0.7, 30):.0f}px;height:{y + h:.0f}px"></div>')
+        out.append(f'<div data-x="box" class="hd-rail" style="left:{-x:.0f}px;top:{-y:.0f}px;width:{max(x * 0.7, 30):.0f}px;height:{h:.0f}px"></div>')
     if ts == "rule":
         out.append(f'<div class="hd-rule" data-x="box" style="top:{h - 8:.0f}px"><i data-x="box"></i></div>')
     logo_right = 0

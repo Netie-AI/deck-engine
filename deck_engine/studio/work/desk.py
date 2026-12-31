@@ -456,9 +456,35 @@ def _page_answer(store: Path, pid: str, cid: str, text: str) -> dict | None:
                     bit = " ".join(str(it.get(k) or "") for k in ("label", "title", "value", "unit", "text") if it.get(k))
                     if bit:
                         bits.append(bit)
+            cols = b.get("columns") or b.get("headers") or []
+            labels = [c.get("label") or c.get("key") if isinstance(c, dict) else str(c) for c in cols]
+            keys = [c.get("key") if isinstance(c, dict) else str(c) for c in cols]
             for row in b.get("rows") or []:
-                bits.append(" ".join(str(x) for x in row) if isinstance(row, (list, tuple)) else str(row))
-        said = "；".join(dict.fromkeys(bits)) or title
+                if isinstance(row, dict):
+                    parts = []
+                    for i, key in enumerate(keys or list(row)):
+                        val = row.get(key)
+                        if val in (None, ""):
+                            continue
+                        lab = labels[i] if i < len(labels) and labels[i] else ""
+                        parts.append(f"{lab} {val}".strip() if lab else str(val))
+                    if parts:
+                        bits.append("，".join(parts))
+                elif isinstance(row, (list, tuple)):
+                    bits.append("，".join(str(x) for x in row if x not in (None, "")))
+            cats = b.get("categories") or b.get("labels") or []
+            vals = b.get("values") or []
+            if cats and vals:
+                bits.append("，".join(f"{c} {v}" for c, v in zip(cats, vals)))
+            for s in b.get("series") or []:
+                if isinstance(s, dict):
+                    name = s.get("name") or s.get("label") or ""
+                    sv = s.get("values") or []
+                    if cats and sv:
+                        bits.append((name + "：" if name else "") + "，".join(f"{c} {v}" for c, v in zip(cats, sv)))
+                    elif sv:
+                        bits.append((name + "：" if name else "") + "，".join(str(v) for v in sv))
+        said = "；".join(dict.fromkeys(x for x in bits if x and "{" not in x)) or title
         return _say(store, pid, cid, role="desk", kind="text", text=f"第 {n} 页写了：{said}。文件没有改。")
     return _say(store, pid, cid, role="desk", kind="text", text=f"第 {n} 页是「{title}」。文件没有改。")
 
@@ -654,6 +680,21 @@ def _words(b: dict) -> str:
     return t
 
 
+def _fail_items(fails) -> list:
+    """A render report may count fails or list them. Callers always get a list."""
+    if isinstance(fails, int):
+        return [f"{fails} 处检查未通过"] if fails else []
+    if isinstance(fails, (list, tuple)):
+        return list(fails)
+    return [fails] if fails else []
+
+
+def _fail_n(fails) -> int:
+    if isinstance(fails, int):
+        return fails
+    return len(fails or [])
+
+
 def _faults(R: dict) -> list[str]:
     groups: dict[str, list[str]] = {}
 
@@ -662,7 +703,7 @@ def _faults(R: dict) -> list[str]:
         if t:
             groups.setdefault(kind, []).append(t)
 
-    for x in R.get("fails") or []:
+    for x in _fail_items(R.get("fails")):
         t = str(x)
         if "leftover" in t or "template" in t or "残留" in t:
             add("模板残留", t)
@@ -724,7 +765,7 @@ def _done(r: dict) -> str:
         tail = (f"没上胶片的 {len(off)} 件：{'、'.join(off[:8])}，都在 Excel 里。" if off else "计划里的每件事，胶片和 Excel 都有。") if R.get("things") else ""
         tail += f"有 {len(R['cut'])} 行页面放不下，拿掉了，下面列着。" if R.get("cut") else ""
         if not R.get("ok"):
-            return f"文件做出来了，还有 {len(R.get('fails') or [])} 处没通过检查，请先看这里：" + "；".join(map(str, (R.get("fails") or [])[:5])) + "。" + tail + miss
+            return f"文件做出来了，还有 {_fail_n(R.get('fails'))} 处没通过检查，请先看这里：" + "；".join(map(str, _fail_items(R.get("fails"))[:5])) + "。" + tail + miss
         if (R.get("model") or {}).get("model") == "none":
             return f"没有连模型，这是按规则排的草稿：{R.get('pages') or 2} 页胶片和 1 份 Excel。连上模型再做一次，字和版面才是写出来的。" + tail + miss
         return f"做好了：{R.get('pages') or 2} 页胶片和 1 份 Excel，用了 {r['seconds']} 秒。" + tail + miss

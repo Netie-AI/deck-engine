@@ -136,6 +136,7 @@ function composer(ctx, big) {
         catch (e) {
           if (!/还在做|still running|409/.test(e.message || "") || n === 7) throw e;
           for (let i = 0; i < 40 && working(); i++) await new Promise((k) => setTimeout(k, 300));
+          if (!working()) await new Promise((k) => setTimeout(k, 300 + n * 200));
         }
       }
       S.draft = { text: "", make: "", files: [], kind: "" };

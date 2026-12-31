@@ -45,6 +45,25 @@ def _saved(g: dict) -> str:
     return json.dumps(g, ensure_ascii=False) + "\n" + (render_text(g) if g.get("pages") else "")
 
 
+def _real_items(page: dict) -> list[str]:
+    """Figures, table cells, chart values and paper lines. A heading alone does not count."""
+    out = []
+    for b in page.get("blocks") or []:
+        for it in b.get("items") or []:
+            if isinstance(it, dict) and (it.get("value") or it.get("text") or it.get("title")):
+                out.append(str(it.get("value") or it.get("text") or it.get("title")))
+        for row in b.get("rows") or []:
+            if isinstance(row, dict):
+                out.extend(str(v) for v in row.values() if v)
+            elif isinstance(row, (list, tuple)):
+                out.extend(str(v) for v in row if v)
+        if b.get("type") == "text" and b.get("text") and len(str(b.get("text"))) >= 8:
+            out.append(str(b.get("text")))
+        for lab, val in zip(b.get("labels") or [], b.get("values") or []):
+            out.append(f"{lab} {val}")
+    return out
+
+
 def _assert_gone(g: dict, olds: tuple[str, ...]) -> None:
     blob = _saved(g)
     for old in olds:
@@ -202,6 +221,13 @@ def test_e2_slide_plus_doc_asks_when_the_link_is_unclear_then_rebuilds(web):
                 if val:
                     assert val not in seen, (val, seen)
                     seen.append(val)
+    head = ((g.get("plan") or {}).get("title") or "")
+    for p in g.get("pages") or []:
+        items = _real_items(p)
+        assert len(items) >= 2, (p.get("title"), items, p.get("blocks"))
+        blob_p = json.dumps(p, ensure_ascii=False)
+        assert blob_p.strip() != head and (p.get("title") or "") != head, p
+        assert "宋知遥" not in blob_p and "Miriam Vale" not in blob_p
     # the third offered figure keeps its own label, not a positional 收入/装卸
     if "38" in pick or "38%" in blob:
         assert not re.search(r"今年收入\s*38", blob), blob[:400]
@@ -509,16 +535,17 @@ def test_e7_editor_drag_chat_stays_usable(tmp_path, monkeypatch):
             dst = thumbs.nth(2) if thumbs.count() > 2 else thumbs.nth(0)
             src.drag_to(dst)
             wait_ms = 180000 if live() else 60000
-            pg.wait_for_function("() => !document.querySelector('.viewer .busy, .vside .busy, .viewer .lv, .vside .lv, #prog')", timeout=wait_ms)
-            # chat stays usable beside the viewer
+            # send at once, while the drag may still be running
             chat = pg.locator(".dock2 textarea")
             assert chat.count() >= 1, "bottom chat is gone while the editor is open"
             box = chat.last
-            assert box.is_visible()
-            before_src = pg.locator(".viewer .vmain img").first.get_attribute("src")
             box.click()
             box.fill("现在第 2 页是哪一页？")
             box.press("Enter")
+            pg.wait_for_function("() => !document.querySelector('.viewer .busy, .vside .busy, .viewer .lv, .vside .lv, #prog')", timeout=wait_ms)
+            # chat stays usable beside the viewer
+            assert box.is_visible()
+            before_src = pg.locator(".viewer .vmain img").first.get_attribute("src")
             pg.wait_for_function(
                 """() => {
                   const el = document.querySelector('.viewer .vreply, .vside .say2, .viewer .say2');
@@ -632,11 +659,17 @@ def test_e2_library_pick_keeps_each_figures_own_label(web):
         assert len(g.get("pages") or []) >= n_before
     kinds = [b.get("type") for p in (g.get("pages") or []) for b in p.get("blocks") or []]
     assert kinds != ["kpis"], kinds
+    head = ((g.get("plan") or {}).get("title") or "")
+    for p in g.get("pages") or []:
+        assert len(_real_items(p)) >= 2, (p.get("title"), _real_items(p))
+        assert (p.get("title") or "") != head, p
     assert not re.search(r"今年收入\s*(27|15,?800|9,?200)", blob)
     if "27" in pick:
         assert "少儿" in blob or "贡献" in blob or "27" in blob
         assert "收入" not in blob or "少儿" in blob
     assert "林示例" not in blob and "陈示例" not in blob
+    src = str(g.get("source") or "") + json.dumps(g.get("pages") or [], ensure_ascii=False)
+    assert "周报" not in src, src[:300]
     assert re.search(r"去掉|拿掉|不再保留|周|值班|dropped", said, re.I), said
     if g.get("pages"):
         assert not preview_fails(g), preview_fails(g)
@@ -771,25 +804,33 @@ def test_document_update_drops_unsupported_staff_with_unseen_names(web):
     _plant_old(
         web.store, pid, rid,
         title="青石港务2025年经营摘要",
-        ask="王虚构这周值班怎么排？",
-        notes="王虚构周一值班，赵未见周二值班。",
+        ask="宋知遥这周怎么安排？",
+        notes="宋知遥跟进北泊位贡献，Miriam Vale 看设备完好率。",
         extra_page={
             "k": 1,
-            "title": "值班安排",
-            "message": "王虚构负责北泊位。",
-            "takeaway": "赵未见周二值班。",
-            "notes": "王虚构周一值班。",
-            "blocks": [{"type": "cards", "title": "值班", "items": [{"title": "王虚构", "text": "周一值班"}, {"title": "赵未见", "text": "周二值班"}]}],
+            "title": "宋知遥的安排",
+            "message": "宋知遥负责北泊位贡献。",
+            "takeaway": "Miriam Vale checks 设备完好率.",
+            "notes": "宋知遥 and Miriam Vale.",
+            "blocks": [{"type": "cards", "title": "北泊位贡献", "items": [{"title": "宋知遥", "text": "宋知遥跟进北泊位贡献"}, {"title": "Miriam Vale", "text": "Miriam Vale checks 设备完好率"}]}],
         },
     )
+    planted = pages_of(web.store, pid, rid)
+    planted.setdefault("plan", {}).setdefault("pages", []).append({"chapter": "宋知遥的安排", "title": "宋知遥的安排", "point": "Miriam Vale"})
+    planted["pages"][0]["chapter"] = "经营结果与值班"
+    (web.store / "same" / "projects" / pid / "runs" / rid / "pages.json").write_text(json.dumps(planted, ensure_ascii=False), "utf-8")
     say(web, base, cid, pick)
     g = pages_of(web.store, pid, last_desk(web, base, cid).get("run") or rid)
-    _assert_gone(g, ("王虚构", "赵未见", "820", "2025"))
+    _assert_gone(g, ("宋知遥", "Miriam Vale", "王虚构", "赵未见", "820", "2025", "经营结果与值班"))
     assert "910" in page_text(g) or "1812" in page_text(g).replace(",", "") or "38" in page_text(g)
 
 
 def test_a_page_data_question_answers_from_the_page(web):
     pid, cid, rid, base = make_deck(web)
+    before = pages_of(web.store, pid, rid)
+    page = (before.get("pages") or [{}])[0]
+    page.setdefault("blocks", []).append({"type": "chart", "chart": "column", "categories": ["夜班"], "values": [17]})
+    (web.store / "same" / "projects" / pid / "runs" / rid / "pages.json").write_text(json.dumps(before, ensure_ascii=False), "utf-8")
     before = pages_of(web.store, pid, rid)
     page = (before.get("pages") or [{}])[0]
     say(web, base, cid, "现在第 2 页提到了哪些数据？只回答，不要修改。")
@@ -804,7 +845,20 @@ def test_a_page_data_question_answers_from_the_page(web):
     assert off_title, page
     assert any(f in said.replace(",", "") for f in off_title), (said, off_title)
     assert "160" in said or "96.8" in said or "62" in said or "48" in said or "41" in said, said
+    assert "{" not in said and "}" not in said and "'h'" not in said, said
+    assert "周示例" in said or "排班" in said or "吴示例" in said, said
+    assert "夜班" in said and "17" in said, said
     assert page_text(pages_of(web.store, pid, rid)) == page_text(before)
+
+
+def test_render_faults_accept_fails_as_a_count():
+    from deck_engine.studio.work import desk
+    said = desk._faults({"fails": 2})
+    assert said, said
+    done = desk._done({"ext": "pptx", "seconds": 1, "previews": 2, "request": "", "report": {"ok": False, "fails": 2, "pages": 2}})
+    assert "没有做成" in done or "检查" in done, done
+    packed = desk._done({"ext": "pptx", "seconds": 1, "previews": 2, "request": "", "report": {"ok": False, "fails": 2, "kind": "plan-pack", "pages": 2}})
+    assert "没通过" in packed and "2" in packed, packed
 
 
 def test_a_no_edit_question_does_not_change_the_deck(web):
