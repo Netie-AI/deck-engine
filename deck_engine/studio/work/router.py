@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import connectors, crunch, deck_like, pace, same, sheet_like
+from .. import connectors, crunch, deck_like, pace, same, sheet_like, spend
 from .. import recipe as RC
 from ... import engine
 from . import desk, hand
@@ -177,6 +177,7 @@ def build(store, pool, render) -> APIRouter:
     @r.get("/api/work/projects/{pid}/chats/{cid}")
     def see_chat(pid: str, cid: str):
         v = run(desk.view, pid, cid)
+        spend.onto(v["runs"])
         v["busy"] = next((pace.add(j) for j in list(JOBS.values()) if j["chat"] == cid and j["state"] == "running"), None)
         return v
 

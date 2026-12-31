@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- One key is enough: paste it on the home page (or several at once) and the models are found, tried and given jobs while you watch. The group of a
-  key is read off the plaza's price list; a refused key is not saved and never replaces a working one; every trouble says what to do, in both
+- Three boxes on the home page, free, default and max; one key is enough. The models are found, tried and given jobs while you watch, and under each
+  box stands whether its key works. A key in the wrong box goes to the right one; a refused key is not saved and never replaces a working one; every trouble says what to do, in both
   languages. A model only the max key opens no longer becomes the writer, the fast or a stand-in model while a cheaper key has one that answers;
   keys in the env file that were never looked at are spent cheapest first; a key that was passed over is named in `fallback_from`.
   The start window says which model writes, or to paste the Ascend key on the page.

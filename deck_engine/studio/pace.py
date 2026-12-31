@@ -204,8 +204,9 @@ POINTS = ((" png", "画第 {i} / {n} 页", "drawing page {i} of {n}"), (" previe
 
 
 def heard(j: dict, run):
-    """`run`, with the engine telling this job which page it is at."""
+    """`run`, with the engine telling this job which page it is at, and every question to a model written down for it (spend.py)."""
     from .. import budget
+    from . import spend
 
     def tell(where: str, i: int, n: int):
         for end, zh, en in POINTS:
@@ -217,7 +218,7 @@ def heard(j: dict, run):
                 return
 
     def go():
-        with budget.hearing(tell):
+        with budget.hearing(tell), spend.work(**spend.of_job(j)):
             return run()
     return go
 

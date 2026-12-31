@@ -1,0 +1,18 @@
+/* The usage page and the comparison (usage.js). Colours come from studio.css. */
+.uhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .uhead .sp { flex: 1; }
+.useline { margin: 10px 0 0; } .useline a { color: inherit; } .useline a:hover { color: var(--ink); text-decoration: underline; }
+.ustats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ustat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; min-width: 0; }
+.ustat span, .ustat small { display: block; color: var(--ink-3); font-size: 13px; line-height: 20px; } .ustat b { display: block; font-size: 24px; line-height: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.uq { flex: none; text-align: right; font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; } .uq b { color: var(--ink); } .uq small { display: block; }
+.utwo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+.ubar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 0; align-items: end; } .ubar b { display: block; font-weight: 500; overflow-wrap: anywhere; } .ubar small { font-size: 12.5px; } .ubar .uq b, .ubar .uq { display: inline; white-space: nowrap; }
+.ubar > i { grid-column: 1 / -1; grid-row: 2; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; } .ubar > i > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.ukey { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-right: 12px; }
+.usage .note ul, .modal .note ul { margin: 4px 0; padding-left: 18px; } .modal .note { display: block; }
+.uscroll { overflow-x: auto; margin: 14px 0; } .utable { border-collapse: collapse; width: 100%; background: var(--panel); font-variant-numeric: tabular-nums; }
+.utable th, .utable td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); min-width: 104px; } .utable tbody th { font-weight: 400; color: var(--ink-3); } .utable thead th { font-weight: 600; } .utable small { display: block; font-weight: 400; }
+.usum > * { font-weight: 600 !important; color: var(--ink) !important; } .ubad { color: var(--bad); overflow-wrap: anywhere; }
+.ucols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin: 18px 0; } .ucols h3 { font-size: 14px; margin: 0 0 8px; }
+.upics { display: grid; gap: 8px; } .upics img { width: 100%; display: block; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+@media (max-width: 900px) { .ustats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .utwo { grid-template-columns: minmax(0, 1fr); gap: 0; } .ucols { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 240px; overflow-x: auto; } .utable th, .utable td { padding: 8px; min-width: 84px; font-size: 13px; } .utable tbody th { position: sticky; left: 0; background: var(--panel); } }

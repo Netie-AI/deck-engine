@@ -1067,7 +1067,7 @@ class KeyIn(BaseModel):
 
 class ConnectIn(BaseModel):
     base: str = Field("", max_length=300)
-    keys: dict[str, str] = Field(default_factory=dict, max_length=4)       # slot -> key; only the ones typed now
+    keys: dict[str, str] = Field(default_factory=dict, max_length=4)       # box (free, def, max) -> key; only the ones typed now
     paste: str = Field("", max_length=12000)                               # one or several plaza keys without a label
     proxy: bool | None = None
 
@@ -1221,7 +1221,10 @@ def create_app() -> FastAPI:
     from . import same
     from .cases import router as case_jobs
     from .work import router as talks
-    pace.begin(STORE, {"chat": talks.JOBS, "same": same.JOBS, "cases": case_jobs.JOBS, "deck": JOBS})
+    from . import compare, spend, usage_api
+    spend.STORE = lambda: STORE
+    app.include_router(usage_api.build(lambda: STORE, RENDER))
+    pace.begin(STORE, {"chat": talks.JOBS, "same": same.JOBS, "cases": case_jobs.JOBS, "usage": compare.JOBS, "deck": JOBS})
 
     from fastapi.responses import RedirectResponse
 
@@ -2013,6 +2016,8 @@ def create_app() -> FastAPI:
                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(talks.JOBS.values()) if j["chat"]]
         said += [{"id": j["id"], "engine": "cases", "kind": j["does"], "label": "", "project": j["project"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
                   "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(case_jobs.JOBS.values())]
+        said += [{"id": j["id"], "engine": "usage", "kind": "usage", "label": "", "project": j["id"], "status": {"failed": "error"}.get(j["state"], j["state"]), "created": j["at"],
+                  "error": j.get("error"), "done": 0, "of": 0, "now": j["say"]} for j in list(compare.JOBS.values())]
         with LOCK:
             rows = sorted(JOBS.values(), key=lambda x: -x["created"])
             rows = [{"id": j["id"], "engine": j.get("engine") or "deck", "kind": j.get("kind"), "label": j.get("label"), "project": j.get("project"), "status": j["status"],
