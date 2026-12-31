@@ -1,5 +1,4 @@
 """One key pasted on the home page, everything else found: against the stand-in plaza (tests/stand_in_plaza.py)."""
-import json
 import re
 import threading
 import time
@@ -197,6 +196,52 @@ def test_the_quickstart_has_the_words_of_the_page():
     assert len(named) >= 6 and [n for n in named if n not in js] == []
 
 
+def boxes(c, **keys):
+    r = c.post("/api/providers/ascend/connect", json={"keys": keys})
+    assert r.status_code == 200 and not re.search(r"sk-(free|default|max|wrong)", r.text), r.text
+    return r.json()
+
+
+def test_a_key_in_the_wrong_box_goes_to_the_right_one(studio, tmp_path):
+    c, _ = studio
+    r = boxes(c, free="sk-max", max="sk-free")
+    assert r["ok"] and saved(tmp_path) == {"ASCEND_API_MAX": "sk-max", "ASCEND_API_FREE": "sk-free"}
+    assert {(n["box"], n["slot"]) for n in r["new"]} == {("free", "max"), ("max", "free")}
+
+
+def test_several_keys_in_one_box_are_spread(studio, tmp_path):
+    c, _ = studio
+    assert boxes(c, free="sk-free sk-default, sk-max")["ok"]
+    assert saved(tmp_path) == {"ASCEND_API_FREE": "sk-free", "ASCEND_API_DEF": "sk-default", "ASCEND_API_MAX": "sk-max"}
+
+
+def test_a_second_key_of_a_group_is_a_spare_and_never_the_free_one(studio, tmp_path, monkeypatch):
+    c, _ = studio
+    monkeypatch.setitem(stand_in_plaza.GROUPS, "sk-default2", stand_in_plaza.GROUPS["sk-default"])
+    assert boxes(c, free="sk-default2", **{"def": "sk-default"})["ok"]
+    assert saved(tmp_path) == {"ASCEND_API_DEF": "sk-default", "ASCEND_API_KEY": "sk-default2"}           # media work spends the free one unasked
+
+
+def test_a_key_typed_into_its_own_box_replaces_and_one_that_moves_leaves_no_copy(studio, tmp_path, monkeypatch):
+    c, _ = studio
+    monkeypatch.setitem(stand_in_plaza.GROUPS, "sk-default2", stand_in_plaza.GROUPS["sk-default"])
+    monkeypatch.setenv("ASCEND_API_KEY", "sk-default")
+    boxes(c, **{"def": "sk-default"})
+    assert saved(tmp_path) == {"ASCEND_API_DEF": "sk-default"} and not autoconnect.os.environ.get("ASCEND_API_KEY")
+    boxes(c, **{"def": "sk-default2"})
+    assert saved(tmp_path) == {"ASCEND_API_DEF": "sk-default2"}
+
+
+def test_each_key_says_whether_it_works(studio):
+    c, plaza = studio
+    plaza.RequestHandlerClass.spent = {"sk-free"}
+    r = boxes(c, free="sk-free", max="sk-max", **{"def": "sk-wrong-1"})
+    assert r["ok"] and [(k["slot"], k["models"], (k["why"] or {}).get("code")) for k in r["keys"]] == [("free", 2, "busy"), ("max", 5, None)]
+    assert [(n["box"], n["code"]) for n in r["new"] if n["code"]] == [("def", "key")]
+    p = next(q for q in r["state"]["providers"] if q["kind"] == "ascend")
+    assert p["tried"] == r["keys"] and p["slots"] == {"max": True, "def": False, "free": True, "key": False}
+
+
 # ---------------------------------------------------------------- in the browser
 
 @pytest.fixture()
@@ -228,27 +273,46 @@ def page(studio):
     th.join(10)
 
 
-PASTE = "(t) => { const d = new DataTransfer(); d.setData('text', t); document.querySelector('.ck input').dispatchEvent(new ClipboardEvent('paste', {clipboardData: d, bubbles: true, cancelable: true})); }"
+PASTE = "([s, t]) => { const d = new DataTransfer(); d.setData('text', t); document.querySelector('#ck-' + s).dispatchEvent(new ClipboardEvent('paste', {clipboardData: d, bubbles: true, cancelable: true})); }"
 
 
-def test_a_boss_pastes_one_key_on_the_home_page(page):
-    pg, _ = page
+def test_a_boss_puts_in_his_keys_on_the_home_page(page):
+    pg, plaza = page
+    on = lambda: pg.evaluate("document.activeElement.id || document.activeElement.textContent")
+    say = lambda s: pg.locator(f"#ck-say-{s}").inner_text()
     pg.wait_for_selector(".ck")
-    pg.wait_for_function("document.activeElement === document.querySelector('.ck input')")     # a key typed at once never lands in the talk
-    assert pg.locator(".hello h1").is_visible() and pg.locator(".ck .badge").inner_text() == "还没连上"
-    a = pg.locator(".ck-steps a")
-    assert a.get_attribute("target") == "_blank" and a.is_visible()
-    pg.evaluate(PASTE, "sk-wrong-1")                                        # first a wrong one: said in Chinese, nothing lost
-    pg.wait_for_selector(".ck [role=alert]")
-    assert "过期" in pg.locator(".ck [role=alert]").inner_text() and "401" not in pg.locator(".ck").inner_text()
-    pg.evaluate(PASTE, "sk-default")
+    pg.wait_for_function("document.activeElement.id === 'ck-free'")          # a key typed at once never lands in the talk
+    assert pg.locator(".ck-key:visible label b").all_inner_texts() == ["free", "default", "max"] and pg.locator(".ck .badge").inner_text() == "还没连上"
+    assert pg.locator(".ck-steps a").get_attribute("target") == "_blank" and "建三个 key" in pg.locator(".ck-steps").inner_text()
+    pg.evaluate(PASTE, ["free", "sk-free"])
+    assert on() == "ck-def"
+    pg.evaluate(PASTE, ["def", "sk-wrong-1"])
+    assert on() == "ck-max"
+    pg.evaluate(PASTE, ["max", "sk-default"])                               # the wrong box
+    assert on() == "连接" and plaza.RequestHandlerClass.calls == [] and pg.locator(".lv").count() == 0       # nothing starts by itself
+    pg.keyboard.press("Enter")
     pg.wait_for_selector(".ck .badge.good", timeout=60000)
-    said = pg.locator(".ck").inner_text()
-    assert "连上了" in said and "找到 5 个模型" in said and pg.locator(".ck-list li").count() == 5 and "qwen3.8-27b" in said
-    assert pg.locator(".ck input").first.input_value() == "" and "模型已连上" in pg.locator(".sh-model").inner_text()
+    note = pg.locator(".ck .note").inner_text()
+    assert "连上了" in note and "max 那一格的 key 是 default 组的，已经帮你放到 default 那一格" in note
+    assert "✓ 能用，2 个模型" in say("free") and "× 不对" in say("def") and "401" not in pg.locator(".ck").inner_text()
+    assert pg.locator("#ck-def").input_value() == "sk-wrong-1" and pg.locator("#ck-free").input_value() == pg.locator("#ck-max").input_value() == ""
+    assert "找到 5 个模型" in pg.locator(".ck").inner_text() and pg.locator(".ck-list li").count() == 5 and "模型已连上" in pg.locator(".sh-model").inner_text()
     pg.select_option(".ck-found select", "glm-5.2")
     pg.wait_for_function("document.querySelector('.ck-found select option').textContent === '自动挑选' && document.querySelector('.ck-found select').value === 'glm-5.2'", timeout=20000)
     pg.goto(pg.url.split("#")[0] + "#/connect")
     pg.wait_for_selector(".more2")
-    assert pg.locator(".ck").count() == 1 and not pg.locator(".more2").get_attribute("open") and pg.locator(".ck-found select").input_value() == "glm-5.2"
-    assert pg.errs == [] and json.loads(pg.evaluate("JSON.stringify(Object.values(localStorage))")).count("sk-default") == 0
+    assert not pg.locator(".more2").get_attribute("open") and pg.locator(".ck-found select").input_value() == "glm-5.2"
+    assert "✓ 能用，5 个模型" in say("def") and "已存好" in pg.locator("#ck-def").get_attribute("placeholder") and pg.locator(".ck-go .btn").inner_text() == "再找一次"
+    pg.once("dialog", lambda d: d.accept())
+    pg.locator("#ck-say-free .ck-del").click()
+    pg.wait_for_function("document.querySelector('.ck .note.ok') && !document.querySelector('#ck-say-free .ck-del')", timeout=60000)
+    assert "✓" in say("def") and pg.locator("#ck-free").get_attribute("placeholder") == "把 key 粘贴在这里"
+    assert pg.errs == [] and "sk-" not in pg.evaluate("JSON.stringify(Object.values(localStorage))")
+
+
+def test_three_keys_pasted_into_one_box_are_spread(page):
+    pg, _ = page
+    pg.wait_for_selector(".ck")
+    pg.evaluate(PASTE, ["free", "sk-free\nsk-default\nsk-max"])
+    assert [pg.locator(f"#ck-{s}").input_value() for s in ("free", "def", "max")] == ["sk-free", "sk-default", "sk-max"]
+    assert pg.evaluate("getComputedStyle(document.querySelector('#ck-max')).webkitTextSecurity") == "disc"      # not readable over a shoulder

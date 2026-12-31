@@ -129,12 +129,16 @@
 
 /* one key in, the models found (connect.js) */
 .ck { display: grid; gap: 12px; text-align: left; } .ck > *, .ck-found > * { min-width: 0; margin: 0; } .ck > div:empty { display: none; }
-.ck-row { display: flex; gap: 8px; flex-wrap: wrap; } .ck-row .field { flex: 1 1 260px; width: auto; }
+.ck-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 14px; } .ck-key { display: grid; gap: 5px; align-content: start; min-width: 0; } .ck-key label { display: grid; line-height: 20px; } .ck-key label small { color: var(--ink-3); font-size: 12.5px; }
+.ck-mask:not(:placeholder-shown) { -webkit-text-security: disc; } .ck-say { display: flex; gap: 8px; justify-content: space-between; min-height: 20px; font-size: 12.5px; line-height: 20px; } .ck-good { color: var(--good); }
+.ck-del { border: 0; background: none; padding: 0 2px; color: var(--ink-3); font: inherit; cursor: pointer; text-decoration: underline; flex: none; } .ck-del:hover { color: var(--bad); } .ck-del:focus-visible { outline: 2px solid var(--accent-line); border-radius: 4px; }
+.ck-go { margin-top: 10px; }
 .ck details { margin: 0; font-size: 13.5px; } .ck summary, .more2 > summary { cursor: pointer; color: var(--ink-2); line-height: 28px; } .ck summary:focus-visible, .more2 > summary:focus-visible { outline: 2px solid var(--accent-line); border-radius: 6px; }
 .ck-steps { margin: 4px 0 6px; padding-left: 22px; line-height: 26px; } .ck a, .more2 p a { color: var(--accent); text-decoration: underline; }
-.ck .note.ok { background: var(--good-soft); color: var(--good); } .ck .lines2 { margin-top: 8px; } .ck-bad { color: var(--bad); }
+.ck .note.ok { background: var(--good-soft); color: var(--good); } .ck-bad { color: var(--bad); }
 .ck-found { display: grid; gap: 10px; }
 .ck-job { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 4px 12px; font-size: 13.5px; line-height: 22px; } .ck-job > span { color: var(--ink-3); } .ck-job > div { overflow-wrap: anywhere; } .ck-job { align-items: center; } .ck-job .field { display: block; max-width: 420px; }
 .ck-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 20px; } .ck-list li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .ck-list small { color: var(--ink-3); font-size: 12.5px; text-align: right; }
 .more2 { margin-top: 20px; } .more2 > summary { font-weight: 500; }
-@media (max-width: 520px) { .ck-job { grid-template-columns: minmax(0, 1fr); } .ck-row .btn { flex: 1; } .ck .lines2 .fl { grid-template-columns: 70px minmax(0, 1fr); } }
+@media (max-width: 520px) { .ck-job { grid-template-columns: minmax(0, 1fr); } .ck-go .btn { width: 100%; } }
+@media (max-width: 700px) { .ck-keys { grid-template-columns: minmax(0, 1fr); } .ck-say { min-height: 0; } }
