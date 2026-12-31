@@ -427,6 +427,8 @@ def main(argv: list[str] | None = None) -> int:
     (out / "out.xlsx").write_bytes(got["xlsx"])
     for i, png in enumerate(got["pngs"], 1):
         (out / f"p{i:02d}.png").write_bytes(png)
+    if not got["pngs"]:
+        print("no page pictures: there is no Office and no LibreOffice on this computer. The files are complete.")
     (out / "report.json").write_text(json.dumps(got["report"], ensure_ascii=False, indent=2), "utf-8")
     print(json.dumps({"ok": got["report"]["ok"], "fails": got["report"]["fails"], "out": str(out)}, ensure_ascii=False))
     return 0 if got["report"]["ok"] else 1

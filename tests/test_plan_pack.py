@@ -106,7 +106,15 @@ def test_a_failed_model_is_said_and_leaves_no_file(tmp_path, monkeypatch):
     assert not list((tmp_path / "same" / "projects" / pid / "runs").glob("*/out.pptx"))
 
 
-def test_demo_command_writes_files(tmp_path):
+@pytest.mark.parametrize("office", [True, False])
+def test_demo_command_writes_files(tmp_path, monkeypatch, capsys, office):
+    from deck_engine.studio import refs
+    if office and not refs.soffice():
+        pytest.skip("LibreOffice is not here")
+    if not office:
+        monkeypatch.setattr(refs, "soffice", lambda: None)
+        monkeypatch.setattr(refs, "render_pptx", lambda *a, **k: 0)
     out = tmp_path / "demo"
     assert P.main(["--demo", "-o", str(out)]) == 0
-    assert (out / "out.pptx").is_file() and (out / "out.xlsx").is_file() and (out / "p02.png").is_file()
+    assert (out / "out.pptx").is_file() and (out / "out.xlsx").is_file()
+    assert len(list(out.glob("p??.png"))) == (2 if office else 0) and ("no page pictures" in capsys.readouterr().out) == (not office)      # no pictures is said, never drawn up
