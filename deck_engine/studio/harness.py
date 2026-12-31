@@ -46,6 +46,8 @@ def store() -> Path:
 
 
 def transient(e: BaseException) -> bool:
+    if not getattr(e, "again", True):           # every key and model was tried already
+        return False
     if getattr(e, "retryable", False):
         return True
     s = f"{type(e).__name__} {e}".lower()

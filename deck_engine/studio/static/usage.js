@@ -12,7 +12,7 @@ const keyName = (k) => (k === "none" ? L("没有 key", "no key") : k === "key" ?
 function usageLine(r) {
   if (!r.job) return null;
   const u = r.spend;
-  if (!u) return h("p", { class: "small muted useline" }, L("没有问模型", "No model was asked"));
+  if (!u || (!u.answers && !u.tasks)) return h("p", { class: "small muted useline" }, L("没有用到模型", "No model was used"));
   return h("p", { class: "small muted useline" }, h("a", { href: "#/usage", title: L("看全部用量", "See all usage") }, [tokens(u), took(r.seconds), u.keys.map(keyName).join(L("、", ", ")), u.quota == null ? "" : L(`额度 ${units(u.quota)}`, `${units(u.quota)} quota units`)].filter(Boolean).join(L("，", ", "))));
 }
 const WHAT = { chat: ["对话", "Chat"], deck: ["胶片", "Slides"], doc: ["文档", "Document"], workbook: ["表格", "Workbook"], app: ["应用", "App"], media: ["海报和视频", "Poster and video"], film: ["短片", "Film"], cases: ["项目胶片", "Project deck"], compare: ["比较", "Comparison"] };

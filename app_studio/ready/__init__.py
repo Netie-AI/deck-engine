@@ -19,7 +19,7 @@ APPS: dict[str, tuple[str, str, str, str]] = {
     "expenses": ("Expenses and budget", "报销与预算", "run", r"expense|reimburs|报销|费用管理|预算管理"),
     "assets": ("Equipment and maintenance", "设备与保养", "things", r"asset (?:register|management|tracker)|equipment|maintenance|设备(?:管理|台账|保养)|资产管理|保养"),
     "inspections": ("Inspections and repairs", "巡检与整改", "things", r"inspection|safety (?:walk|round)|巡检|整改|隐患"),
-    "dcroom": ("Data centre room", "机房布局与工勘", "things", r"data ?cent(?:re|er)|rack (?:layout|plan)|site survey|机房|机柜|工勘"),
+    "dcroom": ("Data centre room", "机房布局与工勘", "things", r"data ?cent(?:re|er)|server room|rack (?:layout|plan)|site survey|机房|机柜|工勘"),
     "parts3d": ("3D parts and printing", "3D 零件与打印", "make", r"(?<![a-z0-9])3d.{0,12}(?:part|print|model|design)|(?<![a-z])stl(?![a-z])|(?<![a-z])cad(?![a-z])|3d ?(?:打印|零件|建模|设计)|三维(?:设计|建模)"),
     "designdesk": ("Design desk", "设计工作台", "make", r"design (?:requests?|desk|team|system)|content calendar|creative brief|brand (?:kit|assets)|设计(?:需求|工作台|团队)|内容日历|品牌素材"),
     "bookings": ("Bookings", "预约", "people", r"book(?:ing)?s? .{0,12}(?:rooms?|cars?|calendar|system|app)|room booking|meeting rooms?|预约|会议室|订会议室"),
@@ -50,9 +50,12 @@ def build(app_id: str, lang: str = "en", rows: bool = True) -> tuple[dict, dict[
     return spec, files
 
 
+IS_APP = re.compile(r"应用|系统|(?<![a-z])(?:app|system)(?![a-z])", re.I)       # "an app for bookings": then its own name is enough
+
+
 def match(text: str) -> str | None:
     """The ready app a request asks for in so many words, or None. A longer match wins over a shorter one."""
-    hits = [(len(m.group(0)), i) for i, a in APPS.items() if (m := re.search(a[3], text or "", re.I))]      # no \\b next to Latin words: a Chinese character counts as a letter, "做一个ERP"
+    hits = [(len(m.group(0)), i) for i, a in APPS.items() if (m := re.search(a[3], text or "", re.I) or IS_APP.search(text or "") and re.search(rf"(?<![a-z])(?:{re.escape(a[0])}|{re.escape(a[1])})(?![a-z])", text, re.I))]      # no \\b next to Latin words: a Chinese character counts as a letter, "做一个ERP"
     return max(hits)[1] if hits else None
 
 

@@ -108,9 +108,15 @@ def view(store: Path, eid: str, q: dict) -> dict:
     return KINDS[m["kind"]].view(f, q)
 
 
+def note(store: Path, eid: str, **k) -> None:
+    with LOCKS.setdefault(eid, threading.Lock()):
+        d = _dir(store, eid)
+        _save(d, {**_meta(d), **k})
+
+
 def state(m: dict) -> dict:
     """What the top bar shows."""
-    return {**{k: m[k] for k in ("id", "name", "kind", "ext", "origin", "now")}, "undo": m["steps"][m["now"] - 1]["say"] if m["now"] else None,
+    return {**{k: m[k] for k in ("id", "name", "kind", "ext", "origin", "now")}, "back": m.get("back", 0), "undo": m["steps"][m["now"] - 1]["say"] if m["now"] else None,
             "redo": m["steps"][m["now"]]["say"] if m["now"] < len(m["steps"]) else None,
             "history": [{"n": i + 1, "say": s["say"], "at": s["at"], "by": s["by"]} for i, s in enumerate(m["steps"])][-60:]}
 

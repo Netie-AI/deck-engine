@@ -1165,7 +1165,7 @@ class Proof:
     def _anchor(self, figs: set[str], src: list[str]) -> list[str]:
         """Fact ids that hold these figures. Keep the named ones, add any other that actually has the number.
         A fact of the knowledge shelf ("how") proves only when it is named: how things are done is no proof of what happened."""
-        held = {fid: h for fid, h in self.held.items() if self.facts[fid]["type"] != "how"}
+        held = {fid: h for fid, h in self.held.items() if self.facts[fid].get("type") != "how"}
         src = [i for i in src if i in self.facts]
         have = set().union(*(self.held[i] for i in src)) if src else set()
         extra: list[str] = []
@@ -1190,7 +1190,7 @@ class Proof:
             return []
         best, bid = 0, None
         for f in self.facts.values():
-            if f["type"] == "how":
+            if f.get("type") == "how":
                 continue
             fw = set(re.findall(r"[A-Za-z\u3400-\u9fff]{4,}", f["text"].lower()))
             n = len(words & fw)

@@ -102,7 +102,7 @@ def test_the_papers_of_an_example_ask_no_model(web, monkeypatch):
     c = TestClient(web, base_url="http://127.0.0.1:8795")
     r = c.post("/api/work/demos/a-analysis").json()
     assert len(r["files"]) == 2 and not asked
-    assert c.post(f"/api/same/projects/{r['pid']}/files?filename=x.md", content="a line of my own paper\n".encode()).status_code == 200 and asked      # his own papers are read as before
+    assert c.post(f"/api/same/projects/{r['pid']}/files?filename=x.md", content="a line of my own paper\n".encode()).status_code == 200 and not asked      # his own are read by the work that needs them (tests/test_sent_once.py), not while the page waits
 
 
 def test_a_finished_example_can_be_kept_as_a_recipe_and_shared(web):

@@ -10,6 +10,12 @@ The file is the truth. A step is applied to the file itself, never to a model of
 know (a chart, a pivot, a theme, a comment, a macro sheet) is still in the file afterwards, byte for byte where possible. The original is
 version 0 and is never written to. Every step is one version on disk: undo, redo and history work after a restart.
 
+## Back into the chat
+
+A file opened from a result goes back with "放回对话 / Put it back" or the back arrow (`work/by_hand.py`): its changes are the newest version in the
+chat (`how: "hand"`, badge "你改过的"), the one before stays above it. The chat goes on from it: a deck is changed in the file itself; a wish that
+means writing anew asks first, because his changes would be gone, and then starts from the version before his. Test: `tests/test_by_hand.py`.
+
 ## Parts
 
 | Part | Does |

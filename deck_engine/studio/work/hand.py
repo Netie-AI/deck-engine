@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from ... import engine, visuals
-from .. import deck_like, kb_fill as K, pagewise
+from .. import deck_like, kb_fill as K, pagewise, provider
 from ..same import SameError as Err
 from . import desk
 
@@ -375,6 +375,9 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                 with render or contextlib.nullcontext():
                     rep = engine.preview({"kind": "deck", "meta": {"title": title, "lang": lang}, "style": style, "slides": [pagewise.own_slide(q, "")]}, shots=[])["report"]
                 hard += [f"{x.get('rule')}: {x.get('msg')}" for x in pagewise._bad(rep).get(0, []) if x.get("severity") == "fail"]
+            except provider.NobodyAnswers as e:            # the next design would find nobody either: the page keeps its own layout
+                log(f"第 {page} 页：{e.said()[:80]}")
+                return None
             except RuntimeError as e:                      # the model gave no usable page: the next design
                 log(f"第 {page} 页：{str(e)[:80]}")
                 break

@@ -12,6 +12,8 @@ import re
 import tempfile
 from pathlib import Path
 
+from .provider import NobodyAnswers
+
 PLAN_HEAD = re.compile(
     r"目标|阶段|截止|期限|完成标准|验收|课程|培训|考试|考核|已完成|衡量|证据|负责人|步骤|"
     r"goal|phase|deadline|due|criteria|course|exam|owner|evidence|step", re.I)
@@ -33,8 +35,12 @@ MOST = 60                                                   # questions in one r
 
 
 def _track_ask(ask, calls: list):
-    """The same ask, with a record of every question."""
+    """The same ask, with a record of every question. Once nobody answers (every key and model was tried), the rest of the run asks nobody again."""
+    gone: list[NobodyAnswers] = []
+
     def wrapped(system, prompt, need, images=None):
+        if gone:
+            raise gone[0]
         if len(calls) >= MOST:
             raise PlanPackError("too many questions in one run")
         rec = {"n": len(calls) + 1, "need": need, "model": _model_name(), "error": "", "raw": ""}
@@ -45,6 +51,8 @@ def _track_ask(ask, calls: list):
             return got
         except Exception as e:
             rec["error"] = str(e)
+            if isinstance(e, NobodyAnswers):
+                gone.append(e)
             raise
     return wrapped
 
@@ -162,7 +170,7 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
     calls: list[dict] = []
     try:
         return _run(lines, template, request, _track_ask(ask or plan_floor.Floor(), calls), ask is not None, lang, log, known, pages, see, calls)
-    except PlanPackError:
+    except (PlanPackError, NobodyAnswers):                  # nobody answers is not "a bad answer": the desk says why and offers to try again
         raise
     except (RuntimeError, ValueError) as e:
         raise PlanPackError(f"the model gave no usable answer: {e}") from e

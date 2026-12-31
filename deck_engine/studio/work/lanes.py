@@ -10,7 +10,7 @@ import re
 import shutil
 from pathlib import Path
 
-from .. import same
+from .. import provider, same
 from . import brief as B
 from .brief import SAME
 
@@ -141,7 +141,7 @@ def poster(store: Path, rd: Path, brief: str, lang: str, log, item: str = "", sp
                     raise
         it = W.load(store, item)
     except (W.MediaError, plan.PlanError, plaza.PlazaError, film.FilmError, model.ModelError) as e:
-        raise Err(str(e)) from None
+        raise Err(provider.words(e)) from None
     v = it["versions"][-1]
     src = W.root(store) / item / v["folder"]
     ext = "mp4" if moving else "png"
@@ -227,7 +227,7 @@ def film(rd: Path, script: str, log, pid: str = "", papers: str = "", aspect: st
         pid = pid or F.create_project()["id"]
         vid = F._do_script(stage, pid, F.ScriptReq(brief=text[:8000], aspect=aspect, look=look, music=music, write=write))["version"]
     except (plain.PlainError, fs.SpecError, model.ModelError, F.render_mod.QualityError) as e:
-        raise Err(str(e)) from None
+        raise Err(provider.words(e)) from None
     vd = F._pdir(pid) / "versions" / vid
     if not (vd / "film.mp4").is_file():
         raise Err("这台电脑没有短片工具（ffmpeg），也没取到，所以出不了 MP4。分镜和动态预览已经放在「海报和视频」的「短片」里")

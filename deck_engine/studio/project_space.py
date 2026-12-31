@@ -10,6 +10,8 @@ from pathlib import Path
 from deck_engine.project import space as S
 from deck_engine.project.harness import ask_json
 
+from . import spend
+
 
 def reader(name: str, blob: bytes):
     from .cases.papers import read
@@ -28,10 +30,22 @@ def asker():
     return ask
 
 
-def index_same(folder: Path, think: bool = True) -> dict:
-    onto = S.index_folder(folder, ask=asker() if think else None, reader=reader)
+def index_same(folder: Path, ask=None) -> dict:
+    """The index after an upload: by rules, at once. No model is asked while the page waits, and none for the papers of an example."""
+    onto = S.index_folder(folder, ask=ask, reader=reader)
     _keep_samples(folder)
     return onto
+
+
+def read_new(folder: Path) -> None:
+    """A model reads the papers it has not read yet, all of them in one question. Called by the work that needs it (an answer with places,
+    the action map), inside its job; never by an upload."""
+    onto, rec = S.load_onto(folder), S.store._read(Path(folder) / "project.json", {}) or {}
+    now = {f["id"] for f in rec.get("files") or []}
+    if onto.get("facts") and now == {f["id"] for f in onto.get("files") or []} and now <= set(onto.get("by_model") or []):
+        return
+    with spend.inside(f"papers-{Path(folder).name}", "chat papers", Path(folder).name):
+        index_same(folder, asker())
 
 
 def _keep_samples(folder: Path) -> None:

@@ -743,6 +743,26 @@ def test_when_the_part_by_stages_fails_the_two_pages_are_there_and_it_is_told():
     assert got["report"]["pages"] == 2 and got["report"]["ok"] and any("按阶段的部分没有做完" in q for q in got["report"]["open"])
 
 
+@pytest.mark.parametrize(("dies_at", "pages"), [("layout", 0), ("calls", 2)])
+def test_when_nobody_answers_nobody_is_asked_again(dies_at, pages):
+    from deck_engine.studio.provider import NobodyAnswers
+
+    class Dies(Tidy):
+        def __call__(self, system, prompt, need, images=None):
+            if need == dies_at or any(n == dies_at for n, _ in self.asked):
+                self.asked.append((dies_at, prompt))
+                raise NobodyAnswers("every key was tried")
+            return super().__call__(system, prompt, need, images)
+    w = Dies()
+    if pages:                                               # the two pages were written before: they are handed over and the rest is told
+        got = P.run(A.plan_docx(), A.template_pptx(), STAGED, w, "zh")
+        assert got["report"]["pages"] == pages and any("按阶段的部分没有做完" in q for q in got["report"]["open"])
+    else:
+        with pytest.raises(NobodyAnswers):
+            P.run(A.plan_docx(), A.template_pptx(), STAGED, w, "zh")
+    assert sum(n == dies_at for n, _ in w.asked) == 1
+
+
 def test_at_most_two_things_carry_the_accent():
     from deck_engine.studio import same_hand
     blob = plan_pages.stand_out(_coloured(lanes_sample()), ["花10", "花00", "花01", "花02"])
