@@ -485,3 +485,16 @@ def test_random_keys_and_the_page_still_shows_the_file(serve, chrome, seed):
             assert len(d.body.xpath("//w:fldChar[@w:fldCharType='begin']", namespaces=F.NS)) == len(d.body.xpath("//w:fldChar[@w:fldCharType='end']", namespaces=F.NS))
     finally:
         p.c.close()
+
+
+@pytest.mark.parametrize("width", [360, 390, 820, 1366])
+def test_back_and_download_can_be_pressed_at_every_width(serve, chrome, width):
+    """What stands on top at the middle of each control must be that control (the menu button of the shell lay over Back, Download was off the page)."""
+    p = Page(serve, chrome, W.rich())
+    try:
+        p.g.set_viewport_size({"width": width, "height": 800})
+        hidden = p.g.evaluate("""() => [...document.querySelectorAll('.e-top > .e-ib:first-child, .e-top > .btn:last-child')].concat(getComputedStyle(document.querySelector('.sh-menu')).display === 'none' ? [] : [document.querySelector('.sh-menu')])
+          .filter((n) => { const b = n.getBoundingClientRect(), t = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return b.right > innerWidth || !(t && n.contains(t)); }).map((n) => n.className)""")
+        assert hidden == []
+    finally:
+        p.c.close()

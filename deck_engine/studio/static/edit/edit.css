@@ -29,9 +29,11 @@ body.edit{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;heigh
 .e-rec small{margin-left:auto;color:var(--ink-3)}
 .e-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1F1C18;color:#fff;padding:10px 16px;border-radius:var(--r);z-index:60;max-width:min(90vw,560px)}
 .e-toast.bad{background:#A32021}
+@media (max-width:900px){.e-top{padding-left:52px}} /* the menu button of shell.css stands here from this width down */
 @media (max-width:720px){
   body.edit{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}
-  .e-top{overflow-x:auto;padding:6px 8px}.e-top .saved{display:none}.e-top .name{max-width:38vw}
+  .e-top{overflow-x:auto;scrollbar-width:none;gap:0;padding:6px 0 6px 50px}.e-top .saved:not(.bad){display:none}.e-top .name{max-width:26vw}.e-top>*{flex:none}
+  .e-top>.btn:last-child{position:sticky;right:0;margin-right:8px;box-shadow:0 0 0 8px var(--panel)}
   .e-ib{min-width:44px;height:44px}
   .e-side{width:auto;max-height:46vh;border-left:0;border-top:1px solid var(--line)}
 }
