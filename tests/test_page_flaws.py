@@ -79,6 +79,15 @@ def test_a_tool_that_leaves_a_flaw_is_taken_back_and_a_dropped_row_brings_no_hid
         same_hand.call(d, "words", {"page": 1, "old": "春天种树", "new": "春天 == 种树"})
 
 
+def test_a_new_group_after_a_covered_cell_has_the_look_of_the_group_above():
+    def merged(box, t) -> None:
+        t.cell(1, 0).merge(t.cell(2, 0))
+        dark(box, t)
+    d = same_hand.Hand(deck(merged), wish="加一行")
+    same_hand.call(d, "row", {"page": 1, "do": "add", "at": "四月", "cells": {"事情": "施肥", "时间": "六月", "地方": "河东"}})
+    assert page_flaws.flaws(d.blob) == [] and "施肥" in "".join(deck_like._words(d.blob))
+
+
 def test_a_page_alone_is_that_page():
     prs = Presentation(io.BytesIO(deck()))
     s = prs.slides.add_slide(prs.slide_layouts[6])

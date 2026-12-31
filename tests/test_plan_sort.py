@@ -555,6 +555,34 @@ def test_a_page_whose_list_does_not_hold_goes_back_when_a_reader_prefers_what_it
     assert any(("放回了改之前" if back else "看不出先看哪件") in q for q in got["report"]["open"])
 
 
+def edits(rounds, names, likes_old=True):
+    """The editor alone on the invented page with lanes, with answers round by round."""
+    turn = iter(rounds)
+
+    def ask(system, prompt, need):
+        if need == "calls":
+            return next(turn, {"calls": [], "open": [{"page": 2, "what": "还没有"}], "done": False})
+        old_first = "新的一行" not in prompt.split("Version A")[1].split("Version B")[0]
+        return {"better": "A" if old_first == likes_old else "B"}
+    return plan_pages.edit(lanes_sample(), names, [], [], "", "", ask, "zh", [])
+
+
+TITLE = next(x.text_frame.text for x in Presentation(io.BytesIO(lanes_sample())).slides[1].shapes if x.has_text_frame and x.text_frame.text)
+RENAME = {"tool": "card", "args": {"page": 1, "do": "set", "name": "花00", "new_name": "草"}}
+
+
+def test_the_editor_cannot_take_the_last_place_of_a_name():
+    got = edits([{"calls": [RENAME], "open": [], "done": True}], ["花00"])
+    assert "花00" in words(got["pptx"]) and any("花00 would be gone" in q for q in got["tried"]) and got["steps"] == []
+
+
+def test_a_page_does_not_go_back_when_a_name_would_be_lost_with_it():
+    move = {"tool": "words", "args": {"page": 2, "old": TITLE, "new": "花00，新的一行"}}
+    for calls, back in (([move, RENAME], []), ([move], [2])):
+        got = edits([{"calls": calls, "open": [{"page": 2, "what": "看不出先看哪件"}], "done": False}], ["花00"])
+        assert got["back"] == back and "花00" in words(got["pptx"])
+
+
 def test_a_page_whose_list_holds_is_not_compared():
     w, _ = editor({"calls": [{"tool": "line", "args": {"page": 1, "in": "安全考试", "do": "add", "text": "考完当天告诉导师"}}], "open": [], "done": True})
     assert not any(need == "which" for need, _ in w.asked)
