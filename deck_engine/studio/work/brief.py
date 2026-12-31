@@ -271,10 +271,11 @@ def intent(text: str, run: str, has_files: bool) -> str:
         return "make"
     if run in ("poster", "film") and not other and not ASKING.search(t) and not re.search(r"再做|另做|新做|[做写](?:一?[个份张条])", t):      # what is said under a poster or a film is about it
         return "change"
+    asking = bool(ASKING.search(t) and not re.search(r"(?:能不能|可以|帮我).*(?:做|写|弄|生成|改)", t))
+    if asking:
+        return "ask"
     if has_run and (CHANGE.search(t) or page_of(t)) and not re.search(r"再做|另做|新做|做一?[个份]|写一?[个份]|生成", t):
         return "change"
-    if ASKING.search(t) and not re.search(r"(?:能不能|可以|帮我).*(?:做|写|弄|生成|改)", t):
-        return "ask"
     if has_run and not has_files and not any(re.search(p, t, re.I) for _, p in WORDS) and len(t) < 40:
         return "change"
     if has_run and has_files and not re.search(r"再做|另做|新做|做一?[个份]|写一?[个份]|生成", t):

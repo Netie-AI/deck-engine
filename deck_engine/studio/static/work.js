@@ -127,10 +127,18 @@ function composer(ctx, big) {
     try {
       await chain;
       const c = await where(), name = { deck: "胶片", doc: "Word 文档", sheet: "Excel 表格", app: "数据应用", poster: "海报", film: "短片" }[d.make], text = d.text.trim();
-      await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && text && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
+      const started = await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && text && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
       S.draft = { text: "", make: "", files: [], kind: "" };
+      if (started && started.job) {
+        for (;;) {
+          const j = await W("/jobs/" + started.job);
+          if (j.state !== "running") break;
+          await new Promise((k) => setTimeout(k, 700));
+        }
+      }
       await load();
       if (location.hash === `#/c/${c.pid}/${c.cid}`) await talk(c.pid, c.cid); else go(`#/c/${c.pid}/${c.cid}`);
+      await refreshViewer();
     } catch (e) { btn.disabled = false; fail(e); }
   }
   const box = h("div", { class: "composer2" }, chips, ta, h("div", { class: "bar" },
@@ -374,10 +382,23 @@ function result(v, cid, m, r, newest) {
 }
 
 /* the viewer: click a visual, pick another form; say what to change on this page */
-function closeViewer() { const v = $(".viewer"); if (v) v.remove(); }
+function closeViewer() { const v = $(".viewer"); if (v) v.remove(); S.viewerAt = null; }
+async function refreshViewer() {
+  if (!$(".viewer") || !S.viewerAt) return;
+  const { pid, cid, n } = S.viewerAt;
+  const talkv = cid ? await W(`/projects/${pid}/chats/${cid}`).catch(() => null) : null;
+  const msgs = (talkv && talkv.chat && talkv.chat.messages) || [];
+  const desk = [...msgs].reverse().find((m) => m.role === "desk");
+  S.vreply = (desk && desk.text) || S.vreply || "";
+  const last = [...msgs].reverse().find((m) => m.run);
+  const v = S.v = await W(`/projects/${pid}`);
+  const nr = last ? v.runs.find((x) => x.id === last.run) : S.viewerAt.r;
+  await viewer(pid, cid, nr || S.viewerAt.r, Math.min(n, (nr || S.viewerAt.r).previews || n));
+}
 async function viewer(pid, cid, r, n) {
   closeViewer();
   cid = cid || r.chat || "";
+  S.viewerAt = { pid, cid, r, n };
   const live = r.ext === "pptx", parts = live ? await W(`/projects/${pid}/runs/${r.id}/parts`).catch(() => ({ pages: [] })) : { pages: [] };
   const list = h("div", { class: "vlist" }), main = h("div", { class: "vmain" }), sidebar = h("div", { class: "vside" }), total = r.previews;
   let cur = n, sel = null, typing = false;
@@ -451,6 +472,10 @@ async function showPaper(pid, f) {
   else if (/\.(md|txt|csv|json)$/i.test(name)) {
     const t = await fetch(url).then((r) => r.text()).catch(() => "");
     body = h("pre", { class: "paper-preview", "data-preview": "1", style: "white-space:pre-wrap;max-height:60vh;overflow:auto;margin:0" }, t || name);
+  } else if (/\.pptx$/i.test(name)) {
+    const got = await fetch(`/api/same/projects/${pid}/files/${f.id}/pages`).then((r) => r.json()).catch(() => ({ pages: [] }));
+    const pics = (got.pages || []).map((src, i) => h("img", { src, alt: `${name} ${i + 1}`, style: "width:100%;margin:0 0 8px;display:block" }));
+    body = h("div", { class: "paper-preview", "data-preview": "1" }, pics.length ? pics : [h("p", {}, name), h("a", { class: "btn sm", href: url, target: "_blank" }, L("打开文件", "Open the file"))]);
   } else {
     body = h("div", { class: "paper-preview", "data-preview": "1" }, h("p", {}, name), h("a", { class: "btn sm", href: url, target: "_blank" }, L("打开文件", "Open the file")));
   }

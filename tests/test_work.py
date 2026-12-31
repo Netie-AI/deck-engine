@@ -119,7 +119,7 @@ def test_a_talk_moves_into_a_project_with_everything_it_has(web, tmp_path):
     assert c.get(f"/api/work/projects/{ch['pid']}").status_code == 404
 
 
-@pytest.mark.parametrize("text,run,files,want", [("第 3 页换成条形图", "deck", False, "change"), ("换个样子", "deck", False, "change"), ("把风险和责任人做成 Excel 台账", "deck", False, "make"), ("这个项目最大的风险是什么？", "deck", False, "ask"), ("帮我做dtrb", "", True, "make"), ("再写一份 Word 自评报告", "deck", False, "make")])
+@pytest.mark.parametrize("text,run,files,want", [("第 3 页换成条形图", "deck", False, "change"), ("换个样子", "deck", False, "change"), ("把风险和责任人做成 Excel 台账", "deck", False, "make"), ("这个项目最大的风险是什么？", "deck", False, "ask"), ("现在第 2 页是哪一页？", "deck", False, "ask"), ("帮我做dtrb", "", True, "make"), ("再写一份 Word 自评报告", "deck", False, "make")])
 def test_what_a_message_wants(text, run, files, want):
     assert B.intent(text, run, files) == want
 

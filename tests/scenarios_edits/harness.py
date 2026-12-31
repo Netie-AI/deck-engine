@@ -43,7 +43,9 @@ def app_client(tmp_path, monkeypatch) -> TestClient:
 
 def done(c, r):
     j = {"state": "running"}
-    for _ in range(800):
+    # live generation of E3 / E7 is slower than the stand-in; 40s was cutting those jobs off
+    loops = 12000 if live() else 2400
+    for _ in range(loops):
         j = c.get(f"/api/work/jobs/{r.json()['job']}").json()
         if j["state"] != "running":
             break
@@ -86,6 +88,50 @@ def run_of(store: Path, pid: str, rid: str) -> dict:
 
 def page_text(g: dict) -> str:
     return json.dumps(g, ensure_ascii=False)
+
+
+def render_text(g: dict) -> str:
+    """Words on every fitted slide, cover included."""
+    from deck_engine.studio import pagewise
+    spec = pagewise.build_spec(g["pages"], g["plan"], g["lang"], g["style"], g["seed"], g.get("source") or "")
+    rep = engine.preview(spec, shots=[])["report"]
+    bits = [json.dumps(g.get("plan") or {}, ensure_ascii=False)]
+    for p in g.get("pages") or []:
+        bits.append(str(p.get("notes") or ""))
+        bits.append(json.dumps({k: p.get(k) for k in ("title", "subtitle", "message", "takeaway", "blocks")}, ensure_ascii=False))
+    for p in rep.get("page_text") or []:
+        words = p.get("text") if isinstance(p, dict) else p
+        bits.append(" ".join(words) if isinstance(words, list) else str(words or ""))
+        if isinstance(p, dict):
+            bits.append(str(p.get("notes") or ""))
+    return "\n".join(bits)
+
+
+def said_strings(g: dict) -> list[str]:
+    """Every content string long enough that a mid-sentence cut would show."""
+    out = []
+
+    def walk(x):
+        if isinstance(x, str) and len(x.strip()) >= 8:
+            out.append(x.strip())
+        elif isinstance(x, dict):
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    walk(g.get("pages") or [])
+    return out
+
+
+def assert_kept_full(before: dict, after: dict) -> None:
+    """Original sentences stay whole. A prefix cut is a fail."""
+    blob = page_text(after) + "\n" + render_text(after)
+    for s in said_strings(before):
+        if s.endswith("（续）"):
+            continue
+        assert s in blob, f"truncated or lost: {s!r}"
 
 
 def last_desk(c, base, cid) -> dict:

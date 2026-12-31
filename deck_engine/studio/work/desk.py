@@ -256,12 +256,12 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
         what = "ask"
     if kept and len(M.KEEP.sub("", text).strip(" 。；;，,.!")) < 6:
         return _say(store, pid, cid, role="desk", kind="text", text="记住了。", kept=kept, to=mine["id"])
+    if what == "ask":
+        if mentioned and mentioned != pid:
+            return answer(store, mentioned, cid, text, log, reply_pid=pid)
+        return answer(store, pid, cid, text, log)
     if what == "change" or run and _open_ask(c, run):     # the answer to a question of the last change belongs to that change
         return change(store, pid, cid, run, text, log, kept, render, files)
-    if mentioned and mentioned != pid and what == "ask":
-        return answer(store, mentioned, cid, text, log, reply_pid=pid)
-    if what == "ask":
-        return answer(store, pid, cid, text, log)
     if files and PS.is_dump(text) and not B.CHANGE.search(text):
         rec = {**p, "id": pid}
         added = [f for f in p["files"] if f["id"] in files]
@@ -418,6 +418,31 @@ def _facts(store: Path, pid: str, log, record: list, skip=()) -> tuple[list[dict
     return facts, number(same._texts(d, p), "")[0]
 
 
+def _page_answer(store: Path, pid: str, cid: str, text: str) -> dict | None:
+    """A read-only question about a page: name that page, do not change the deck."""
+    nums = B.page_of(text)
+    if not nums or not re.search(r"[?？]|哪一页|是哪|what(?:'s| is) page|which page", text, re.I):
+        return None
+    _, c = _chat(store, pid, cid)
+    rid = next((m["run"] for m in reversed(c["messages"]) if m.get("run")), None)
+    if not rid:
+        return None
+    rd, _r = _run(store, pid, rid)
+    g = _read(rd / "pages.json")
+    if not g or not g.get("pages"):
+        return None
+    n = nums[0]
+    first = int(g.get("first") or 0)
+    if n == 1 or n <= first:
+        title = (g.get("plan") or {}).get("title") or "封面"
+        return _say(store, pid, cid, role="desk", kind="text", text=f"第 {n} 页是封面「{title}」。文件没有改。")
+    i = n - first - 1
+    if not 0 <= i < len(g["pages"]):
+        return _say(store, pid, cid, role="desk", kind="text", text=f"没有第 {n} 页。文件没有改。")
+    title = g["pages"][i].get("title") or ""
+    return _say(store, pid, cid, role="desk", kind="text", text=f"第 {n} 页是「{title}」。文件没有改。")
+
+
 def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, without=None, reply_pid: str | None = None) -> dict:
     d = _dir(store, "projects", pid)
     b = {"without": without or []}
@@ -425,6 +450,9 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, witho
     skip_f, skip_m = _leave(b)
     record: list = []
     log("找答案")
+    page_ans = _page_answer(store, pid, cid, text)
+    if page_ans:
+        return page_ans
     try:                                # how something is done is a question to the knowledge shelf; what happened is one to the papers
         K = KU.talk(store, p, text, same._texts(d, p), _ask(record) if ready() else None, _how_out(b))
     except Exception as e:
