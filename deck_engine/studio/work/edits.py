@@ -135,6 +135,8 @@ def _keep_pages(pages, g) -> list:
 
 def _commit(store, pid, cid, rid, pages, g, r, what, say, log, render, kept, at=None) -> dict:
     pages = [p for p in pages if p.get("blocks")]
+    for i, p in enumerate(pages):
+        p.setdefault("k", i)
     if not pages:
         return desk._tell(store, pid, cid, rid, "这一页会变成空页，所以没有改。文件还是原样。", kept=list(kept))
     try:
@@ -369,17 +371,26 @@ def _answer(store, pid, cid, rid, g, r, text, asked, facts, lines, log, render, 
     return None
 
 
+def _plain(text: str) -> str:
+    return re.sub(r"\bH\d+\b", " ", text or "")
+
+
+def _olds(text: str) -> list[str]:
+    plain = _plain(text)
+    return _figs(plain) + [y for y in _years(plain)]
+
+
 def _drop_uncovered(page: dict, doc: str) -> bool:
     """Drop tables and cards the new paper does not cover. Returns True when something went."""
     kept, dropped = [], False
     for b in page.get("blocks") or []:
         kind = b.get("type")
-        blob = json.dumps(b, ensure_ascii=False)
-        figs = _figs(blob)
-        if kind in ("table", "cards", "kpis", "chart") and figs and not any(_in_doc(f, doc) for f in figs):
+        blob = _plain(json.dumps(b, ensure_ascii=False))
+        figs = _olds(blob)
+        if kind in ("table", "cards", "kpis", "chart", "bullets", "text", "callout") and figs and not any(_in_doc(f, doc) for f in figs):
             dropped = True
             continue
-        if kind in ("table", "cards") and re.search(r"值班|排班|谁负责|本周", blob) and not re.search(r"值班|排班|谁负责|本周", doc):
+        if kind in ("table", "cards", "bullets") and re.search(r"值班|排班|谁负责|本周", blob) and not re.search(r"值班|排班|谁负责|本周", doc):
             dropped = True
             continue
         kept.append(b)
@@ -394,7 +405,7 @@ def _in_doc(fig: str, doc: str) -> bool:
 
 
 def _stale_figs(text: str, doc: str) -> list[str]:
-    return [f for f in _figs(text or "") if not _in_doc(f, doc)]
+    return [f for f in _olds(text or "") if not _in_doc(f, doc)]
 
 
 def _paper_line(doc: str) -> str:
@@ -403,6 +414,15 @@ def _paper_line(doc: str) -> str:
         if len(t) >= 8 and not re.search(r"虚构", t):
             return t
     return ""
+
+
+def _paper_lines(doc: str) -> list[str]:
+    out = []
+    for line in doc.splitlines():
+        t = line.strip().lstrip("#").strip()
+        if len(t) >= 8 and not re.search(r"虚构", t):
+            out.append(t)
+    return out
 
 
 def _fill_from_paper(page: dict, pairs: list, doc: str) -> None:
@@ -415,51 +435,109 @@ def _fill_from_paper(page: dict, pairs: list, doc: str) -> None:
             "title": "其余数字",
             "items": [{"title": p["label"], "text": f"{p['label']} {p['value']}{p['unit']}"} for p in extra[:4]],
         })
+    unused = [ln for ln in _paper_lines(doc) if ln not in json.dumps(page, ensure_ascii=False)]
+    if unused:
+        page.setdefault("blocks", []).append({
+            "type": "cards",
+            "title": "文档里的说明",
+            "items": [{"title": "说明", "text": ln} for ln in unused[:3]],
+        })
     line = _paper_line(doc)
     if line and line not in json.dumps(page, ensure_ascii=False):
         page["takeaway"] = page.get("takeaway") or line
         page["message"] = page.get("message") or line
+    elif line:
+        page["takeaway"] = page.get("takeaway") or line
     kinds = [b.get("type") for b in page.get("blocks") or []]
     if kinds == ["kpis"] and line:
         page["blocks"].append({"type": "cards", "title": "文档里的说明", "items": [{"title": "说明", "text": line}]})
 
 
+def _year_of(doc: str) -> str:
+    years = _years(doc)
+    return years[-1] if years else ""
+
+
+def _swap_years(text: str, doc: str) -> str:
+    new = _year_of(doc)
+    if not new:
+        return text
+    out = text
+    for y in _years(text):
+        if y != new and y not in doc:
+            out = out.replace(y, new)
+    return out
+
+
 def _refresh_everywhere(pages: list, plan: dict, doc: str, pairs: list) -> bool:
-    """Old figures leave the cover, every page, and the notes. Returns True when something was dropped."""
+    """Old figures and years leave the cover, every page, the notes and the saved plan."""
     dropped = False
     lead = "，".join(f"{p['label']} {p['value']}{p['unit']}" for p in pairs[:2]) or _paper_line(doc)
     for k in ("title", "subtitle"):
-        if plan.get(k) and (_stale_figs(str(plan[k]), doc) or (re.search(r"年报|年度", doc) and re.search(r"本周|周报", str(plan[k])))):
-            plan[k] = lead or plan[k]
+        if not plan.get(k):
+            continue
+        now = _swap_years(str(plan[k]), doc)
+        if _stale_figs(now, doc) or (re.search(r"年报|年度", doc) and re.search(r"本周|周报", now)):
+            # keep the organisation name; only the stale figures and the weekly wording go
+            org = re.match(r"[\u3400-\u9fffA-Za-z0-9]{2,12}", now)
+            year = _year_of(doc)
+            now = f"{org.group(0) if org else ''}{year + '年' if year else ''}{lead}".strip() or now
             dropped = True
+        if now != plan.get(k):
+            plan[k] = now
+            dropped = True
+    meta = []
+    for m in plan.get("meta") or []:
+        if not isinstance(m, dict):
+            continue
+        item = {kk: _swap_years(str(vv), doc) if isinstance(vv, str) else vv for kk, vv in m.items()}
+        if _stale_figs(json.dumps(item, ensure_ascii=False), doc):
+            dropped = True
+            continue
+        meta.append(item)
+    if plan.get("meta") is not None:
+        plan["meta"] = meta
+    asks = []
+    for a in plan.get("asks") or []:
+        s = a if isinstance(a, str) else json.dumps(a, ensure_ascii=False)
+        if _stale_figs(s, doc) or (re.search(r"值班|林示例|陈示例|周示例|吴示例", s) and not re.search(r"值班|林示例|陈示例|周示例|吴示例", doc)):
+            dropped = True
+            continue
+        asks.append(a)
+    if plan.get("asks") is not None:
+        plan["asks"] = asks
     fresh = []
     for item in plan.get("pages") or []:
         if not isinstance(item, dict):
             continue
         blob = json.dumps(item, ensure_ascii=False)
-        if _figs(blob) and all(not _in_doc(f, doc) for f in _figs(blob)):
+        if _olds(blob) and all(not _in_doc(f, doc) for f in _olds(blob)):
+            item = {**item, "title": lead, "point": _paper_line(doc)}
             dropped = True
-            continue
         for k in ("title", "point"):
             if item.get(k) and _stale_figs(str(item[k]), doc):
-                item[k] = lead if k == "title" else ""
+                item[k] = _swap_years(str(item[k]), doc)
+                if _stale_figs(str(item[k]), doc):
+                    item[k] = lead if k == "title" else _paper_line(doc)
                 dropped = True
         fresh.append(item)
     if plan.get("pages") is not None:
         plan["pages"] = fresh
-    kept = []
-    for i, p in enumerate(pages):
-        blob = json.dumps(p, ensure_ascii=False)
-        if i and _figs(blob) and all(not _in_doc(f, doc) for f in _figs(blob)):
-            dropped = True
-            continue
+    for p in pages:
         for k in ("title", "subtitle", "message", "takeaway", "notes"):
-            if p.get(k) and _stale_figs(str(p[k]), doc):
+            if p.get(k):
+                p[k] = _swap_years(str(p[k]), doc)
+            stale_words = bool(p.get(k) and re.search(r"值班|林示例|陈示例|周示例|吴示例|本周", str(p[k])) and not re.search(r"值班|林示例|陈示例|周示例|吴示例|本周", doc))
+            if p.get(k) and (_stale_figs(str(p[k]), doc) or stale_words):
                 p[k] = lead if k == "title" else (_paper_line(doc) if k in ("notes", "takeaway", "message") else "")
                 dropped = True
         dropped = _drop_uncovered(p, doc) or dropped
-        kept.append(p)
-    pages[:] = kept or pages
+        if not p.get("blocks"):
+            if pairs:
+                p["blocks"] = [{"type": "kpis", "items": [{"label": x["label"], "value": x["value"], "unit": x["unit"]} for x in pairs[:3]]}]
+            _fill_from_paper(p, pairs, doc)
+            p["title"] = p.get("title") or lead
+            dropped = True
     return dropped
 
 
@@ -491,21 +569,26 @@ def _rebuild_year(store, pid, cid, rid, g, r, doc, pick, log, render, kept) -> d
         if annual or pick:
             dropped = _drop_uncovered(p, doc) or dropped
     dropped = _refresh_everywhere(pages, plan, doc, pairs) or dropped
-    _fill_from_paper(pages[0], pairs, doc)
-    say = "按文档里的数字重做了这一页，版式没有换。数字都来自这份文档。"
+    for p in pages:
+        _fill_from_paper(p, pairs, doc)
+    before_n = len(g.get("pages") or [])
+    say = "按文档里的数字重做了每一页，版式没有换。数字都来自这份文档。"
     if dropped:
-        say = "按文档里的数字重做了这一页，版式没有换。旧的周报表和周报数字已去掉，只留这份文档里的数字。"
+        say = "按文档里的数字重做了每一页，版式没有换。旧的周报表和周报数字已去掉，只留这份文档里的数字。"
+    if len(pages) < before_n:
+        say += f"有 {before_n - len(pages)} 页没有这份文档里的内容，已拿掉。"
     got = _commit(store, pid, cid, rid, pages, g, r, "按文档改这一页", say, log, render, kept, None)
     if got:
         return got
-    _squeeze(pages[0])
+    for p in pages:
+        _squeeze(p)
     got = _commit(store, pid, cid, rid, pages, g, r, "按文档改这一页", say, log, render, kept, None)
     if got:
         return got
     pages = _split(pages, 0)
-    say = "按文档改了这一页，放不下的一块拆到下一页。版式没有换。数字都来自这份文档。"
+    say = "按文档改了每一页，放不下的一块拆到下一页。版式没有换。数字都来自这份文档。"
     if dropped:
-        say = "按文档改了这一页，放不下的一块拆到下一页。旧的周报表已去掉，只留这份文档里的数字。"
+        say = "按文档改了每一页，放不下的一块拆到下一页。旧的周报表已去掉，只留这份文档里的数字。"
     got = _commit(store, pid, cid, rid, pages, g, r, "按文档改这一页", say, log, render, kept, None)
     return got or desk._tell(store, pid, cid, rid, "按文档改这一页会超出可读范围，所以没有改。文件还是原样。", kept=list(kept))
 
@@ -596,11 +679,27 @@ def _brief(store, pid, cid, rid, g, r, text, log, render, kept) -> dict:
         say = f"改了 {len(pages)} 页的样子：版式和层次换了，数字和原意没有变。"
     else:
         for page in pages:
-            line = page.get("message") or page.get("title") or ""
-            if line:
-                page["takeaway"] = line
-            if page.get("title") and page.get("takeaway") and page["takeaway"] not in page["title"]:
-                page["message"] = page.get("message") or page["takeaway"]
+            own = page.get("takeaway") or ""
+            msg = page.get("message") or ""
+            if own and own != msg:
+                pass
+            else:
+                bit = ""
+                for b in page.get("blocks") or []:
+                    for it in b.get("items") or []:
+                        if isinstance(it, dict):
+                            bit = it.get("text") or it.get("title") or it.get("label") or ""
+                            if bit and bit != msg:
+                                break
+                    if bit and bit != msg:
+                        break
+                page["takeaway"] = bit or page.get("title") or own or msg
+            own = page.get("takeaway") or ""
+            msg = page.get("message") or ""
+            if own and own not in msg:
+                page["message"] = f"{msg} {own}".strip() if msg else own
+            elif page.get("title") and own and own not in (page.get("title") or ""):
+                page["message"] = msg or own
             blocks = page.get("blocks") or []
             if len(blocks) >= 2:
                 page["blocks"] = [blocks[-1], *blocks[:-1]]
@@ -614,9 +713,11 @@ def _brief(store, pid, cid, rid, g, r, text, log, render, kept) -> dict:
             page["k"] = int(page.get("k") or 0) + 1
     else:
         for page in pages:
-            line = page.get("message") or page.get("title") or ""
-            if line:
-                page["takeaway"] = line
+            if not page.get("takeaway") or page.get("takeaway") == page.get("message"):
+                page["takeaway"] = page.get("title") or page.get("message") or ""
+            own, msg = page.get("takeaway") or "", page.get("message") or ""
+            if own and own not in msg:
+                page["message"] = f"{msg} {own}".strip() if msg else own
     got = _commit(store, pid, cid, rid, pages, g, r, text, say, log, render, kept, list(range(g["first"] + 1, g["first"] + 1 + len(pages))))
     if got:
         return got

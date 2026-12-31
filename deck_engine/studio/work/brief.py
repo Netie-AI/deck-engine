@@ -33,7 +33,9 @@ PARTS = re.compile(r"[，,。；;：:\n]|管(?!理|道|控|线)|包括|带有|�
 HEAD = 1800                 # characters of the papers the first reading sees, shared between them
 PAGE = re.compile(r"第\s*(\d{1,2}|[一二三四五六七八九十]{1,3})\s*[页張张]|page\s*(\d{1,2})|p(\d{1,2})\b", re.I)
 CHANGE = re.compile(r"^(?:把|将|请把)|改成|换成|换一|换个|删掉|去掉|加一页|加上|再加一点|改一下|好看点|太(?:多|少|长|短|空|密|挤)|不要|缩短|精简|重做|调整|颜色|标题|对照|放到第|更新|按这份|按新|符合|change|remove|delete|shorter|replace|make it|add one more|update", re.I)
-ASKING = re.compile(r"[?？]\s*$|^(?:什么|怎么|如何|为什么|哪|谁|是不是|有没有|能不能|what|how|why|who|which|when|is|are|do|does)\b", re.I)
+ASKING = re.compile(r"[?？]|^(?:什么|怎么|如何|为什么|哪|谁|是不是|有没有|能不能|what|how|why|who|which|when|is|are|do|does)\b", re.I)
+READ_ONLY = re.compile(r"只回答|不要修改|不要改|别改|do not (?:change|edit|modify)|don't (?:change|edit|modify)", re.I)
+ACTION = re.compile(r"再加|加上|改成|换成|删掉|去掉|改一下|好看点|缩短|精简|重做|调整|放到第|更新|符合|add one more|make it nicer", re.I)
 CN = {c: i for i, c in enumerate("零一二三四五六七八九十")}
 
 READ = """You read what somebody typed into a work assistant that makes slides (deck), documents (doc), workbooks (sheet), small data apps (app) posters (poster: one page with few words to hang up or send round) and short films (film: one line of words per shot, captions and music). The words are often short, clumsy or mixed Chinese and English. Work out what they need.
@@ -271,7 +273,9 @@ def intent(text: str, run: str, has_files: bool) -> str:
         return "make"
     if run in ("poster", "film") and not other and not ASKING.search(t) and not re.search(r"再做|另做|新做|[做写](?:一?[个份张条])", t):      # what is said under a poster or a film is about it
         return "change"
-    asking = bool(ASKING.search(t) and not re.search(r"(?:能不能|可以|帮我).*(?:做|写|弄|生成|改)", t))
+    if READ_ONLY.search(t):
+        return "ask"
+    asking = bool(ASKING.search(t) and not ACTION.search(t) and not re.search(r"(?:能不能|可以|帮我).*(?:做|写|弄|生成|改)", t))
     if asking:
         return "ask"
     if has_run and (CHANGE.search(t) or page_of(t)) and not re.search(r"再做|另做|新做|做一?[个份]|写一?[个份]|生成", t):

@@ -692,9 +692,13 @@ def _table(b, w, h, st, ctx):
     cap = h if b.get("fill") else ROW_MAX
     row_h = max(26, min(cap, (h - head_h - 3 - n) / max(n, 1)))   # spare height is shared out, to 2.2x a normal row
     fs = st.t["h3"] if b.get("fill") and row_h >= 80 else (st.t["body"] if row_h >= 46 else (st.t["small"] if row_h >= 34 else max(14, st.t["foot"])))
-    hl = set(b.get("highlight_rows", []))
+    rows_hl = b.get("highlight_rows", [])
+    hl = set(rows_hl if isinstance(rows_hl, (list, tuple, set)) else ([] if rows_hl in (None, "") else [rows_hl]))
     hcols = set()
-    for x in b.get("highlight_cols") or []:
+    cols_hl = b.get("highlight_cols") or []
+    if not isinstance(cols_hl, (list, tuple, set)):
+        cols_hl = [cols_hl]
+    for x in cols_hl:
         if isinstance(x, int):
             hcols.add(x if x >= 0 else len(cols) + x)
     weights = [c.get("width", 1) for c in cols]

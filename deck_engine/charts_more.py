@@ -127,7 +127,8 @@ def gantt(spec, w, h, st):
     starts, ends = spec["start"], spec["end"]
     n = max(len(cats), 1)
     px = st.t["small"]
-    hl = set(spec.get("highlight", []))
+    from .charts import _hl_set
+    hl = _hl_set(spec, n)
     lo = spec.get("min", min(starts))
     hi = spec.get("max", max(ends))
     ticks = spec.get("ticks")                      # [{"at": 1, "label": "W1"}] or None

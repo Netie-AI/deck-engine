@@ -126,6 +126,7 @@ function composer(ctx, big) {
     btn.disabled = true;
     try {
       await chain;
+      for (let i = 0; i < 200 && document.querySelector(".viewer .busy, .vside .busy"); i++) await new Promise((k) => setTimeout(k, 300));
       const c = await where(), name = { deck: "胶片", doc: "Word 文档", sheet: "Excel 表格", app: "数据应用", poster: "海报", film: "短片" }[d.make], text = d.text.trim();
       const started = await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && text && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
       S.draft = { text: "", make: "", files: [], kind: "" };
@@ -385,7 +386,8 @@ function result(v, cid, m, r, newest) {
 function closeViewer() { const v = $(".viewer"); if (v) v.remove(); S.viewerAt = null; }
 async function refreshViewer() {
   if (!$(".viewer") || !S.viewerAt) return;
-  const { pid, cid, n } = S.viewerAt;
+  const { pid, cid } = S.viewerAt;
+  const n = (document.querySelector(".viewer .vlist button.on span") || {}).textContent ? Number(document.querySelector(".viewer .vlist button.on span").textContent) : S.viewerAt.n;
   const talkv = cid ? await W(`/projects/${pid}/chats/${cid}`).catch(() => null) : null;
   const msgs = (talkv && talkv.chat && talkv.chat.messages) || [];
   const desk = [...msgs].reverse().find((m) => m.role === "desk");
@@ -426,7 +428,7 @@ async function viewer(pid, cid, r, n) {
   };
   function paint() {
     box.classList.toggle("typing", typing);
-    list.replaceChildren(...Array.from({ length: total }, (_, i) => h("button", { class: i + 1 === cur ? "on" : null, onclick: () => { cur = i + 1; sel = null; typing = false; paint(); }, "aria-label": `${L("第", "Page ")}${i + 1}`, draggable: mine(i + 1) ? "true" : null, ondragstart: (e) => e.dataTransfer.setData("text/page", String(i + 1)), ondragover: (e) => { if (mine(i + 1)) { e.preventDefault(); e.currentTarget.classList.add("over"); } }, ondragleave: (e) => e.currentTarget.classList.remove("over"), ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove("over"); const blk = e.dataTransfer.getData("text/block"); if (blk) { try { const x = JSON.parse(blk); if (x.page && x.page !== i + 1) job(() => W(`${url}/block`, "POST", { chat: cid || "", page: x.page, block: x.block, to: i + 1 }), i + 1); } catch (err) { fail(err); } return; } const from = Number(e.dataTransfer.getData("text/page")); if (from && from !== i + 1) post("page", { page: from, do: "move", to: i + 1 }, i + 1); } }, h("img", { src: pageJpg(pid, r, i + 1), alt: "", draggable: "false" }), h("span", { class: "no" }, i + 1))));
+    list.replaceChildren(...Array.from({ length: total }, (_, i) => h("button", { class: i + 1 === cur ? "on" : null, onclick: () => { cur = i + 1; if (S.viewerAt) S.viewerAt.n = cur; sel = null; typing = false; paint(); }, "aria-label": `${L("第", "Page ")}${i + 1}`, draggable: mine(i + 1) ? "true" : null, ondragstart: (e) => e.dataTransfer.setData("text/page", String(i + 1)), ondragover: (e) => { if (mine(i + 1)) { e.preventDefault(); e.currentTarget.classList.add("over"); } }, ondragleave: (e) => e.currentTarget.classList.remove("over"), ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove("over"); const blk = e.dataTransfer.getData("text/block"); if (blk) { try { const x = JSON.parse(blk); if (x.page && x.page !== i + 1) job(() => W(`${url}/block`, "POST", { chat: cid || "", page: x.page, block: x.block, to: i + 1 }), i + 1); } catch (err) { fail(err); } return; } const from = Number(e.dataTransfer.getData("text/page")); if (from && from !== i + 1) post("page", { page: from, do: "move", to: i + 1 }, i + 1); } }, h("img", { src: pageJpg(pid, r, i + 1), alt: "", draggable: "false" }), h("span", { class: "no" }, i + 1))));
     const here = (parts.pages || []).find((p) => p.page === cur), stage = h("div", { class: "stage" }, r.ext === "mp4" ? h("video", { src: runUrl(pid, r.id, "file"), poster: pageJpg(pid, r, 1), controls: true, autoplay: true, muted: true, style: "max-width:100%;max-height:calc(100vh - 100px);display:block" }) : h("img", { src: pageJpg(pid, r, cur), alt: `${cur}` }));
     for (const x of here && !typing ? here.parts : []) stage.append(h("button", { class: "spot" + (sel === x ? " on" : ""), style: `left:${x.at[0] * 100}%;top:${x.at[1] * 100}%;width:${x.at[2] * 100}%;height:${x.at[3] * 100}%`, "aria-label": x.label, draggable: mine(cur) ? "true" : null, ondragstart: (e) => { e.dataTransfer.setData("text/block", JSON.stringify({ page: cur, block: x.block })); }, onclick: () => { sel = x; paint(); } }, h("span", {}, x.label)));
     main.replaceChildren(stage);

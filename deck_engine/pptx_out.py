@@ -930,8 +930,9 @@ def _chart(slide, it, st):
             for s_, sp in zip(plot.series, series):
                 _point_labels(s_, lp, numfmt, XL_LABEL_POSITION.ABOVE, st, spec, sp.get("color") or st.series(0))
         first = plot.series[0] if len(plot.series) else None
-        for j in spec.get("highlight") or []:
-            if first is not None and j < len(cats):
+        raw_hl = spec.get("highlight") or []
+        for j in raw_hl if isinstance(raw_hl, (list, tuple)) else [raw_hl]:
+            if first is not None and isinstance(j, int) and j < len(cats):
                 mk = first.points[j].marker
                 mk.style = XL_MARKER_STYLE.CIRCLE
                 mk.size = 11
@@ -1002,7 +1003,8 @@ def _chart_more(slide, kind, spec, cats, series, x, y, w, h, st, numfmt):
         start, length = plot.series[0], plot.series[1]
         start.format.fill.background()
         start.format.line.fill.background()
-        hl = set(spec.get("highlight") or [])
+        raw_hl = spec.get("highlight") or []
+        hl = set(raw_hl if isinstance(raw_hl, (list, tuple, set)) else [raw_hl])
         length.format.fill.solid(); length.format.fill.fore_color.rgb = _rgb(spec.get("accent") or st.c["accent"])
         if hl:
             for j, pt in enumerate(length.points):
@@ -1107,8 +1109,10 @@ def _chart_lean(slide, kind, spec, cats, series, x, y, w, h, st, numfmt):
         dl.number_format = fmt
         dl.position = XL_LABEL_POSITION.OUTSIDE_END
         _font(dl.font, st, spec.get("px") or 16, st.c["ink"], True)
-        for j in spec.get("highlight") or []:
-            _value_label(s_.points[j], XL_LABEL_POSITION.OUTSIDE_END, fmt, st, spec, st.c["accent"], spec.get("px") or 16)
+        raw_hl = spec.get("highlight") or []
+        for j in raw_hl if isinstance(raw_hl, (list, tuple)) else [raw_hl]:
+            if isinstance(j, int):
+                _value_label(s_.points[j], XL_LABEL_POSITION.OUTSIDE_END, fmt, st, spec, st.c["accent"], spec.get("px") or 16)
     _stem_bars(s_, spec.get("stem") or st.c["line"], 4)
     return ch
 

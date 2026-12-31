@@ -423,7 +423,9 @@ def _facts(store: Path, pid: str, log, record: list, skip=()) -> tuple[list[dict
 def _page_answer(store: Path, pid: str, cid: str, text: str) -> dict | None:
     """A read-only question about a page: name that page, do not change the deck."""
     nums = B.page_of(text)
-    if not nums or not re.search(r"[?？]|哪一页|是哪|what(?:'s| is) page|which page", text, re.I):
+    if B.ACTION.search(text) and not B.READ_ONLY.search(text):
+        return None
+    if not nums or not (B.READ_ONLY.search(text) or re.search(r"[?？]|哪一页|是哪|什么|what(?:'s| is) page|which page", text, re.I)):
         return None
     _, c = _chat(store, pid, cid)
     rid = next((m["run"] for m in reversed(c["messages"]) if m.get("run")), None)
