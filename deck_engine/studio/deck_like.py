@@ -1859,7 +1859,8 @@ def _fill_text(shape, x: Slot, items: list[dict]) -> None:
     wrap = longest > box_w > 0 and not x.vertical
     if len(items) == 1 and x.room < x.looks[items[0]["look"]]["size"] * LINE * 1.9 and longest > box_w > 0 and not x.vertical and not wrap:
         k = max(.5, box_w / (longest * 1.03))
-    while k > .5 and fits(x, items, k) * (1.1 if len(items) > 1 else 1) > 1:      # stay inside the region's height
+    own = fits(x, [{"text": t, "look": n} for t, n in zip(x.was, x.order)], 1)      # a label the sample itself sets in a low box: as tall as that is no fault
+    while k > .5 and fits(x, items, k) * (1.1 if len(items) > 1 else 1) > max(1, own * 1.01):      # stay inside the region's height
         k -= .03
     was = [p._p for p in f.paragraphs]
     proto = {}
@@ -1877,8 +1878,7 @@ def _fill_text(shape, x: Slot, items: list[dict]) -> None:
     if wrap or (bp.get("wrap") == "none" and longest * k > box_w > 0 and not x.vertical):
         bp.set("wrap", "square")
     tall = fits(x, items, k) * x.room * 1.05
-    own = height([(_plain(t), x.looks[n]["size"], *x.looks[n]["air"]) for t, n in zip(x.was, x.order)], x.rect[4])      # a label the sample sets in the middle of a low box stays there
-    if (tall > max(x.rect[3], own * 1.02) or x.head) and bp.get("anchor") in ("ctr", "b"):       # more lines than the box is high: they grow down, not up over the title
+    if (tall > max(x.rect[3], own * x.room * 1.07) or x.head) and bp.get("anchor") in ("ctr", "b"):       # more lines than the box is high: they grow down, not up over the title
         bp.set("anchor", "t")
     for p, y in zip(f.paragraphs, items):
         _set_par(p, y["text"])
@@ -1965,7 +1965,12 @@ def _spans(t) -> None:
                 for w in tc.iter(A + "t"):
                     w.text = ""
             else:
-                tc.attrib.pop("vMerge", None)
+                if tc.attrib.pop("vMerge", None):           # it was covered: it takes the look of a cell of its column that was seen
+                    seen = next((q[c] for q in trs[1:] if c < len(q) and q[c] is not tc and not q[c].get("vMerge") and q[c].find(A + "tcPr") is not None), None)
+                    if seen is not None:
+                        if tc.find(A + "tcPr") is not None:
+                            tc.remove(tc.find(A + "tcPr"))
+                        tc.append(copy.deepcopy(seen.find(A + "tcPr")))
                 top = tc if int(tc.get("rowSpan", 1)) > 1 else None
                 tc.attrib.pop("rowSpan", None)
                 if top is not None:

@@ -26,7 +26,7 @@ class Tidy(Floor):
             again = "have faults" in prompt or "used nowhere" in prompt or "wants no names" in prompt
             return self.spoil(self.sort(system, prompt), again)
         return {"slots": lambda: self.page(prompt), "layout": lambda: self.layout(system, prompt), "calls": lambda: self.edit(prompt), "questions": lambda: self.questions(prompt),
-                "stages": lambda: self.stages(system, prompt), "timepage": lambda: self.timepage(system, prompt)}[need]()
+                "which": lambda: self.which(prompt), "stages": lambda: self.stages(system, prompt), "timepage": lambda: self.timepage(system, prompt)}[need]()
 
     def spoil(self, got: dict, again: bool) -> dict:
         return got
@@ -58,6 +58,11 @@ class Tidy(Floor):
 
     def edit(self, prompt: str) -> dict:
         return {"calls": [], "open": [], "done": True}
+
+    def which(self, prompt: str) -> dict:
+        """The longer version, wherever it stands."""
+        a, b = prompt.split("Version A\n")[1].split("Version B\n")
+        return {"differ": [], "better": "A" if len(a) >= len(b) else "B"}
 
     def stages(self, system: str, prompt: str) -> dict:
         a, b = re.search(r"\((\d{4}-\d\d-\d\d) to (\d{4}-\d\d-\d\d)\)", system).groups()

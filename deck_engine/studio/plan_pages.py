@@ -8,7 +8,7 @@ import json
 import re
 from collections.abc import Callable
 
-from . import ask_schema, same_map
+from . import ask_schema, page_flaws, same_map
 from . import deck_like as DL
 from .plan_sort import STATES, STATES_EN, SortError, _around, _obj, when, wide
 
@@ -55,12 +55,12 @@ Page 1
 - "boxes" (both pages): one for each of these other places: BOXES. "about": a label or heading that is true of what stands there, and what each place says. A label "gap" stands before what is missing, never before the goal. It is what it says that no card and no row says: how the goal is reached, how success is measured, what rhythm the work has. Two places never say the same.
 - "main": the things the reader asks about first, 1 to 6 names: the person's running customer matters and the results that count, as the answers of the person say when there are any.
 Page 2
-- "columns": for each column of the table (HEADS; column WIDE is the widest and holds the lines of the things) its head in new words and the one kind of thing it holds in every row: only customers and projects, or only proofs, or only dates, never a mixture.
-- "table": groups of rows; a row has a "kind" (at most 5 characters) and its "things", 1 to 4 names. Every thing that is not finished stands in exactly one row. At most TABLEROWS rows, and TABLELINES things in all.
+- "columns": for each column of the table (HEADS; column WIDE is the widest and holds the lines of the things) its head in new words and the one kind of thing it holds in every row: only customers and projects, or only proofs, or only dates, never a mixture. Go through your rows: a column that some of them cannot fill ("customer" for a course) is the wrong column, take one that all can (the proof, the next date with the person, what it helps).
+- "table": groups of rows; a row has a "kind" (at most 5 characters) and its "things", 1 to 4 names that are all of that kind (a course does not stand in a row of customers). Every thing that is not finished stands in exactly one row. At most TABLEROWS rows, and TABLELINES things in all.
 Use the names exactly as given. A thing may stand on both pages, never twice on one."""
 
 
-def shape_of(blob: bytes) -> dict:
+def shape_of(blob: bytes, name: float = 0) -> dict:
     """What a layout may ask of the sample: its lanes, the rows below them, the other headed places, the table."""
     from .same_hand import Hand
     d = Hand(blob)
@@ -97,7 +97,7 @@ def shape_of(blob: bytes) -> dict:
            "say": {x.id: " ".join(x.was)[:30] for q in d.s.pages for x in q["slots"] if x.kind == "text"}, "table": None}
     if lanes:
         from .same_hand import most_cards
-        out["most"] = most_cards(lanes)
+        out["most"] = most_cards(lanes, name)
     if table is not None:
         z = max(9.0, min(table.looks.values(), default=11) * .9)
         rows = min(len(table.was) + 1, 10)
@@ -227,6 +227,7 @@ class Pages:
         self.raw: list[dict] = [{} for _ in self.s.pages]
         self.val: list[dict] = [{} for _ in self.s.pages]
         self.own = {(n, u, k) for n, u, k, _ in self._spots(blob, lambda n, x: "\n".join(x.was) if x.kind == "text" else "")}      # what the sample does to itself is not a fault of the new words
+        self.style = page_flaws.own_of(blob)
         page = self.s.pages[self.shape["page"] - 1] if lay else {}
         m = page.get("map") or {}
         by = {x.id: x for x in page.get("slots") or []}
@@ -234,6 +235,9 @@ class Pages:
         cards = [[f"{a}+{b}" for c in m["columns"][h]["cards"] for a, b in m["cards"] if a == c] for h in heads] or [[f"{a}+{b}" for a, b in m.get("cards") or []]]
         self.place = {u: t for q, us in zip((lay or {}).get("lanes") or [], cards, strict=False) for u, t in zip(us, q["things"], strict=False)}      # {card: its thing}
         self.heads = heads
+        for u, t in self.place.items():                     # the layout left room for whole names: the writer is not told to cut them
+            x = self.s.slots[u.split("+")[0]]
+            x.cap = max(x.cap, int(wide(t) + .99))
 
     def unit(self, n: int, slot: str) -> str:
         m = self.s.pages[n].get("map")
@@ -296,6 +300,12 @@ class Pages:
         for n, u, k, why in self._spots(blob, lambda n, x: _said(self.val[n]["slots"].get(x.id))):
             if (n, u, k) not in self.own and f"{why}: fewer words" not in out.get((n, u), []):
                 out.setdefault((n, u), []).append(f"{why}: fewer words")
+        for f in page_flaws.flaws(blob, self.style):
+            n = f["page"] - 1
+            for x in self.s.pages[n]["slots"]:
+                if f["words"][:12] and f["words"][:12] in re.sub(r"\s+", " ", _said(self.val[n]["slots"].get(x.id))) or f["kind"] == "hollow" and x.kind == "table":
+                    out.setdefault((n, self.unit(n, x.id)), []).append(f["why"])
+                    break
         return out
 
     # ---- asking
@@ -472,9 +482,13 @@ Language of words on the page: LANG. Tools:
 TOOLS
 A step that does harm is taken back and you are told why: do it another way or leave it.
 Boxes whose words do not fit are named below the pages with their exact room. They come first: write them shorter, or move one of their lines to a card, a row or a box that has room.
-"open": the points of the list that still do not hold after your calls, each with the place, in one short sentence for the person; [] when all hold. No calls and "done": true when the list holds.
-JSON only: {"calls": [{"tool": "", "args": {}}], "open": [""], "done": false}"""
+"open": the points of the list that still do not hold after your calls, with their page and the place, each in one short LANG sentence for the person; [] when all hold. Words that do not fit are not listed there. No calls and "done": true when the list holds.
+JSON only: {"calls": [{"tool": "", "args": {}}], "open": [{"page": 1, "what": ""}], "done": false}"""
 HANDS = ("words", "line", "row", "card")
+WHICH = """Two versions of one page of a presentation, A and B, as text by box. You are the person who has to stand in front of it. Hold both against this list:
+LIST
+Which one would you hand over? Name the points of the list where they differ, then decide. Shorter is not better and longer is not better.
+JSON only: {"differ": [""], "better": "A or B"}"""
 
 
 def spills(blob: bytes, own: dict | None = None) -> list[dict]:
@@ -486,7 +500,7 @@ def spills(blob: bytes, own: dict | None = None) -> list[dict]:
             free = (own or {}).get(at, 0)
             if x.kind == "table":
                 from .same_hand import _need
-                over = x.rect[1] + sum(max(r.height / DL.EMU, _need(x, i)) for i, r in enumerate(x.shape.table.rows)) - s.H * .975
+                over = x.rect[1] + sum(max(r.height / DL.EMU, _need(x, i)) for i, r in enumerate(x.shape.table.rows)) - s.H * .985
                 if over > free:
                     out.append({"page": n, "at": at, "by": over, "slot": x.id, "words": "", "why": f"page {n}, the table: {-(-over // (min(x.looks.values()) * DL.LINE)):.0f} lines too many"})
             elif x.kind == "text" and not x.vertical and (q := same_map.ink(x, DL.height, DL.width, DL._side)):
@@ -498,10 +512,20 @@ def spills(blob: bytes, own: dict | None = None) -> list[dict]:
     return out
 
 
+def settle(blob: bytes) -> bytes:
+    """Rows of a table give back the air they do not need, so that the table ends on the page."""
+    from .same_hand import Hand, _settle
+    d = Hand(blob)
+    for x in [x for p in d.s.pages for x in p["slots"] if x.kind == "table"]:
+        _settle(d, x)
+    d.save()
+    return d.blob
+
+
 def trim(blob: bytes, own: dict | None = None) -> tuple[bytes, list[str]]:
     """The last resort: whole lines at the end of a box that still does not fit come off, and each one is named to the person. Nothing is cut inside a line."""
     from .same_hand import Hand, _need, _paras, _text
-    d, gone = Hand(blob), []
+    d, gone = Hand(settle(blob) if any(not f["words"] for f in spills(blob, own)) else blob), []
     for _ in range(40):
         did = False
         for f in spills(d.blob, own):
@@ -529,8 +553,8 @@ def trim(blob: bytes, own: dict | None = None) -> tuple[bytes, list[str]]:
     return d.blob, gone
 
 
-def edit(blob: bytes, names: list[str], main: list[str], facts: list[dict], request: str, known: str, ask, lang: str, bans: list[Callable[[str], str]], log=lambda t: None, look: Callable | None = None, own: dict | None = None) -> dict:
-    """{"pptx", "steps", "tried", "open", "rounds"}. look(blob) -> what somebody who saw the pictures of the pages would trip over."""
+def edit(blob: bytes, names: list[str], main: list[str], facts: list[dict], request: str, known: str, ask, lang: str, bans: list[Callable[[str], str]], log=lambda t: None, look: Callable | None = None, own: dict | None = None, style: set | None = None) -> dict:
+    """{"pptx", "steps", "tried", "open", "rounds", "back"}. look(blob) -> what somebody who saw the pictures of the pages would trip over."""
     from . import same_hand as H
     d = H.Hand(blob, lang, known, request)
     system = (EDIT.replace("LIST", LIST).replace("LANG", "Simplified Chinese" if lang == "zh" else "English")
@@ -542,11 +566,12 @@ def edit(blob: bytes, names: list[str], main: list[str], facts: list[dict], requ
         texts = [q[1] for n in range(1, len(d.s.pages) + 1) for q in d.spots(n)]
         whole = same("\n".join(texts))
         return {("gone", n) for n in names if same(n) not in whole} | {("ban", w) for t in texts for ban in bans if (w := ban(t))}
-    past, tried, open_, r, asked, before_ = [], [], [], 0, "", None
+    count, first = range(1, len(d.s.pages) + 1), d.blob
+    past, tried, open_, r, asked, before_, states = [], [], {}, 0, "", None, [(first, 0, {})]
     for r in range(1, EDITS + 1):
-        seen, full = look(d.blob) if look else "", spills(d.blob, own)
+        seen, full = look(d.blob) if look else "", [f["why"] for f in spills(d.blob, own)] + [f"page {f['page']}, \"{f['words']}\": {f['why']}" for f in page_flaws.flaws(d.blob, style)]
         q = (f"Request of the person:\n{request}\n\nMain things: {'、'.join(main) or 'not said'}\n\n{H.view(d)}" + (f"\n\nSomebody who saw the pictures of the pages says:\n{seen}" if seen else "")
-             + ("\n\nWords that do not fit:\n" + "\n".join(f"- {f['why']}" for f in full) if full else "") + f"\n\nFacts:\n{told}" + ("\n\nYour steps so far:\n" + "\n".join(past[-24:]) if past else ""))
+             + ("\n\nWords that do not fit, and what a reader trips over at once:\n" + "\n".join(f"- {f}" for f in full) if full else "") + f"\n\nFacts:\n{told}" + ("\n\nYour steps so far:\n" + "\n".join(past[-24:]) if past else ""))
         if q == asked:
             break
         asked = q
@@ -555,13 +580,17 @@ def edit(blob: bytes, names: list[str], main: list[str], facts: list[dict], requ
         except Exception as e:                              # the pages as they are stand
             log(f"the editor gave no answer: {e}")
             break
-        open_ = [str(x).strip()[:160] for x in got.get("open") or [] if str(x).strip()] if isinstance(got.get("open"), list) else []
+        open_ = {n: [] for n in count}
+        for x in got["open"] if isinstance(got.get("open"), list) else []:
+            what, n = (x.get("what"), x.get("page")) if isinstance(x, dict) else (x, None)
+            if str(what or "").strip():
+                open_[int(n) if str(n).isdigit() and int(n) in open_ else 1].append(str(what).strip()[:160])
         calls = [c for c in got.get("calls") or [] if isinstance(c, dict) and c.get("tool")][:12]
         if not calls and not full or calls and calls == before_:
             break
         before_ = calls
         if not calls:
-            past.append("you sent no calls, and there are still words that do not fit")
+            past.append("you sent no calls, and there are still words that do not fit or places a reader trips over")
             continue
         log(f"the editor changes {len(calls)} places")
         for c in calls:
@@ -579,9 +608,68 @@ def edit(blob: bytes, names: list[str], main: list[str], facts: list[dict], requ
             except H.HandError as e:
                 past.append(f"{short}: NOT done, {e}")
                 tried.append(f"{c['tool']}: {e}")
-        if got.get("done") and not spills(d.blob, own) and not any("NOT done" in t for t in past[-len(calls):]):
+        states.append((d.blob, len(d.steps), open_))
+        if got.get("done") and not spills(d.blob, own) and not page_flaws.flaws(d.blob, style) and not any("NOT done" in t for t in past[-len(calls):]):
             break
-    return {"pptx": d.blob, "steps": list(d.steps), "tried": tried, "open": open_, "rounds": r}
+    back, kept = [], dict.fromkeys(count, len(d.steps))
+    for n in count:                                         # a page whose list does not hold is held against what it was before
+        if d.blob == first or not (open_.get(n) or _faults(d.blob, n, own, style)):
+            continue
+        best = min(_faults(b, n, own, style) for b, *_ in states)
+        good = [q for q in states if _faults(q[0], n, own, style) == best]
+        pick, now = good[0], good[-1]
+        old, new = (H.view(H.Hand(b)).split("PAGE ")[n] for b, *_ in (pick, now))
+        if old != new and not _better(old, new, request, told, ask, log):
+            now = pick
+        if H.view(H.Hand(now[0])).split("PAGE ")[n] == H.view(d).split("PAGE ")[n]:
+            continue
+        was, before = d.blob, loss()
+        d.blob = _with_page(d.blob, now[0], n)
+        d.load()
+        if loss() - before:                                 # a line had moved between the pages: they go together
+            d.blob = was
+            d.load()
+        else:
+            back.append(n)
+            kept[n] = now[1]
+            open_[n] = (now[2] or {}).get(n) or [f"第 {n} 页改过之后没有更好，放回了改之前的样子，请看一眼" if lang == "zh" else f"page {n} did not get better with the changes and is back as it was: please look at it"]
+            log(f"page {n} is taken back to its better state")
+    steps = [t for i, t in enumerate(d.steps) if not any(t.startswith((f"第 {n} 页：", f"page {n}: ")) and i >= kept[n] for n in back)]
+    return {"pptx": d.blob, "steps": steps, "tried": tried, "open": [q for n in count for q in open_.get(n, [])], "rounds": r, "back": back}
+
+
+def _faults(blob: bytes, page: int, own: dict | None, style: set | None) -> int:
+    """What a reader of this page trips over at once: the number of flaws and the points of height that are missing, in lines."""
+    return sum(1 + round(f.get("by", 0) / 12) for f in [*spills(blob, own), *page_flaws.flaws(blob, style)] if f["page"] == page)
+
+
+def _better(old: str, new: str, request: str, facts: str, ask, log) -> bool:
+    """Is the new version of a page the one to hand over? Asked twice with the places changed: a reader who only likes the first (or the last) says so. The old one goes when both say new."""
+    said = []
+    for a, b, want in ((old, new, "B"), (new, old, "A")):
+        try:
+            got = _obj(ask(WHICH.replace("LIST", LIST), f"Request of the person:\n{request}\n\nFacts:\n{facts}\n\nVersion A\n{a}\n\nVersion B\n{b}", "which"))
+        except Exception as e:
+            log(f"nobody compared the versions: {e}")
+            return True
+        said.append(str(got.get("better") or "").strip().upper()[:1] == want)
+    return all(said)
+
+
+def _with_page(blob: bytes, source: bytes, page: int) -> bytes:
+    """The deck with this one page as it is in the other state of the same deck: the tools of the editor change words, rows and boxes, never a picture."""
+    import copy
+    import io
+
+    from pptx import Presentation
+    a, b = (Presentation(io.BytesIO(x)) for x in (blob, source))
+    mine, theirs = a.slides[page - 1]._element, b.slides[page - 1]._element
+    for x in list(mine):
+        mine.remove(x)
+    mine.extend(copy.deepcopy(x) for x in theirs)
+    out = io.BytesIO()
+    a.save(out)
+    return out.getvalue()
 
 
 def seen_by(see: Callable | None, pictures: Callable) -> Callable | None:
@@ -608,11 +696,12 @@ def where(blob: bytes, names: list[str], lang: str = "zh") -> dict[str, list[str
         spots = [(q["head"].was[0], c["name"].was + c["body"].was) for q in lanes for c in q["cards"]] + [(q["head"].was[0], x.was) for q in lanes for x in q["under"]]
         for x in page["slots"]:
             if x.kind == "table":
-                label = ""
+                group = ""
                 for r in x.shape.table.rows:
-                    cells = [c.text for c in r.cells if not c.is_spanned]
-                    label = next((c for c in (r.cells[1].text if len(r.cells) > 1 else "", r.cells[0].text) if c.strip()), label).split("\n")[0]
-                    spots.append((label, cells))
+                    cells = ["" if c.is_spanned else c.text for c in r.cells]
+                    group = cells[0].split("\n")[0] or group
+                    for k, c in enumerate(cells):           # the short words left of a cell name its row
+                        spots.append((next((q for q in reversed(cells[:k]) if q.strip() and "\n" not in q and wide(q) <= 8), group), [c]))
         for a, b in (page.get("map") or {}).get("cards") or []:
             spots.append((d.s.slots[a].was[0], d.s.slots[a].was + d.s.slots[b].was))
         spots += [(x.was[0], x.was) for x in page["slots"] if x.kind == "text"]

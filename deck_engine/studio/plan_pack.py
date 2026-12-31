@@ -126,9 +126,21 @@ def default_ask():
     return ask
 
 
-BOX = (("too long", "字太多"), ("lines, there is room", "字放不下"), ("lines too many", "表格太高"), ("past the page", "表格超出页面"), ("printed over", "字压着字"), (" needs ", "字比框高"), ("pt wide", "字比框宽"),
+BOX = (("is empty in", "这一列有一半以上是空的"), ("too long", "字太多"), ("lines, there is room", "字放不下"), ("lines too many", "表格太高"), ("past the page", "表格超出页面"), ("printed over", "字压着字"), (" needs ", "字比框高"), ("pt wide", "字比框宽"),
        ("is a code", "写了编号，没写名字"), ("the request wants quarters", "写了日期，没写季度"), ("is not in the facts", "有个数字在计划里找不到"), ("empty", "有空框"), ("says the same", "和另一张卡片说的一样"),
-       ("same name as card", "两张卡片同名"), ("not about", "内容和标题对不上"), ("does not say so", "没写是哪件事"), ("wants none", "出现了人名"), ("of the sample", "还留着样例的字"))
+       ("same name as card", "两张卡片同名"), ("not about", "内容和标题对不上"), ("does not say so", "没写是哪件事"), ("wants none", "出现了人名"), ("of the sample", "还留着样例的字"),
+       ("is printed as words", "写出了排版符号"), ("cannot be read", "字和底色分不开"), ("pulled together", "字挤在一起"), ("pt apart", "行挤在一起"), ("closer than", "行挤在一起"))
+
+
+OPEN = (("left out, not proved", "有一步在计划里找不到依据，没有写进去"), ("its lines say", "状态和计划里写的对不上"), ("used nowhere", "计划里这一行没有用上"), ("named steps", "不在你说的步骤里"),
+        ("in no stage", "有一步没有归到阶段"), ("nothing said for", "有的阶段没有写这件事做什么"), ("does not stand", "有个数字或日期在计划里找不到"), ("wants none", "出现了人名"), ("characters wide", "名字太长"))
+
+
+def told(line: str, lang: str) -> str:
+    """What stayed open, in the words of the person: the thing first, then what is the matter with it."""
+    hit = next((zh for key, zh in OPEN if key in line), "") if lang == "zh" else ""
+    head, _, rest = line.partition(": ")
+    return line if not hit else f"{hit}：{rest[:60]}" if head.startswith(("row of", "rows")) else f"「{head[:20]}」{hit}" + (f"：{rest.split(': ', 1)[1][:60]}" if "not proved: " in rest else "")
 
 
 def plainly(page: int, words: str, why: str, lang: str) -> str:
@@ -157,17 +169,17 @@ def run(docx: bytes, template: bytes, request: str = "", ask=None, lang: str = "
 
 def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str, log, known: str, pages: int | None, see, calls: list[dict]) -> dict:
     from . import deck_like as DL
-    from . import plan_book, plan_stage
+    from . import page_flaws, plan_book, plan_stage
     from . import plan_pages as G
     from . import require as RQ
-    from .plan_sort import CODE, sort_plan
+    from .plan_sort import CODE, sort_plan, wide
     need = RQ.parse(request)
     need["quarters"] = need["quarters"] or bool(re.search(r"(?:用|按|写|写成|改成)季度|\buse quarters\b", known, re.I))
     staged, one_more = plan_stage.ask_for(request, pages)
     if known.strip():
         request = f"{request}\n\nKnown about the person and the project (the request goes first):\n{known.strip()}"
     zh, s = lang == "zh", DL.Sample(template)
-    own = {f["at"]: f["by"] for f in G.spills(template)}
+    own, style = {f["at"]: f["by"] for f in G.spills(template)}, page_flaws.own_of(template)
     caps = [s.slots[a].cap for p in s.pages if p.get("map") for a, _ in p["map"]["cards"]]
     room = max(4, sorted(caps)[len(caps) // 2]) if caps else 12
     got, open_ = sort_plan(lines, request, ask, room, len(caps), lang, log, need["named"], need["no_names"])
@@ -185,7 +197,7 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
         bans.append(lambda t: next((f"{n} is a person's name and the request wants none" for n in people if n in t), ""))
     if need["quarters"]:
         bans.append(lambda t: f"{m[0]} is a day: the request wants quarters, for example 2027 Q1" if (m := RQ.DATE.search(t)) else "")
-    shape, lay, blob = G.shape_of(template), None, template
+    shape, lay, blob = G.shape_of(template, max(wide(n) for n in names)), None, template
     if model and (lay := G.lay_out(got, shape, request, ask, lang, log, bans)):
         try:
             blob, lay, shape = G.reshape(template, lay, shape)
@@ -201,19 +213,25 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
     lost = DL.check(was, kept, deck.val, pptx, texts, list(s2.frame.values()))["lost"]
     main = [n for n in (lay or {}).get("main", []) if n in names]
     ed = {"steps": [], "open": [], "rounds": 0}
+    if any(not f["words"] for f in G.spills(pptx, own)):
+        pptx = G.settle(pptx)
     if model:
-        ed = G.edit(pptx, [n for n in names if n not in deck.missing()], main, facts, request, whole + "\n" + "\n".join(f["text"] for f in facts), ask, lang, bans, log, G.seen_by(see, raster_pptx), own)
+        ed = G.edit(pptx, [n for n in names if n not in deck.missing()], main, facts, request, whole + "\n" + "\n".join(f["text"] for f in facts), ask, lang, bans, log, G.seen_by(see, raster_pptx), own, style)
         pptx = ed["pptx"]
     pptx, cut = G.trim(pptx, own)
     pptx = G.stand_out(pptx, main)
     stages = None
     if staged and model:
-        stages, bad = plan_stage.sort_stages(got, lines, request, ask, lang, log)
-        open_ += bad
-        if stages and one_more:
-            pptx, why = plan_stage.add_page(pptx, stages, got, names, whole, request, ask, lang, log)
-            if why:
-                open_.append(f"没有加上按时间的一页：{why}" if zh else f"no page by time: {why}")
+        why = ""
+        try:                                                # the two pages are done: what fails here is told, it does not take them away
+            stages, bad = plan_stage.sort_stages(got, lines, request, ask, lang, log)
+            open_ += bad
+            if stages and one_more:
+                pptx, why = plan_stage.add_page(pptx, stages, got, names, whole, request, ask, lang, log)
+        except (RuntimeError, ValueError) as e:
+            why = str(e)[:120]
+        if why:
+            open_.append(f"按阶段的部分没有做完：{why}" if zh else f"the part by stages is not finished: {why}")
     elif staged:
         open_.append("按阶段需要先连上模型" if zh else "stages need a model")
     spots = G.where(pptx, names, lang)
@@ -221,7 +239,7 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
     xlsx = plan_book.build(got, spots, lines, lang, need["xlsx_cols"], need["quarters"], people if need["no_names"] else [], stages)
     # ---- the finished files, read once more
     done, book = DL.Sample(pptx), RQ.xlsx_text(xlsx)
-    fails = [plainly(f["page"], f["words"], f["why"], lang) for f in G.spills(pptx, own)]
+    fails = [plainly(f["page"], f["words"], f["why"], lang) for f in G.spills(pptx, own) + page_flaws.flaws(pptx, style)]
     seen = {}
     for n, page in enumerate(done.pages, 1):
         for x in page["slots"]:
@@ -243,7 +261,7 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
     fails = list(dict.fromkeys(fails))
     plan = {**got, "items": [{"name": t["name"], "group": t["group"], **q} for t in got["things"] for q in t["steps"]], "where": spots}
     errors = [c["error"] for c in calls if c.get("error")]
-    report = {"ok": not fails, "fails": fails, "open": open_ + ed["open"], "off_pages": off, "skipped": skipped, "cut": cut, "kind": "plan-pack", "request": request, "formats": ["pptx", "xlsx"], "pages": len(done.pages),
+    report = {"ok": not fails, "fails": fails, "open": [told(q, lang) for q in open_] + ed["open"], "off_pages": off, "skipped": skipped, "cut": cut, "kind": "plan-pack", "request": request, "formats": ["pptx", "xlsx"], "pages": len(done.pages),
               "items": len(plan["items"]), "things": len(names), "main": main, "lanes": [[q["name"], len(q["things"])] for q in (lay or {}).get("lanes", [])], "stages": [q["name"] for q in stages["stages"]] if stages else [],
               "edited": ed["steps"], "rounds": ed["rounds"], "calls": calls, "model": {"name": _model_name() if model else "", "model": "model" if model else "none", "calls": len(calls) if model else 0, "errors": errors},
               "raw": [{"need": c.get("need"), "raw": c.get("raw"), "ok": not c.get("error"), "error": c.get("error") or ""} for c in calls]}
@@ -251,17 +269,37 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
 
 
 def raster_pptx(blob: bytes) -> list[bytes]:
-    """A PNG of every page, when Office or LibreOffice is there."""
+    """A PNG of every page, when Office or LibreOffice is there. LibreOffice 24 draws words of a page on top of each other after it has drawn another page with
+    the same letters in another size (the file is right, the page alone is right), so there every page is a file of its own."""
+    import sys
+
     from . import refs
+    n = 1 if sys.platform == "win32" else slide_count(blob)
+    out = []
     with tempfile.TemporaryDirectory() as tmp:
-        src, out = Path(tmp) / "d.pptx", Path(tmp) / "p"
-        src.write_bytes(blob)
-        out.mkdir()
-        try:
-            n = refs.render_pptx(src, out, 8)
-        except Exception:
-            n = 0
-        return [(out / f"{i:02d}.png").read_bytes() for i in range(1, n + 1) if (out / f"{i:02d}.png").is_file()]
+        for i in range(n):
+            src, to = Path(tmp) / f"d{i}.pptx", Path(tmp) / f"p{i}"
+            src.write_bytes(blob if n == 1 else _alone(blob, i))
+            to.mkdir()
+            try:
+                got = refs.render_pptx(src, to, 8)
+            except Exception:
+                got = 0
+            out += [(to / f"{k:02d}.png").read_bytes() for k in range(1, got + 1) if (to / f"{k:02d}.png").is_file()]
+    return out if n == 1 or len(out) == n else []
+
+
+def _alone(blob: bytes, page: int) -> bytes:
+    from pptx import Presentation
+    prs = Presentation(io.BytesIO(blob))
+    ids = prs.slides._sldIdLst
+    for i, x in list(enumerate(ids)):
+        if i != page:
+            prs.part.drop_rel(x.rId)
+            ids.remove(x)
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
 
 
 def _under_9pt(blob: bytes) -> list[str]:

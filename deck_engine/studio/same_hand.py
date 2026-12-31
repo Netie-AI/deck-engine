@@ -15,7 +15,7 @@ import secrets
 from collections.abc import Callable
 from types import SimpleNamespace
 
-from . import same_map
+from . import page_flaws, same_map
 from .deck_like import EMU, A, Sample, _side, height, width
 
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -53,6 +53,7 @@ def _text(p) -> str:
 
 def _write(p, text: str) -> None:
     """New words in the runs a paragraph has. A bold name before a colon stays the bold name."""
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)          # what is bold is decided by the runs that are there, stars are no words
     runs = p.findall(A + "r")
     for x in [*p.findall(A + "br"), *p.findall(A + "fld")]:
         p.remove(x)
@@ -274,6 +275,9 @@ class Hand:
                         out[(n, "tall", x.was[0][:16])] = (q[3] - x.rect[3], f"\"{x.was[0][:16]}\" needs {q[3]:.0f} pt and has {x.rect[3]:.0f}")
                     if q[2] > x.rect[2] + 4 and x.shape.text_frame._txBody.find(A + "bodyPr").get("wrap") == "none":
                         out[(n, "wide", x.was[0][:16])] = (q[2] - x.rect[2], f"\"{x.was[0][:16]}\" is {q[2]:.0f} pt wide in a box of {x.rect[2]:.0f}")
+        for f in page_flaws.flaws(self.blob):
+            if f["kind"] != "hollow":
+                out[(f["page"], *f["key"])] = (99, f"\"{f['words'][:16]}\": {f['why']}")
         return out
 
 
@@ -448,6 +452,7 @@ def row(d: Hand, page, do, at, cells=None):
                 nx.attrib.pop("vMerge", None)
                 nx.set("rowSpan", str(int(tc.get("rowSpan")) - 1))
                 nx.replace(nx.find(A + "txBody"), copy.deepcopy(tc.find(A + "txBody")))
+                _look_of(nx, tc)
         tr.getparent().remove(tr)
         told = f"去掉了「{at}」这一行" if d.lang == "zh" else f"the row \"{at}\" is gone"
     elif do in ("add", "set"):
@@ -467,7 +472,8 @@ def row(d: Hand, page, do, at, cells=None):
                         raise HandError(f"a new group has to follow the last row of \"{_text_of(o)[:20]}\"")
                     tc.attrib.pop("rowSpan", None)
                     if own:
-                        tc.attrib.pop("vMerge", None)
+                        if tc.attrib.pop("vMerge", None):
+                            _look_of(tc, o)
                         if not _paras(tc.find(A + "txBody")):
                             tc.replace(tc.find(A + "txBody"), copy.deepcopy(o.find(A + "txBody")))
                     else:
@@ -488,6 +494,14 @@ def row(d: Hand, page, do, at, cells=None):
         raise HandError("do: add, set or drop")
     _settle(d, x)
     return told
+
+
+def _look_of(tc, seen) -> None:
+    """A cell that was covered by the one above it has a fill and lines nobody ever saw: it takes those of a cell that was seen."""
+    for old in tc.findall(A + "tcPr"):
+        tc.remove(old)
+    if (new := seen.find(A + "tcPr")) is not None:
+        tc.append(copy.deepcopy(new))
 
 
 def _text_of(tc) -> str:
@@ -638,11 +652,12 @@ def lane(d: Hand, page, do, name, after="", take=None, cards=None, below=None):
     return f"加了一列「{name}」" if d.lang == "zh" else f"new lane \"{name}\""
 
 
-def most_cards(lanes: list[dict]) -> int:
-    """How many cards may stand side by side and still have six characters on a line."""
+def most_cards(lanes: list[dict], name: float = 0) -> int:
+    """How many cards may stand side by side and still have six characters on a line, and a name of this many characters over them."""
     x, right = min(q["x"] for q in lanes), max(q["x"] + q["w"] for q in lanes)
     z = max(max(k["size"] for k in c["body"].looks.values()) for q in lanes for c in q["cards"])
-    return max(sum(len(q["cards"]) for q in lanes), int((right - x) * .94 // max(NARROW, 6.2 * z + 8)))
+    big = max(max(k["size"] for k in c["name"].looks.values()) for q in lanes for c in q["cards"])
+    return int((right - x) * .94 // max(NARROW, 6.2 * z + 8, name * big * .95 + 1))
 
 
 def relane(d: Hand, page: int, counts: list[int]) -> None:

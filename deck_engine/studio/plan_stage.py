@@ -27,7 +27,7 @@ Language: LANG.
 - "title": what the stages lead to, at most 24 characters.
 - "rows": 4 to 7. "name": the kind of work, at most 6 characters. "cells": one text for each stage, in the order of the stages; what runs through all stages is one row with one single text. A cell has 1 to 5 lines, each "name：what is reached in this stage", at most 24 characters, with the names the deck uses. The last row says how each stage is measured.
 - Every one of these names stands on the page: NAMES.
-- Nothing but what the steps say. No cell stays empty: where a kind of work has nothing in a stage, join two kinds in one row."""
+- Nothing but what the steps say. No cell stays empty: where a kind of work has nothing in a stage, join two kinds in one row and name both, or say what of it goes on in that stage. A cell never holds only things of another kind than its row says."""
 
 
 def ask_for(request: str, pages: int | None = None) -> tuple[bool, bool]:
@@ -107,7 +107,22 @@ def sort_stages(sorted_: dict, lines: dict, request: str, ask, lang: str = "zh",
     if not best["stages"] or bad and bad[0].startswith("2 to 4"):
         return None, bad
     log("stages: " + " / ".join(q["name"] for q in best["stages"]))
-    return best, bad
+    return best, [f for f in bad if not f.startswith("rows: no step")]      # words for a row that is not there stand nowhere
+
+
+def stray(rows: list[dict], things: list[dict]) -> str:
+    """A cell that holds only things of another kind than the other cells of its row. The last row says how things are measured and may name any."""
+    kind = {same(t["name"]): t["group"] for t in things}
+    for r in rows[:-1]:
+        held = [{g for n, g in kind.items() if n in same(c)} for c in r["cells"]]
+        every = [g for q in held for g in sorted(q)]
+        if not every or not all(held):
+            continue
+        main = max(dict.fromkeys(every), key=lambda g: (every.count(g), len(set(g) & set(r["name"]))))
+        for c, mine in zip(r["cells"], held, strict=True):
+            if main not in mine and every.count(main) > 1:
+                return f"row {r['name']}: \"{c[:40]}\" is {', '.join(sorted(mine))}, the other cells of the row hold {main}. Say there what of {main} goes on in that stage, and move this to its own kind"
+    return ""
 
 
 def add_page(blob: bytes, got: dict, sorted_: dict, names: list[str], known: str, request: str, ask, lang: str = "zh", log=lambda t: None) -> tuple[bytes, str]:
@@ -119,11 +134,16 @@ def add_page(blob: bytes, got: dict, sorted_: dict, names: list[str], known: str
         said.append(f"{q['name']} {q['about']}" + (f" ({span(q)})" if q.get("from") else " (runs through all stages)") + "\n" + "\n".join(f"  - {r['thing']}：{r['does']}；{r['done']}" for r in rows))
     system = TIME.replace("LANG", "Simplified Chinese" if lang == "zh" else "English").replace("NAMES", "、".join(names))
     d = H.Hand(blob, lang, known + "\n" + "\n".join(said), request)
-    base, more, why = f"Request of the person:\n{request}\n\nThe stages:\n" + "\n".join(said) + f"\n\nThe deck so far:\n{H.view(d)}", "", ""
+    base, more, why, held = f"Request of the person:\n{request}\n\nThe stages:\n" + "\n".join(said) + f"\n\nThe deck so far:\n{H.view(d)}", "", "", None
     cols = [{"name": f"{q['name']}：{q['about']}" if q["about"] else q["name"], "when": span(q)} for q in got["stages"]]
     last = len(d.s.pages)
     for _ in range(4):
-        page = _obj(ask(system, base + more + "\n\n" + ask_schema.prompt_of("timepage"), "timepage"))
+        try:
+            page = _obj(ask(system, base + more + "\n\n" + ask_schema.prompt_of("timepage"), "timepage"))
+        except (RuntimeError, ValueError):
+            if held is None:
+                raise
+            break
         rows = [{"name": str(r.get("name") or ""), "cells": [str(c) for c in r["cells"]]} for r in page.get("rows") or [] if isinstance(r, dict) and isinstance(r.get("cells"), list)]
         try:
             whole = same(json.dumps(rows, ensure_ascii=False))
@@ -131,6 +151,9 @@ def add_page(blob: bytes, got: dict, sorted_: dict, names: list[str], known: str
                 raise H.HandError(f"not on the page: {', '.join(lost)}")
             if hole := [r["name"] for r in rows if any(not c.strip() for c in r["cells"])]:
                 raise H.HandError(f"an empty cell in the row {', '.join(hole)}: join it with another kind of work")
+            if held is None and (odd := stray(rows, sorted_["things"])):      # asked once: a page that says it otherwise is still a page
+                held = {"title": str(page.get("title") or sorted_["title"]), "rows": rows}
+                raise H.HandError(odd)
             H.call(d, "page", {"page": last, "do": "add", "title": str(page.get("title") or sorted_["title"]), "columns": cols, "rows": rows})
             log("one page more, by time")
             return d.blob, ""
@@ -139,4 +162,10 @@ def add_page(blob: bytes, got: dict, sorted_: dict, names: list[str], known: str
                 break
             why = str(e)
             more = f"\n\nYour last answer:\n{json.dumps({'title': page.get('title'), 'rows': rows}, ensure_ascii=False)}\n\nReturn it again, complete, with this put right:\n- {why}"
+    if held:                                                # the page that had one stray cell is better than none
+        try:
+            H.call(d, "page", {"page": last, "do": "add", "columns": cols, **held})
+            return d.blob, ""
+        except H.HandError:
+            pass
     return blob, why

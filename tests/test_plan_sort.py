@@ -535,6 +535,60 @@ def test_what_the_editor_could_not_solve_is_told_and_it_stops_when_it_repeats_it
     assert sum(need == "calls" for need, _ in w.asked) == 2 and "第 1 页：看不出先看哪件" in got["report"]["open"]
 
 
+@pytest.mark.parametrize(("likes", "back"), [("old", True), ("new", False), ("first", True)])
+def test_a_page_whose_list_does_not_hold_goes_back_when_a_reader_prefers_what_it_was(likes, back):
+    add = {"tool": "line", "args": {"page": 1, "in": "安全考试", "do": "add", "text": "考完当天告诉导师"}}
+
+    class Edits(Tidy):
+        def edit(self, prompt):
+            return {"calls": [] if "done, " in prompt else [add], "open": [{"page": 1, "what": "看不出先看哪件"}], "done": False}
+
+        def which(self, prompt):
+            new = "A" if "考完当天告诉导师" in prompt.split("Version A")[1].split("Version B")[0] else "B"
+            return {"better": {"new": new, "old": "AB".replace(new, ""), "first": "A"}[likes]}
+    w = Edits()
+    got = P.run(A.plan_docx(), A.template_pptx(), PLANS["a"][2], w, "zh")
+    plain = P.run(A.plan_docx(), A.template_pptx(), PLANS["a"][2], Tidy(), "zh")
+    assert sum(need == "which" for need, _ in w.asked) == 2 and ("考完当天告诉导师" not in words(got["pptx"])) == back
+    assert (got["report"]["edited"] == []) == back and (words(got["pptx"]) == words(plain["pptx"])) == back
+    assert any(("放回了改之前" if back else "看不出先看哪件") in q for q in got["report"]["open"])
+
+
+def test_a_page_whose_list_holds_is_not_compared():
+    w, _ = editor({"calls": [{"tool": "line", "args": {"page": 1, "in": "安全考试", "do": "add", "text": "考完当天告诉导师"}}], "open": [], "done": True})
+    assert not any(need == "which" for need, _ in w.asked)
+
+
+@pytest.mark.parametrize("step", [{"tool": "words", "args": {"page": 1, "old": "安全考试", "new": "**安全考试**"}}, {"tool": "line", "args": {"page": 1, "in": "安全考试", "do": "add", "text": "**先**考笔试"}}])
+def test_stars_of_a_tool_never_reach_the_page(step):
+    _, got = editor({"calls": [step], "open": [], "done": True})
+    assert "**" not in "".join(t for t, _ in boxes(got["pptx"])) and got["report"]["edited"]
+
+
+class Insists(Tidy):
+    """Makes the same mistake however often it is asked."""
+    def __init__(self, what):
+        super().__init__()
+        self.what, self.at = what, ""
+
+    def box(self, key, answer, prompt):
+        if self.what == "code" and "+" in key and self.at in ("", key):
+            self.at, answer = key, {**answer, "lines": ["P07 " + answer["lines"][0], *answer["lines"][1:]]}
+        return super().box(key, answer, prompt)
+
+    def table(self, q, facts, kind):
+        rows = super().table(q, facts, kind)
+        return [{**r, "c": [*r["c"][:3], "", *r["c"][4:]]} if self.what == "hole" and "c" in r else r for r in rows]
+
+
+@pytest.mark.parametrize(("what", "asked", "told"), [("code", "is a code", "编号"), ("hole", "is empty in", "空的")])
+def test_a_mistake_that_stays_is_asked_about_and_then_named_never_handed_over_as_done(what, asked, told):
+    w = Insists(what)
+    got = P.run(A.plan_docx(), A.template_pptx(), PLANS["a"][2], w, "zh")
+    assert any("Return ONLY" in q and asked in q for need, q in w.asked if need == "slots")
+    assert not got["report"]["ok"] and any(told in f for f in got["report"]["fails"]), got["report"]["fails"]
+
+
 # ---- told by time
 
 STAGED = "整理这份计划，按阶段一二三，多加一页，再给一个 Excel"
@@ -575,6 +629,27 @@ def test_stages_are_measured_and_asked_again(change, why):
     asked = [q for need, q in w.asked if need == "stages"]
     assert len(asked) == 2 and why in asked[1].split("put right")[1]
     assert got["report"]["open"] == [] and got["report"]["stages"]
+
+
+def test_a_stray_cell_on_the_page_by_time_is_asked_about_once_and_the_page_still_comes():
+    things = [{"name": "河东项目", "group": "客户"}, {"name": "河西项目", "group": "客户"}, {"name": "安全课", "group": "学习"}]
+    row = lambda *c: {"name": "客户", "cells": list(c)}      # noqa: E731
+    last = {"name": "怎么量", "cells": ["安全课", "河东项目", "安全课"]}
+    assert "安全课" in plan_stage.stray([row("河东项目：开工", "安全课：考过", "河西项目：验收"), last], things)
+    assert not plan_stage.stray([row("河东项目：开工", "河东项目：继续跟，安全课：考过", "河西项目：验收"), last], things)
+    assert not plan_stage.stray([row("河东项目：开工", "没有写名字", "河西项目：验收"), last], things)
+
+    class Once(Tidy):
+        def timepage(self, system, prompt):
+            if "Your last answer" in prompt:
+                raise RuntimeError("no answer")
+            return super().timepage(system, prompt)
+    was, plan_stage.stray = plan_stage.stray, lambda rows, things: "row 工作: one cell is of another kind"
+    try:
+        got = P.run(A.plan_docx(), A.template_pptx(), STAGED, w := Once(), "zh")
+    finally:
+        plan_stage.stray = was
+    assert got["report"]["pages"] == 3 and sum(need == "timepage" for need, _ in w.asked) == 2
 
 
 # ---- before anything is written, and without a model
