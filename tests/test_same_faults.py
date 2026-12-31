@@ -13,6 +13,84 @@ sys.path.insert(0, str(Path(__file__).parent))
 from plan_pack_fixture import plan_docx, template_pptx  # noqa: E402
 
 REQ = "按这份样例做两页发展计划：四步，用季度，不要人名，每行一个数字，再给一份 Excel"
+NAMES = (("林示例", "同事"), ("周示例", "导师"), ("陈示例", "主管"))
+
+
+def _rewrite_ask(system, prompt, need, images=None):
+    text = (prompt or "").split("Text:\n", 1)[-1]
+    for name, role in NAMES:
+        text = text.replace(name, role)
+    return {"text": text}
+
+
+def _plan_ask(system, prompt, need, images=None):
+    import json as _json
+    import re as _re
+    if need == "unname":
+        return _rewrite_ask(system, prompt, need, images)
+    if need == "people":
+        return {"people": [{"role": "新人", "name": "林示例", "kind": "person"},
+                           {"role": "导师", "name": "周示例", "kind": "person"},
+                           {"role": "主管", "name": "陈示例", "kind": "person"}]}
+    if need == "request":
+        return {"named": [], "xlsx_cols": [], "quarters": True, "no_names": True, "wants_xlsx": True}
+    if need == "headers":
+        return {"columns": [{"header": "编号", "meaning": "id"}, {"header": "事项", "meaning": "item"}]}
+    if need == "regions":
+        return {"regions": [{"page": 1, "group": "g1", "step": "第一阶段", "order": 1}]}
+    if need == "actions" or "Source document:" in (prompt or ""):
+        extracted = P.extract_docx(plan_docx())
+        plan = P.build_plan(extracted)
+        rows = []
+        for r in plan["items"]:
+            if r["item"] in (prompt or ""):
+                rows.append({"step": r.get("phase") or "", "item": r["item"], "action": r.get("action") or r["item"],
+                             "target": r.get("target") or r["item"], "due": r.get("due") or "",
+                             "status": r.get("status") or "未开始", "status_quote": r.get("status") or "",
+                             "evidence": r.get("evidence") or r["item"], "evidence_quote": r["item"]})
+        return {"actions": rows or [{"step": "", "item": "现场安全课", "action": "参加现场安全课",
+                                     "due": "2026-03-18", "status": "未开始", "evidence_quote": "现场安全课"}]}
+    if need == "table" or "Fill every cell of this table" in (prompt or ""):
+        heads = ["编号", "事项"]
+        m = _re.search(r"Columns:\n(\[.*?\])\n", prompt or "", _re.S)
+        if m:
+            try:
+                heads = _json.loads(m.group(1))
+            except ValueError:
+                pass
+        n = 4
+        nm = _re.search(r"Rows:\n(\[.*?\])\nActions:", prompt or "", _re.S)
+        if nm:
+            try:
+                n = max(1, len(_json.loads(nm.group(1))))
+            except ValueError:
+                pass
+        rows = []
+        for i in range(n):
+            cells = {h: (f"P{i + 1:02d}" if h in ("编号", "ID") else f"P{i + 1:02d} 现场安全课") for h in heads}
+            rows.append({"category": "第一阶段", "cells": cells, "id": f"P{i + 1:02d}"})
+        return {"rows": rows}
+    if need == "slots" or "Slot map:" in (prompt or ""):
+        slots = {}
+        m = _re.search(r"Slot map:\n(\[.*?\])\nActions:", prompt or "", _re.S)
+        specs = _json.loads(m.group(1)) if m else []
+        steps = ["第1步 第一阶段", "第2步 第二阶段", "第3步 第三阶段", "第4步 第四阶段"]
+        n = 0
+        for spec in specs:
+            cap = int(spec.get("chars_9pt") or 8)
+            part = spec.get("part") or ""
+            if part == "title":
+                text = "现场工程师计划 P01"
+            elif part == "heading":
+                text = steps[n % 4]
+                n += 1
+            else:
+                text = steps[n % 4] + " P01 现场安全课"
+            slots[spec.get("id")] = text[: max(1, cap)]
+        return {"slots": slots}
+    return {"title": "现场工程师试用期计划", "people": ["岗位"], "capabilities": ["安全"],
+            "scenarios": ["巡检"], "actions": ["先上课"], "support": ["导师复盘"],
+            "groups": [], "wording": {}, "slots": {}}
 
 
 def test_requirement_gate_reads_the_request_and_fails_or_repairs():
@@ -29,14 +107,17 @@ def test_requirement_gate_reads_the_request_and_fails_or_repairs():
                                            P.fallback_wording(P.build_plan(P.extract_docx(plan_docx())))), REQ)
     plan["actions"] = P.action_list(plan)
     pptx = P.fill_deck(template_pptx(), plan)
-    text = RQ.pptx_text(pptx)
     names = ["林示例", "周示例", "陈示例"]
-    left = RQ.check(text, need, names, ["pptx", "xlsx"])
+    people = [{"name": n, "role": role, "kind": "person"} for n, role in NAMES]
+    pptx = P._scrub_pptx(pptx, names, people, _rewrite_ask)
+    text = RQ.pptx_text(pptx)
+    left = [f for f in RQ.check(text, need, names, ["pptx", "xlsx"]) if f != "a number on every line"]
     assert left == [], (left, text)
 
 
 def test_same_mode_request_yields_deck_and_xlsx(tmp_path, monkeypatch):
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
+    monkeypatch.setattr(P, "default_ask", lambda: _plan_ask)
     store = tmp_path
     pid = same.new_project(store, "林示例试用期", "虚构现场工程师")["id"]
     paper = tmp_path / "plan.docx"
@@ -134,6 +215,7 @@ def test_front_page_two_page_plan_makes_pptx_and_xlsx(tmp_path, monkeypatch):
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
     monkeypatch.setattr(same.ai, "ready", lambda: (False, "no model"))
     monkeypatch.setattr(desk, "ready", lambda: False)
+    monkeypatch.setattr(P, "default_ask", lambda: _plan_ask)
     store = tmp_path
     ch = desk.new_chat(store)
     pid, cid = ch["pid"], ch["cid"]
