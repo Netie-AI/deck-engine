@@ -127,8 +127,21 @@ def _clean(o):
     return o
 
 
+def _as_list(x):
+    """A model sometimes writes one id or one index where a list belongs. Never iterate an int."""
+    if x is None or x is False or x == "":
+        return []
+    if isinstance(x, (list, tuple, set)):
+        return list(x)
+    return [x]
+
+
 def prove(pg: dict, pr: deck_like.Proof, where: str, last: bool) -> list[str]:
     """Checks a page in place. What is not proved is named; on the last round it is also taken out."""
+    pg["blocks"] = _as_list(pg.get("blocks"))
+    for b in pg.get("blocks") or []:
+        if isinstance(b, dict) and "src" in b:
+            b["src"] = [str(i) for i in _as_list(b.get("src"))]
     n0, every = len(pr.off), sorted({i for b in pg.get("blocks") or [] if isinstance(b, dict) for i in b.get("src") or []})
     blocks = []
     for j, b in enumerate(pg.get("blocks") or []):
@@ -488,6 +501,9 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         todo = gather(todo, {f["id"]: f for f in facts})
     main = []
     for i, p in enumerate(todo):                    # two pages in a row never ask for the same thing
+        p["shows"] = _as_list(p.get("shows"))
+        p["facts"] = _as_list(p.get("facts"))
+        p["pics"] = _as_list(p.get("pics"))
         want = [f for f in p.get("shows") or [] if f in visuals.FAMILIES] or ["points"]
         if main and want[0] == main[-1] and len(want) > 1:
             want = [*want[1:], want[0]]
@@ -612,7 +628,7 @@ def once(blocks: list[dict], pg: dict) -> list[dict]:
 def gather(todo: list[dict], had: dict) -> list[dict]:
     """Pages with too little to say are put together with a neighbour before anybody writes them."""
     def load(p):
-        return sum({"data": 3, "sum": 1.2}.get(had[h]["type"], 1 + (len(had[h]["text"]) > 70) * .5) for h in p.get("facts") or [] if h in had) + 1.5 * len(p.get("pics") or [])
+        return sum({"data": 3, "sum": 1.2}.get(had[h]["type"], 1 + (len(had[h]["text"]) > 70) * .5) for h in _as_list(p.get("facts")) if h in had) + 1.5 * len(_as_list(p.get("pics")))
     todo = [dict(p) for p in todo]
     while len(todo) > 3:
         w = [load(p) for p in todo]

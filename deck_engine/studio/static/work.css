@@ -81,7 +81,8 @@
 .res details { margin-top: 10px; font-size: 13px; } .res summary { cursor: pointer; color: var(--ink-3); }
 
 /* the viewer */
-.viewer { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: grid; grid-template-columns: 168px minmax(0, 1fr) 316px; grid-template-rows: 54px minmax(0, 1fr); }
+.viewer { position: fixed; inset: 0 0 96px 0; z-index: 40; background: var(--bg); display: grid; grid-template-columns: 168px minmax(0, 1fr) 316px; grid-template-rows: 54px minmax(0, 1fr); }
+.work .dock2 { position: relative; z-index: 45; }
 .viewer .head2 { grid-column: 1 / -1; position: static; }
 .vlist { overflow: auto; padding: 12px; display: grid; gap: 10px; align-content: start; border-right: 1px solid var(--line); background: var(--sunk); }
 .vlist button { padding: 0; border: 2px solid transparent; border-radius: 7px; background: none; cursor: pointer; position: relative; } .vlist button.on { border-color: var(--accent); } .vlist img { width: 100%; display: block; border-radius: 5px; box-shadow: var(--shadow); }
@@ -95,7 +96,8 @@
 
 .rows2 { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); } .rows2 > div, .rows2 > a { display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); color: var(--ink); min-width: 0; } .rows2 > :last-child { border-bottom: 0; } .rows2 a:hover { background: var(--sunk); }
 .rows2 svg { width: 16px; height: 16px; flex: none; color: var(--ink-3); } .mini svg { color: inherit; }
-.rows2 .g { flex: 1; min-width: 0; overflow-wrap: anywhere; } .rows2 .g small { display: block; color: var(--ink-3); font-size: 12.5px; line-height: 18px; }
+.rows2 .g { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; } .rows2 .g small { display: block; color: var(--ink-3); font-size: 12.5px; line-height: 18px; }
+.vreply { padding: 8px 10px; background: var(--sunk); border-radius: var(--r); font-size: 13px; line-height: 20px; }
 .drop2 { border: 1.5px dashed var(--line-2); border-radius: var(--r-lg); padding: 20px; text-align: center; cursor: pointer; color: var(--ink-3); background: none; width: 100%; } .drop2:hover, .drop2.over { border-color: var(--accent); background: var(--accent-soft); } .drop2 b { display: block; color: var(--ink); }
 .tabs2 { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 18px 0; } .tabs2 button { border: 0; background: none; padding: 8px 12px; cursor: pointer; color: var(--ink-3); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; } .tabs2 button.on { color: var(--ink); border-color: var(--accent); }
 .edit { display: grid; gap: 10px; } .edit textarea { min-height: 380px; font-family: var(--mono); font-size: 12.5px; line-height: 20px; }

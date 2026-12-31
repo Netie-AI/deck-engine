@@ -54,7 +54,7 @@ Nothing that looks like a key, a password or an ID number is remembered (`memory
    - a poster (docs/MEDIA-ENGINE.md) needs no papers. Only the person's words go on it, and nothing is paid from a chat.
    - a film (docs/VID-ENGINE.md) needs none either: one line is one shot. The card holds the lines; with a line or two and a model, the model cuts them into shots.
    - a picture or a voice line is not made in a talk: the answer opens its page with the words filled in (`brief.media`).
-4. `desk.change`: a visual by its name, delete, split, add, rewrite, another look; or `swap` by a click. A poster: "title: ...", a colour, a size, "make it move". A film: "line 2 to ...", "add a line: ...", a size, a look, the music.
+4. `desk.change`: a visual by its name, delete, split, add, rewrite, another look; or `swap` by a click. Follow-up challenges and ask-back (add a point, match a paper, quarter comparison, brief wishes, invented figures, pictures) are `edits.py` (docs/EDITS.md). A poster: "title: ...", a colour, a size, "make it move". A film: "line 2 to ...", "add a line: ...", a size, a look, the music.
 
 When the model does not answer, the reading by rules stands and the card says so; the message is not lost.
 

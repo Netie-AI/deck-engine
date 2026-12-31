@@ -25,6 +25,7 @@ With `--templates SEED` the kit holds company pages and is for colleagues only.
 | Part | Page | Document | Code |
 |---|---|---|---|
 | Front page: one line in, any file out | `/` | [WORK.md](WORK.md) | `deck_engine/studio/work/` |
+| Follow-up edits, challenges and ask-back | `/` | [EDITS.md](EDITS.md) | `studio/work/edits.py` |
 | Memory map: what every agent remembers | `/memory/` | [MEMORY.md](MEMORY.md) | `deck_engine/memory/` |
 | Knowledge: processes, roles, papers, for every project | `/knowledge/` | [KNOWLEDGE.md](KNOWLEDGE.md) | `deck_engine/studio/know/` |
 | Slides: whole-deck designs, recipes, forms that grow, tools for a model | `/` | [WORK.md](WORK.md), CLAUDE.md | `studio/suite.py`, `recipe.py`, `fit.py`, `agent.py`, `dense_mode.py` |

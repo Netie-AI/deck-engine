@@ -1873,7 +1873,7 @@ def _points(spec, w, h, st):
                  (left + 10, top + ph - 10, "start"), (left + pw - 10, top + ph - 10, "end"))
         for name, (tx, ty, anchor) in zip(names, spots):
             out.append(_text(tx, ty, name, px, st.c["muted"], anchor, 700))
-    hl = set(spec.get("highlight", []) or [])
+    hl = _hl_set(spec, len(pts))
     sizes = [p.get("size") for p in pts if _isnum(p.get("size")) and p.get("size") > 0]
     smax = max(sizes) if sizes else 1
     rmax = max(14.0, min(pw, ph) * 0.085)

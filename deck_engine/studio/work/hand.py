@@ -218,6 +218,50 @@ def arrange(store: Path, pid: str, cid: str | None, rid: str, page: int, do: str
     return desk._tell(store, pid, cid, _rebuild(store, pid, rid, pages, g, r, what, t0, log, render), what + "。内容没有变。", ask_keep=ask_keep)
 
 
+def move_block(store: Path, pid: str, cid: str | None, rid: str, page: int, block: int, to: int, log=lambda t: None, render=None) -> dict:
+    """Move one block from page `page` to page `to`. No model. Undo is the parent run."""
+    t0 = time.time()
+    _, r, g, pages = _state(store, pid, rid)
+    a, b = _index(g, r, page), _index(g, r, to)
+    if a == b:
+        raise Err("已经在这一页了")
+    src, dst = pages[a], pages[b]
+    if not 0 <= int(block) < len(src.get("blocks") or []):
+        raise Err("没有这一块")
+    if len(src["blocks"]) < 2:
+        raise Err("这一页只剩这一块，不能搬走")
+    got = src["blocks"].pop(int(block))
+    dst.setdefault("blocks", []).append(got)
+    what = f"第 {page} 页的一块移到第 {to} 页"
+    from . import edits
+    note = ""
+
+    def hard() -> list:
+        try:
+            fitted = edits._keep_pages(copy.deepcopy(pages), g)
+        except Exception:
+            fitted = pages
+        return edits._fails(fitted, g)
+
+    if hard():
+        edits._squeeze(dst)
+        note = "挤紧后"
+    if hard():
+        pages = edits._split(pages, b)
+        note = "拆到下一页后"
+    if hard():
+        raise Err("移过去会超出可读范围，所以没有搬。文件还是原样。")
+    log("重新排一遍")
+    ask_keep = desk._ask_keep(store, pid, f"page {page} block {block}", what, what)
+    if note == "拆到下一页后":
+        say = f"第 {page} 页的一块移到第 {to} 页，放不下的拆到下一页。数字没有变。"
+    elif note == "挤紧后":
+        say = f"第 {page} 页的一块移到第 {to} 页，这一页挤紧了。数字没有变。"
+    else:
+        say = f"第 {page} 页的一块移到第 {to} 页。数字没有变。"
+    return desk._tell(store, pid, cid, _rebuild(store, pid, rid, pages, g, r, what, t0, log, render), say, ask_keep=ask_keep)
+
+
 def relayout(store: Path, pid: str, cid: str | None, rid: str, page: int, log=lambda t: None, render=None) -> dict:
     """One page laid out another way with a sister form of its main visual; the words and figures stay. No model."""
     t0 = time.time()

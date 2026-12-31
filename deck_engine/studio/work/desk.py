@@ -145,8 +145,15 @@ def view(store: Path, pid: str, cid: str | None = None) -> dict:
     v["loose"] = bool(v.get("loose"))
     v["chats"] = sorted(({"id": f.stem, "title": (c := _read(f, {})).get("title") or "新对话", "at": c.get("at", 0)} for f in (d / "chats").glob("*.json")), key=lambda c: -c["at"])
     v["memory"] = M.read(store, d)
+    owners = {}
+    for f in (d / "chats").glob("*.json"):
+        for m in _read(f, {}).get("messages") or []:
+            if m.get("run"):
+                owners[m["run"]] = f.stem
     for r in v["runs"]:
         r.pop("rules", None)
+        if owners.get(r.get("id")):
+            r["chat"] = owners[r["id"]]
     if cid:
         v["chat"] = {"id": cid, **_chat(store, pid, cid)[1]}
     return v
@@ -249,12 +256,14 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
         what = "ask"
     if kept and len(M.KEEP.sub("", text).strip(" 。；;，,.!")) < 6:
         return _say(store, pid, cid, role="desk", kind="text", text="记住了。", kept=kept, to=mine["id"])
-    if what == "change" or run and _open_ask(c, run):     # the answer to a question of the last change belongs to that change
+    if run and _open_ask(c, run):     # the answer to a question of the last change belongs to that change, even when it ends with ?
         return change(store, pid, cid, run, text, log, kept, render, files)
-    if mentioned and mentioned != pid and what == "ask":
-        return answer(store, mentioned, cid, text, log, reply_pid=pid)
     if what == "ask":
+        if mentioned and mentioned != pid:
+            return answer(store, mentioned, cid, text, log, reply_pid=pid)
         return answer(store, pid, cid, text, log)
+    if what == "change":
+        return change(store, pid, cid, run, text, log, kept, render, files)
     if files and PS.is_dump(text) and not B.CHANGE.search(text):
         rec = {**p, "id": pid}
         added = [f for f in p["files"] if f["id"] in files]
@@ -411,6 +420,75 @@ def _facts(store: Path, pid: str, log, record: list, skip=()) -> tuple[list[dict
     return facts, number(same._texts(d, p), "")[0]
 
 
+def _page_answer(store: Path, pid: str, cid: str, text: str) -> dict | None:
+    """A read-only question about a page: name that page, do not change the deck."""
+    nums = B.page_of(text)
+    if B.ACTION.search(text) and not B.READ_ONLY.search(text):
+        return None
+    if not nums or not (B.READ_ONLY.search(text) or re.search(r"[?？]|哪一页|是哪|什么|what(?:'s| is) page|which page", text, re.I)):
+        return None
+    _, c = _chat(store, pid, cid)
+    rid = next((m["run"] for m in reversed(c["messages"]) if m.get("run")), None)
+    if not rid:
+        return None
+    rd, _r = _run(store, pid, rid)
+    g = _read(rd / "pages.json")
+    if not g or not g.get("pages"):
+        return None
+    n = nums[0]
+    first = int(g.get("first") or 0)
+    if n == 1 or n <= first:
+        title = (g.get("plan") or {}).get("title") or "封面"
+        return _say(store, pid, cid, role="desk", kind="text", text=f"第 {n} 页是封面「{title}」。文件没有改。")
+    i = n - first - 1
+    if not 0 <= i < len(g["pages"]):
+        return _say(store, pid, cid, role="desk", kind="text", text=f"没有第 {n} 页。文件没有改。")
+    page = g["pages"][i]
+    title = page.get("title") or ""
+    if re.search(r"数据|数字|哪些|提到|figures|data", text, re.I):
+        bits = []
+        for k in ("title", "message", "takeaway"):
+            if page.get(k):
+                bits.append(str(page[k]))
+        for b in page.get("blocks") or []:
+            for it in b.get("items") or []:
+                if isinstance(it, dict):
+                    bit = " ".join(str(it.get(k) or "") for k in ("label", "title", "value", "unit", "text") if it.get(k))
+                    if bit:
+                        bits.append(bit)
+            cols = b.get("columns") or b.get("headers") or []
+            labels = [c.get("label") or c.get("key") if isinstance(c, dict) else str(c) for c in cols]
+            keys = [c.get("key") if isinstance(c, dict) else str(c) for c in cols]
+            for row in b.get("rows") or []:
+                if isinstance(row, dict):
+                    parts = []
+                    for i, key in enumerate(keys or list(row)):
+                        val = row.get(key)
+                        if val in (None, ""):
+                            continue
+                        lab = labels[i] if i < len(labels) and labels[i] else ""
+                        parts.append(f"{lab} {val}".strip() if lab else str(val))
+                    if parts:
+                        bits.append("，".join(parts))
+                elif isinstance(row, (list, tuple)):
+                    bits.append("，".join(str(x) for x in row if x not in (None, "")))
+            cats = b.get("categories") or b.get("labels") or []
+            vals = b.get("values") or []
+            if cats and vals:
+                bits.append("，".join(f"{c} {v}" for c, v in zip(cats, vals)))
+            for s in b.get("series") or []:
+                if isinstance(s, dict):
+                    name = s.get("name") or s.get("label") or ""
+                    sv = s.get("values") or []
+                    if cats and sv:
+                        bits.append((name + "：" if name else "") + "，".join(f"{c} {v}" for c, v in zip(cats, sv)))
+                    elif sv:
+                        bits.append((name + "：" if name else "") + "，".join(str(v) for v in sv))
+        said = "；".join(dict.fromkeys(x for x in bits if x and "{" not in x)) or title
+        return _say(store, pid, cid, role="desk", kind="text", text=f"第 {n} 页写了：{said}。文件没有改。")
+    return _say(store, pid, cid, role="desk", kind="text", text=f"第 {n} 页是「{title}」。文件没有改。")
+
+
 def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, without=None, reply_pid: str | None = None) -> dict:
     d = _dir(store, "projects", pid)
     b = {"without": without or []}
@@ -418,6 +496,9 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, witho
     skip_f, skip_m = _leave(b)
     record: list = []
     log("找答案")
+    page_ans = _page_answer(store, pid, cid, text)
+    if page_ans:
+        return page_ans
     try:                                # how something is done is a question to the knowledge shelf; what happened is one to the papers
         K = KU.talk(store, p, text, same._texts(d, p), _ask(record) if ready() else None, _how_out(b))
     except Exception as e:
@@ -599,6 +680,21 @@ def _words(b: dict) -> str:
     return t
 
 
+def _fail_items(fails) -> list:
+    """A render report may count fails or list them. Callers always get a list."""
+    if isinstance(fails, int):
+        return [f"{fails} 处检查未通过"] if fails else []
+    if isinstance(fails, (list, tuple)):
+        return list(fails)
+    return [fails] if fails else []
+
+
+def _fail_n(fails) -> int:
+    if isinstance(fails, int):
+        return fails
+    return len(fails or [])
+
+
 def _faults(R: dict) -> list[str]:
     groups: dict[str, list[str]] = {}
 
@@ -607,7 +703,7 @@ def _faults(R: dict) -> list[str]:
         if t:
             groups.setdefault(kind, []).append(t)
 
-    for x in R.get("fails") or []:
+    for x in _fail_items(R.get("fails")):
         t = str(x)
         if "leftover" in t or "template" in t or "残留" in t:
             add("模板残留", t)
@@ -669,7 +765,7 @@ def _done(r: dict) -> str:
         tail = (f"没上胶片的 {len(off)} 件：{'、'.join(off[:8])}，都在 Excel 里。" if off else "计划里的每件事，胶片和 Excel 都有。") if R.get("things") else ""
         tail += f"有 {len(R['cut'])} 行页面放不下，拿掉了，下面列着。" if R.get("cut") else ""
         if not R.get("ok"):
-            return f"文件做出来了，还有 {len(R.get('fails') or [])} 处没通过检查，请先看这里：" + "；".join(map(str, (R.get("fails") or [])[:5])) + "。" + tail + miss
+            return f"文件做出来了，还有 {_fail_n(R.get('fails'))} 处没通过检查，请先看这里：" + "；".join(map(str, _fail_items(R.get("fails"))[:5])) + "。" + tail + miss
         if (R.get("model") or {}).get("model") == "none":
             return f"没有连模型，这是按规则排的草稿：{R.get('pages') or 2} 页胶片和 1 份 Excel。连上模型再做一次，字和版面才是写出来的。" + tail + miss
         return f"做好了：{R.get('pages') or 2} 页胶片和 1 份 Excel，用了 {r['seconds']} 秒。" + tail + miss
@@ -1649,6 +1745,11 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         _keep(store, pid, x["ext"], x["report"], {"title": x["title"], "make": "poster", "skill": "", "brief": r.get("brief"), "parent": rid, "what": text[:80]}, r["request"], [], t0, x["previews"], nd)
         _stamp(store, pid, nd.name, r.get("brief"), rid)
         return _tell(store, pid, cid, nd.name, _done(_read(nd / "run.json")), kept=list(kept))
+    if g:
+        from . import edits
+        got = edits.handle(store, pid, cid, rid, text, files, log, render, kept)
+        if got:
+            return got
     if r["kind"] == "film":
         nd = _new_run(store, pid)
         try:
@@ -1678,6 +1779,17 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
             return _tell(store, pid, cid, _again(store, pid, rid, left, g, r, f"删掉第 {'、'.join(map(str, nums))} 页", [], t0, log, render), f"删掉了第 {'、'.join(map(str, nums))} 页。")
     if not ready():
         raise Err("改内容要用模型。没有模型时可以点图形换样式，或说「删掉第 5 页」「换个样子」")
+    was_pages = copy.deepcopy(g["pages"]) if g else None
+    try:
+        return _change_model(store, pid, cid, rid, r, rd, g, text, log, kept, render, files, t0, record, was_pages)
+    except Exception as e:
+        if g:
+            log(f"这次没有改成：{type(e).__name__}: {str(e)[:100]}")
+            return _tell(store, pid, cid, rid, "这次没有改成，文件还是原样。" if g.get("lang") == "zh" else "This change was not made. The file is as it was.", kept=list(kept))
+        raise
+
+
+def _change_model(store, pid, cid, rid, r, rd, g, text, log, kept, render, files, t0, record, was_pages):
     ask = _ask(record)
     if not g and r["kind"] == "deck" and (rd / "out.pptx").is_file() and (done := _same_hands(store, pid, cid, rid, r, text, ask, record, t0, log, render, kept)):
         return done
@@ -1691,6 +1803,8 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
         _stamp(store, pid, rid2, b)
         return _tell(store, pid, cid, rid2, "按你说的重新做了一版。", kept=list(kept))
     pages, d = g["pages"], _dir(store, "projects", pid)
+    nums = B.page_of(text)
+    first, last = g["first"] + 1, g["first"] + len(g["pages"])
     K = _how_more(store, pid, rd, r, text, g["lang"])
     try:
         facts, lines = _facts(store, pid, log, record, skip=_leave(r.get("brief") or {"without": r.get("without")})[0])
@@ -1741,6 +1855,9 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
     elif (d2 := _hands(store, pid, g, facts, lines, text, ask, todo, log)) and d2.steps:      # the harness: tools first, each step measured
         r["report"]["dropped"] = []
         before = " | ".join(f"{n}:{pages[n - first].get('title') or ''}" for n in todo)
+        from . import edits
+        if bad := edits.guard_after(d2.pages, {"pages": was_pages or pages}, facts, lines):
+            return _tell(store, pid, cid, rid, f"这个数字资料里没有：{bad}。没有改，文件还是原样。", pages=todo, kept=list(kept))
         nr = _again(store, pid, rid, d2.pages, g, r, text[:80], record, t0, log, render, style=d2.style, tries=0)
         if d2.style != g["style"]:
             change_project(store, pid, look=d2.style)
@@ -1768,6 +1885,9 @@ def change(store: Path, pid: str, cid: str, rid: str, text: str, log=lambda t: N
             pages[n - first] = new
             off += o
         after = " | ".join(f"{n}:{pages[n - first].get('title') or ''}" for n in todo)
+    from . import edits
+    if bad := edits.guard_after(pages, {"pages": was_pages or []}, facts, lines):
+        return _tell(store, pid, cid, rid, f"这个数字资料里没有：{bad}。没有改，文件还是原样。", pages=todo, kept=list(kept))
     r["report"]["dropped"] = off[:20]
     nr = _again(store, pid, rid, pages, g, r, text[:80], record, t0, log, render)
     ask_keep = _ask_keep(store, pid, before, after, text)

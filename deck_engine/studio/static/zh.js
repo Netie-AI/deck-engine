@@ -1114,6 +1114,7 @@ const T = {
   "A deck keeps at least one slide": "胶片至少要留一页",
   "Delete slide": "删除这页",
   "Move slide": "移动这页",
+  "Move to slide": "移到这一页",
   "Select something on the slide first": "请先在页面上选中一个内容",
   "Transition": "切换",
   "The first slide has no transition": "第一页没有切换效果",

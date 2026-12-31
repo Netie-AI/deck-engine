@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from . import any_sample, crunch, deck_like, pace, provider, sheet_like
@@ -220,6 +220,74 @@ def _one(d: Path, name: str, path: Path) -> dict:
     return m
 
 
+def _paper_thumbs(store: Path, pid: str, fid: str) -> list[bytes]:
+    """JPEG of every page of an uploaded PowerPoint. Office or LibreOffice when they are there, else a drawn page."""
+    d = _dir(store, "projects", pid)
+    f = next((x for x in _read(d / "project.json", {}).get("files") or [] if x["id"] == fid), None) if ID.match(fid) else None
+    src = next((x for x in (d / "files").glob(f"{fid}.*") if x.suffix.lower() == ".pptx"), None) if f else None
+    if not src:
+        raise SameError("没有这份 PowerPoint")
+    cache = d / "files" / f"{fid}.pages"
+    cache.mkdir(exist_ok=True)
+    had = sorted(cache.glob("p*.jpg"))
+    if had:
+        return [p.read_bytes() for p in had]
+    out: list[bytes] = []
+    try:
+        n = _previews(cache, "pptx", src.read_bytes())
+        out = [(cache / f"p{i:02d}.jpg").read_bytes() for i in range(1, n + 1) if (cache / f"p{i:02d}.jpg").is_file()]
+    except Exception:
+        out = []
+    if not out:
+        try:
+            from . import refs
+            tmp = cache / "raw"
+            tmp.mkdir(exist_ok=True)
+            n = refs.render_pptx(src, tmp, 40)
+            from PIL import Image
+            for i in range(1, n + 1):
+                png = tmp / f"{i:02d}.png"
+                if not png.is_file():
+                    continue
+                buf = io.BytesIO()
+                Image.open(png).convert("RGB").save(buf, "JPEG", quality=82)
+                out.append(buf.getvalue())
+        except Exception:
+            out = []
+    if not out:
+        out = _drawn_pptx(src)
+    for i, blob in enumerate(out, 1):
+        (cache / f"p{i:02d}.jpg").write_bytes(blob)
+    return out
+
+
+def _drawn_pptx(src: Path) -> list[bytes]:
+    """A page picture from the slide's own words, when no Office renderer is on this computer."""
+    from PIL import Image, ImageDraw
+    from pptx import Presentation
+    prs = Presentation(str(src))
+    pics = []
+    for slide in prs.slides:
+        im = Image.new("RGB", (960, 540), (255, 255, 255))
+        draw = ImageDraw.Draw(im)
+        y = 36
+        for sh in slide.shapes:
+            if not getattr(sh, "has_text_frame", False):
+                continue
+            for para in sh.text_frame.paragraphs:
+                line = (para.text or "").strip()
+                if not line:
+                    continue
+                draw.text((40, y), line[:60], fill=(24, 24, 24))
+                y += 32
+                if y > 500:
+                    break
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=82)
+        pics.append(buf.getvalue())
+    return pics
+
+
 def drop_file(store: Path, pid: str, fid: str) -> dict:
     d = _dir(store, "projects", pid)
     p = _read(d / "project.json", {})
@@ -230,6 +298,7 @@ def drop_file(store: Path, pid: str, fid: str) -> dict:
     if ID.match(fid):
         for f in (d / "files").glob(f"{fid}.*"):
             f.unlink()
+        shutil.rmtree(d / "files" / f"{fid}.pages", ignore_errors=True)
     _write(d / "project.json", p)
     try:
         from .project_space import index_same
@@ -915,6 +984,18 @@ def build(store, pool, render, static: Path) -> APIRouter:
         if not src:
             raise HTTPException(404, {"error": "no such file"})
         return FileResponse(src, filename=f["name"])
+
+    @r.get("/api/same/projects/{pid}/files/{fid}/pages")
+    def paper_pages(pid: str, fid: str):
+        pics = run(lambda s: _paper_thumbs(s, pid, fid))
+        return {"pages": [f"/api/same/projects/{pid}/files/{fid}/pages/{i}.jpg" for i in range(1, len(pics) + 1)]}
+
+    @r.get("/api/same/projects/{pid}/files/{fid}/pages/{n}.jpg")
+    def paper_page(pid: str, fid: str, n: int):
+        pics = run(lambda s: _paper_thumbs(s, pid, fid))
+        if not 1 <= n <= len(pics):
+            raise HTTPException(404, {"error": "no such page"})
+        return Response(pics[n - 1], media_type="image/jpeg")
 
     @r.get("/api/same/projects/{pid}/pictures/{pic}")
     def picture(pid: str, pic: str):
