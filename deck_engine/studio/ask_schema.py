@@ -52,6 +52,36 @@ SCHEMAS = {
             "skip": [{"src": ["L7"], "why": ""}],
         },
     },
+    "questions": {
+        "type": "object",
+        "required": ["questions"],
+        "properties": {"questions": {"type": "array"}},
+        "example": {"questions": [{"q": "", "options": ["", ""]}]},
+    },
+    "layout": {
+        "type": "object",
+        "required": ["lanes"],
+        "properties": {"lanes": {"type": "array"}, "rows": {"type": "array"}, "boxes": {"type": "array"}, "main": {"type": "array"}, "columns": {"type": "array"}, "table": {"type": "array"}},
+        "example": {
+            "lanes": [{"name": "", "things": [""]}], "rows": [{"label": "", "says": ""}], "boxes": [{"box": "", "about": ""}], "main": [""],
+            "columns": [{"head": "", "holds": ""}], "table": [{"group": "", "rows": [{"kind": "", "things": [""]}]}],
+        },
+    },
+    "stages": {
+        "type": "object",
+        "required": ["stages", "rows"],
+        "properties": {"stages": {"type": "array"}, "along": {"type": "object"}, "undated": {"type": "array"}, "rows": {"type": "array"}},
+        "example": {
+            "stages": [{"name": "", "about": "", "from": "", "to": ""}], "along": {"name": "", "about": "", "things": [""]},
+            "undated": [{"thing": "", "what": "", "stage": ""}], "rows": [{"stage": "", "thing": "", "does": "", "done": ""}],
+        },
+    },
+    "timepage": {
+        "type": "object",
+        "required": ["rows"],
+        "properties": {"title": {"type": "string"}, "rows": {"type": "array"}},
+        "example": {"title": "", "rows": [{"name": "", "cells": [""]}]},
+    },
     "cards": {
         "type": "object",
         "required": ["cards"],

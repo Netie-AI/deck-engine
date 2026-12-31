@@ -126,6 +126,7 @@ class Slot:
     trim: float = 0                 # narrower than its box, because a logo stands in the corner
     scale: float = 1                # the sample's own shrink on overflow
     wide: float = 0                 # points until the next thing on the right
+    least: float = 9                # points: no text of this box is set smaller
     head: bool = False              # another box with words of its own lies on it: its words stay above that box
     at: int = 0                     # which shape of the slide it is, counted through the groups
 
@@ -274,7 +275,7 @@ class Sample:
             sid = f"{'g' if getattr(s, 'has_table', False) else 't'}{len(self.slots) + 1}"
             if getattr(s, "has_table", False) and s.has_table:
                 slot = Slot(sid, "table", s, r, was=[self._row(row) for row in s.table.rows], room=max(r[3], min(r[3] + _free(r, [o for o in rects if o is not r], self.H), (self.H * .87 if self.W > self.H else self.H * .97) - r[1])))
-                slot.room = max(slot.room * .8, min(slot.room, self.H * .98 - r[1]))      # a sample that runs to the very edge is no reason to do the same
+                slot.room = max(slot.room * .8, min(slot.room, self.H * .965 - r[1]))      # a sample that runs to the very edge is no reason to do the same
                 slot.airs = {i: max([_air(p, c.text_frame)[0] for c in row.cells for p in c.text_frame.paragraphs] or [1]) for i, row in enumerate(s.table.rows)}
                 slot.looks = {i: round(min([_size(p, c.text_frame, 12) for p in c.text_frame.paragraphs] or [12]), 1) for i, row in enumerate(s.table.rows) for c in list(row.cells)[:1]}
             elif s.has_text_frame and s.text_frame.text.strip():
@@ -1876,13 +1877,14 @@ def _fill_text(shape, x: Slot, items: list[dict]) -> None:
     if wrap or (bp.get("wrap") == "none" and longest * k > box_w > 0 and not x.vertical):
         bp.set("wrap", "square")
     tall = fits(x, items, k) * x.room * 1.05
-    if (tall > x.rect[3] or x.head) and bp.get("anchor") in ("ctr", "b"):       # more lines than the box is high: they grow down, not up over the title
+    own = height([(_plain(t), x.looks[n]["size"], *x.looks[n]["air"]) for t, n in zip(x.was, x.order)], x.rect[4])      # a label the sample sets in the middle of a low box stays there
+    if (tall > max(x.rect[3], own * 1.02) or x.head) and bp.get("anchor") in ("ctr", "b"):       # more lines than the box is high: they grow down, not up over the title
         bp.set("anchor", "t")
     for p, y in zip(f.paragraphs, items):
         _set_par(p, y["text"])
         if k * x.scale < .995:
             for r in p.runs:
-                r.font.size = Pt(max(9, round(x.looks[y["look"]]["size"] * k * 2) / 2))
+                r.font.size = Pt(max(min(x.least, x.looks[y["look"]]["size"]), round(x.looks[y["look"]]["size"] * k * 2) / 2))
 
 
 def _widths(t, x: Slot, rows: list[dict]) -> None:

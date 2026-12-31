@@ -638,6 +638,63 @@ def lane(d: Hand, page, do, name, after="", take=None, cards=None, below=None):
     return f"加了一列「{name}」" if d.lang == "zh" else f"new lane \"{name}\""
 
 
+def most_cards(lanes: list[dict]) -> int:
+    """How many cards may stand side by side and still have six characters on a line."""
+    x, right = min(q["x"] for q in lanes), max(q["x"] + q["w"] for q in lanes)
+    z = max(max(k["size"] for k in c["body"].looks.values()) for q in lanes for c in q["cards"])
+    return max(sum(len(q["cards"]) for q in lanes), int((right - x) * .94 // max(NARROW, 6.2 * z + 8)))
+
+
+def relane(d: Hand, page: int, counts: list[int]) -> None:
+    """The lanes of a page as many as the matter has, each with as many cards: before anything is written. The words are still the sample's."""
+    lanes = d.lanes(page)
+    if not lanes or [len(q["cards"]) for q in lanes] == counts:
+        return
+    if not 1 <= len(counts) <= 6 or min(counts) < 1:
+        raise HandError("1 to 6 lanes, each with a card")
+    was, (gap, right), left = d.blob, _span(lanes), min(q["x"] for q in lanes)
+    tree = lanes[0]["els"][0].getparent()
+    copies = lambda c: {**c, "els": _twin(c["els"])}      # noqa: E731
+    try:
+        for q in lanes[len(counts):]:
+            for e in [*q["els"], *(e for c in q["cards"] for e in c["els"])]:
+                e.getparent().remove(e)
+        lanes = lanes[:len(counts)]
+        while len(lanes) < len(counts):
+            like = lanes[-1]
+            new = {**like, "els": _twin(like["els"]), "cards": [copies(c) for c in like["cards"]]}
+            for e in [*new["els"], *(e for c in new["cards"] for e in sorted(c["els"], key=lambda e: tree.index(e)))]:      # cards lie on their lane
+                tree.append(e)
+            lanes.append(new)
+        for q, n in zip(lanes, counts, strict=True):
+            for c in q["cards"][n:]:
+                for e in c["els"]:
+                    e.getparent().remove(e)
+            q["cards"] = q["cards"][:n]
+            while len(q["cards"]) < n:
+                c = copies(q["cards"][-1])
+                for e in sorted(c["els"], key=lambda e: tree.index(e)):
+                    tree.append(e)
+                q["cards"].append(c)
+        _lay(lanes, gap, right, left)
+        d.save()
+        for x in [x for q in d.lanes(page) for x in (q["head"], *q["under"], *(c["name"] for c in q["cards"]))]:      # how many words fit is read from the words that stand there
+            z = max(k["size"] for k in x.looks.values())
+            for q in _paras(x.shape.text_frame._txBody):
+                t = _text(q)
+                while len(t) > 2 and width(t, z) > x.rect[2] - 6:
+                    t = t[:-1]
+                if t != _text(q):
+                    _write(q, t)
+        d.save()
+        if [len(q["cards"]) for q in d.lanes(page)] != counts:
+            raise HandError("the page does not read as these lanes any more")
+    except HandError:
+        d.blob = was
+        d.load()
+        raise
+
+
 # ------------------------------------------------------------------ a page more
 
 def _names(d: Hand) -> dict[str, tuple[str, object]]:
