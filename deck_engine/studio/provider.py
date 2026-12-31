@@ -29,6 +29,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import spend
+
 # OpenVault FreeRoute roles. escalate is the Claude opt-in rung: Studio never sends it.
 OV_ROLES = ("sql", "tool", "reason", "summarize", "grain", "ontology")
 CURSOR_FLAG = "DECK_STUDIO_CURSOR"
@@ -79,11 +81,12 @@ TIMEOUT_ENV = "DECK_STUDIO_PROVIDER_TIMEOUT"
 
 class ProviderError(Exception):
     """A provider call that did not produce a usable answer. Safe to show. `retryable` says whether
-    another model in the fallback chain may succeed where this one failed."""
+    another model in the fallback chain may succeed where this one failed; `why` is its kind in one word, for the usage ledger."""
 
-    def __init__(self, msg: str, *, status: int | None = None, retryable: bool = False):
+    def __init__(self, msg: str, *, status: int | None = None, retryable: bool = False, why: str = ""):
         super().__init__(msg)
         self.status = status
+        self.why = why or (str(status) if status else "failed")
         self.retryable = retryable
 
 
@@ -122,7 +125,10 @@ _ASCEND_TIER = {"MAX": "ASCEND_API_MAX", "DEF": "ASCEND_API_DEF", "FREE": "ASCEN
 
 def _ascend_key_name() -> str | None:
     """Which plaza key is used. ASCEND_API_TIER picks one (MAX, DEF, FREE, KEY).
-    With no tier, the first key that is set wins: MAX, then DEF, then FREE, then ASCEND_API_KEY."""
+    With no tier, the first key that is set wins: MAX, then DEF, then FREE, then ASCEND_API_KEY.
+    A job pinned to one key (spend.pin) has that one or none, never the next."""
+    if one := spend.pin():
+        return one if os.environ.get(one) else None
     tier = (os.environ.get("ASCEND_API_TIER") or "").strip().upper()
     wanted = _ASCEND_TIER.get(tier)
     if wanted and os.environ.get(wanted):
@@ -213,6 +219,12 @@ def direct_config() -> dict:
     fallback = [m.strip() for m in fb.split(",") if m.strip()] if fb is not None else list(d["fallback"])
     chain = [mdl] + [m for m in fallback if m != mdl]
     vision = os.environ.get("DECK_STUDIO_LLM_VISION_MODEL") or d["vision"]
+    if (one := spend.pin()) and n == "ascend":          # a pinned job asks only models its key lists, as far as that is known
+        seen = _reach()
+        mine = [m for m in seen if one in (seen[m] or [])]
+        if mine:
+            chain = [m for m in chain if m in mine] or chain
+            mdl, vision = chain[0], vision if vision in mine else ""
     proxy_env = os.environ.get("DECK_STUDIO_LLM_PROXY")
     proxy = d["proxy"] if proxy_env is None else proxy_env == "1"
     return {"name": n, "label": d["label"], "base": base, "model": mdl, "chain": chain, "vision": vision,
@@ -353,7 +365,7 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
         elif which() == "mock":
             data = _mock_post(body, turn, fixtures)
         else:
-            data = _post(url, headers, body, trust_env)
+            data = _post(url, headers, body, trust_env, credential_name())
         _add_usage(total, data)
         calls = _tool_calls(data) if body.get("tools") else []
         if not calls:
@@ -456,16 +468,22 @@ def _mock_post(body: dict, turn: int, used: list[str]) -> dict:
     raise ProviderError(f"mock provider: no fixture matches this request (role {body.get('role')}, tool round {turn}){where}")
 
 
+def _reach() -> dict:
+    """{model: names of the keys that list it}, as autoconnect.py found it; {} when nobody looked."""
+    try:
+        got = json.loads(os.environ.get("DECK_STUDIO_KEY_REACH") or "{}")
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
 def keys_for(model: str, default: str | None) -> list[str | None]:
     """Names of the keys to try for a model, in order: those that list it (DECK_STUDIO_KEY_REACH, found by
     autoconnect.py), else every plaza key that is set, the cheapest first, else the one key of the provider.
     A tier the person pinned is the only one used."""
-    if which() == "ascend" and _ASCEND_TIER.get((os.environ.get("ASCEND_API_TIER") or "").strip().upper()):
+    if spend.pin() or which() == "ascend" and _ASCEND_TIER.get((os.environ.get("ASCEND_API_TIER") or "").strip().upper()):
         return [default]
-    try:
-        names = json.loads(os.environ.get("DECK_STUDIO_KEY_REACH") or "{}").get(model) or []
-    except (ValueError, AttributeError):
-        names = []
+    names = _reach().get(model) or []
     allowed = DIRECT[which()]["keys"] if which() in DIRECT else ()
     found = [n for n in names if n in allowed and os.environ.get(n)]
     if not found and which() == "ascend":
@@ -491,7 +509,7 @@ def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: lis
             head = {**headers, "Authorization": f"Bearer {os.environ[k]}"} if k and os.environ.get(k) else headers
             for attempt in range(2 if i == start and n == 0 else 1):
                 try:
-                    data = _post(url, head, body, trust_env)
+                    data = _post(url, head, body, trust_env, k, "model" if i > start else "key" if n else "retry" if attempt else "first")
                     fell.extend(p for p in passed if p not in fell)
                     return data
                 except ProviderError as e:
@@ -618,13 +636,20 @@ def asking() -> dict | None:
     return {"n": len(now), "secs": round(time.time() - min(t for t, _ in now), 1), "usual": round(took[len(took) // 2], 1) if len(took) >= 3 else None}
 
 
-def _post(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
+def _post(url: str, headers: dict, body: dict, trust_env: bool = True, key: str | None = None, turn: str = "first") -> dict:
+    """Every question to a chat model leaves here, so here is where it is counted (spend.py) and where stopped work stops.
+    key: the NAME of the key. turn: first, retry, key or model."""
+    spend.go_on()
     me, t0, who = object(), time.time(), str(body.get("model") or body.get("role") or "")
     FLIGHT[id(me)] = (t0, who)
     try:
         data = _send(url, headers, body, trust_env)
         TOOK[who] = [*TOOK.get(who, []), time.time() - t0][-20:]
+        spend.call(which(), key, who, time.time() - t0, data, turn=turn)
         return data
+    except ProviderError as e:
+        spend.call(which(), key, who, time.time() - t0, why=e.why, turn=turn)
+        raise
     finally:
         FLIGHT.pop(id(me), None)
 
@@ -635,17 +660,17 @@ def _send(url: str, headers: dict, body: dict, trust_env: bool = True) -> dict:
         with httpx.Client(timeout=httpx.Timeout(timeout(), connect=min(15.0, timeout())), trust_env=trust_env) as c:
             r = c.post(url, json=body, headers=headers)
     except httpx.TimeoutException:
-        raise ProviderError(f"the {label()} timed out", retryable=True) from None
+        raise ProviderError(f"the {label()} timed out", retryable=True, why="timeout") from None
     except httpx.HTTPError:
         hint = "" if trust_env else " (the system proxy is skipped for this provider; DECK_STUDIO_LLM_PROXY=1 uses it)"
-        raise ProviderError(f"cannot reach the {label()} (network or proxy){hint}", retryable=True) from None
+        raise ProviderError(f"cannot reach the {label()} (network or proxy){hint}", retryable=True, why="offline") from None
     if r.status_code < 300:
         try:
             data = r.json()
         except ValueError:
-            raise ProviderError("the provider returned something that is not JSON", retryable=True) from None
+            raise ProviderError("the provider returned something that is not JSON", retryable=True, why="unreadable") from None
         if not isinstance(data, dict):
-            raise ProviderError("the provider returned something that is not a JSON object")
+            raise ProviderError("the provider returned something that is not a JSON object", why="unreadable")
         return data
     msg = _scrub(_error_text(r), headers)
     # a refusal (key, budget, caller) is final: another model on the same host gets the same key

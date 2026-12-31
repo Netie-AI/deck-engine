@@ -55,7 +55,7 @@ function hist(only) {
 }
 async function start() {
   const { files, kinds } = await api("/api/edit"), exts = Object.values(kinds).flat(), pick = $("#pick");
-  const take = async (f) => { if (!f) return; const b = new FormData(); b.append("file", f); try { const m = await api("/api/edit", "POST", b, true); location.hash = "#/" + m.id; } catch (e) { oops(e); } };
+  const take = async (f) => { if (!f) return; try { const m = await api(`/api/edit?filename=${encodeURIComponent(f.name)}`, "POST", f, true); location.hash = "#/" + m.id; } catch (e) { oops(e); } };
   pick.accept = exts.map((e) => "." + e).join(","); pick.onchange = () => { take(pick.files[0]); pick.value = ""; };
   const drop = h("button", { type: "button", class: "e-drop", onclick: () => pick.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"), ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); } }, h("b", {}, L("把文件拖到这里，或点一下选", "Drop a file here, or click to choose")), exts.map((e) => "." + e).join("  "));
   $("#top").replaceChildren(ibtn(EI.back, L("返回", "Back"), () => { location.href = "/"; }), h("span", { class: "name" }, L("自己动手改", "Edit by hand"))); ed.side(null);

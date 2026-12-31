@@ -24,7 +24,6 @@ import json
 import math
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from lxml import etree
@@ -35,6 +34,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Pt
 
 from .. import visuals
+from . import spend
 from .cases.teach import _clean_package, _drop_dead_parts, _gone, _no_links
 from .rows import rows_of
 
@@ -551,7 +551,7 @@ def together(fn, items: list) -> list:
     n = max(1, min(8, int(os.environ.get("DECK_STUDIO_PARALLEL") or 3)))
     if n == 1 or len(items) < 2:
         return [fn(x) for x in items]
-    with ThreadPoolExecutor(n) as pool:
+    with spend.Pool(n) as pool:
         return list(pool.map(fn, items))
 
 

@@ -115,10 +115,13 @@ short question, checks with a random number which one really reads pictures, and
 models that step in. Per-task models (video, image, speech) are listed and never called. The setup is looked at again at start when it is
 older than 20 hours; off the company network the last one stays. Keys live only in ~/.deck-studio/.env.
 
-- `paste` takes one or several plaza keys without a label. Each is tried first. Its group is known when the public price list (`/api/pricing`) shows
-  the max group and exactly one group has just the models the key lists; then it goes to that place, else to the first free one of
-  `ASCEND_API_KEY`, `_DEF`, `_FREE`. A refused key is not saved. A saved key gives up its place only when the plaza refuses it, or when the person
-  types over it under its label. The answer's `new` says what became of each key.
+- The card has three boxes, free, default and max; one is enough. Each new key is tried first. Its group is known when the public price list
+  (`/api/pricing`) shows the max group and exactly one group has just the models the key lists. Then the group decides where the key is saved, also
+  when it came in another box; with no group known the box decides. More keys in one box, and `paste`, are keys without a box.
+  A second key of a group is kept as a spare (`ASCEND_API_KEY`). A refused key is not saved. A saved key that works is replaced only by one typed
+  into its own box. The answer's `new` says for each key its `box`, the `slot` it went to and what became of it.
+- `keys` (saved as `tried`) says per key how many models it lists and `why` it does not work: with more than one key, each is asked one question by
+  itself, so a key at its limit shows even when the next one answered. `PUT /api/providers/ascend/key {key: "", slot}` removes one.
 - Cost: free, default, unlabelled, max last. A model only the max key opens becomes writer, fast or stand-in only when no cheaper one answered.
   Hard corrections and pictures take it when no cheaper model is of the strong kind, or can see. A choice by hand (`/pick`) always wins and stays.
 - A key that is refused, has no such model or is at its limit (429) is followed by the next, and `usage.fallback_from` names it.

@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from . import any_sample, crunch, deck_like, pace, sheet_like
+from . import any_sample, crunch, deck_like, pace, sheet_like, spend
 from .cases import ai, assets, formats
 from .cases import papers as P
 
@@ -163,7 +163,8 @@ def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
         pass
     try:
         from .project_space import index_same
-        index_same(d)
+        with spend.inside(f"papers-{secrets.token_hex(6)}", "chat papers", pid):        # an upload is no job of a lane, and reading it asks the model
+            index_same(d)
     except Exception:
         pass
     return {"added": added, "skipped": bad}

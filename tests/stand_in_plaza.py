@@ -1,10 +1,11 @@
 """A plaza on this computer that behaves like the Ascend one, so the whole app can be tried without a key and without the intranet.
 
-    python tests/stand_in_plaza.py --port 4390 [--mail DIR]
+    python tests/stand_in_plaza.py --port 4390 [--mail DIR] [--canned tests/fixtures/plaza/f-minutes.json]
 
 Keys: sk-free, sk-default and sk-max each see their own model list; any other key gets 401. GET /v1/models, GET /api/pricing (the ratios
 are invented), POST /v1/chat/completions with a real usage block. The two questions of a connection test ("ok", the number on a picture)
-are answered here. Everything else: --mail DIR writes DIR/q0001.txt and waits for DIR/a0001.txt, so a person or an agent can be the model;
+are answered here, and with --canned FILE every question that holds the words of one of its lines ([{"has", "say"}]).
+Everything else: --mail DIR writes DIR/q0001.txt and waits for DIR/a0001.txt, so a person or an agent can be the model;
 without it the answer is 503, never invented text. Invented names and numbers only.
 
 The studio against it, on a clean profile: DECK_STUDIO_PROVIDER=ascend DECK_STUDIO_LLM_BASE_URL=http://127.0.0.1:4390/v1 and
@@ -36,6 +37,8 @@ class Plaza(BaseHTTPRequestHandler):
     calls: list[dict] = []
     trouble = ""
     spent: set = set()
+    canned: list[dict] = []
+    odd: dict[str, object] = {}         # for tests, by group: a status (429) it always answers with, "silent": no usage block
 
     def log_message(self, *a):
         pass
@@ -75,14 +78,18 @@ class Plaza(BaseHTTPRequestHandler):
             return self._send(404, {"error": {"message": "this key has no such model"}})
         if self.headers["Authorization"].removeprefix("Bearer ") in self.spent:
             return self._send(429, {"error": {"message": "limit"}})
+        odd = self.odd.get(who[0])
+        if isinstance(odd, int):
+            self.calls.append({"group": who[0], "model": body["model"], "status": odd})
+            return self._send(odd, {"error": {"message": "this key is at its limit"}})
         said = "\n\n".join(f"[{m.get('role')}]\n" + (m["content"] if isinstance(m.get("content"), str) else "\n".join(p.get("text") or "(picture)" for p in m.get("content") or [])) for m in body.get("messages") or [])
-        out = self._probe(body, said) or self._mail(said)
+        out = self._probe(body, said) or next((json.dumps(c["say"], ensure_ascii=False) for c in self.canned if c["has"] in said), None) or self._mail(said)
         if out is None:
             return self._send(503, {"error": {"message": "the stand-in plaza has nobody to answer (start it with --mail)"}})
         use = {"prompt_tokens": max(1, len(said.encode()) // 3), "completion_tokens": max(1, len(out.encode()) // 3)}
         use["total_tokens"] = sum(use.values())
         self.calls.append({"group": who[0], "model": body["model"], **use})
-        self._send(200, {"id": "x", "object": "chat.completion", "model": body["model"], "usage": use,
+        self._send(200, {"id": "x", "object": "chat.completion", "model": body["model"], **({} if odd == "silent" else {"usage": use}),
                          "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": out}}]})
 
     def _probe(self, body: dict, said: str) -> str | None:
@@ -124,8 +131,9 @@ class Plaza(BaseHTTPRequestHandler):
         return None
 
 
-def start(port: int = 0, mail: Path | None = None, trouble: str = "") -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), type("P", (Plaza,), {"mail": mail, "count": 0, "calls": [], "trouble": trouble, "spent": set()}))
+def start(port: int = 0, mail: Path | None = None, trouble: str = "", canned: Path | None = None) -> ThreadingHTTPServer:
+    srv = ThreadingHTTPServer(("127.0.0.1", port), type("P", (Plaza,), {"mail": mail, "count": 0, "calls": [], "trouble": trouble, "spent": set(), "odd": {},
+                                                                         "canned": json.loads(canned.read_text("utf-8")) if canned else []}))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
@@ -134,9 +142,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4390)
     ap.add_argument("--mail", type=Path)
+    ap.add_argument("--canned", type=Path)
     x = ap.parse_args()
     if x.mail:
         x.mail.mkdir(parents=True, exist_ok=True)
-    s = start(x.port, x.mail)
+    s = start(x.port, x.mail, canned=x.canned)
     print(f"stand-in plaza on http://127.0.0.1:{s.server_port}/v1  keys: {', '.join(GROUPS)}", flush=True)
     threading.Event().wait()

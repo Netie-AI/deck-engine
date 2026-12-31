@@ -10,8 +10,9 @@ which of them answer right now, and which one does which job.
   answered: max spends about ten times the quota. Hard corrections and pictures take it only when no cheaper model fits.
 - A choice the person made by hand stays as long as that model still exists. Only a gone model is replaced,
   and the result says so.
-- A pasted key needs no label: `add_keys` asks the plaza with it, reads its group off the public price list and saves it
-  in a free place. A key that is refused is not saved, and a saved key that still works is never written over by it.
+- A new key is tried before it is saved (`add_keys`). Its group on the public price list says where it belongs, also when it
+  was put into another box. A key that is refused is not saved, and a saved key that still works is replaced only by one
+  typed into its own box.
 Keys stay in the private env file (connections.set_key); this module returns model names, times and key slots only.
 """
 from __future__ import annotations
@@ -33,6 +34,7 @@ log = logging.getLogger("deck-studio")
 # In the order they are used: max spends about ten times the quota of default, so it comes last.
 SLOTS = dict(zip(("free", "def", "", "max"), provider.CHEAP_FIRST))
 SLOT_OF = {v: k or "key" for k, v in SLOTS.items()}
+NAME_OF = {v: k for k, v in SLOT_OF.items()}
 MAX = SLOTS["max"]
 GROUPS = {"free": "free", "default": "def", "def": "def", "max": "max"}      # the plaza's name of a group -> the place of its key
 # What can go wrong, in words a person can act on: code -> (Chinese, English). The page shows the one in its language.
@@ -46,7 +48,7 @@ WHY = {
     "login": ("收到的是登录页，不是模型名单。请先在浏览器里登录公司网络，再试一次。", "A sign-in page came back, not the list of models. Sign in to the company network in the browser, then try again."),
     "busy": ("现在用的人太多，或者这个 key 的额度暂时用完了。过几分钟再试一次。", "Too many people are using the models, or this key is at its limit for now. Try again in a few minutes."),
     "silent": ("找到了模型，但现在没有一个回答。过几分钟再试一次；一直这样，就到模型广场新建一个 key，分组选 default。", "Models were found, but none of them answers now. Try again in a few minutes. If it stays like this, make a new key on the model plaza, group default."),
-    "full": ("这个 key 没有存：放它的地方已经有一个能用的 key。要换掉旧的，请打开「我有不止一个 key」，填在对应的格子里。", "This key was not saved: a working key already has its place. To replace that one, open \"I have more than one key\" and type over it."),
+    "full": ("这个 key 没有存：它那一格已经有一个能用的 key。要换掉旧的，就把新的粘进那一格。", "This key was not saved: its box already holds a working key. To replace that one, paste the new key into that box."),
 }
 # Order of trust for each job, best first; a model no line names comes after them, fastest first. An opinion, not a
 # measurement: the probe decides who is up, the figure guard and the critic judge what they write.
@@ -195,39 +197,56 @@ def read_keys(text: str) -> list[str]:
 
 
 def add_keys(env_file: Path, base: str, proxy: bool, paste: str = "", typed: dict[str, str] | None = None) -> list[dict]:
-    """Try each new plaza key, then save it: a labelled one in its own place, a pasted one where its group belongs (the public
-    price list), else in the first free place of key, def, free. Only a key the plaza refuses gives up its place.
-    [{code, slot, group}] per new key: code "" saved, "same" already here, "new" took the place of a refused one, or a name in WHY
-    with its words."""
+    """Try each new plaza key, then save it. `typed`: box -> key. The box is the person's word; the group on the public price list
+    is the plaza's, and wins. `paste`, and what else stands in one box, are keys without a box.
+    [{code, slot, group, box}] per new key: slot is where it went, code "" saved, "same" already there, "new" took the place of a
+    refused one, or a name in WHY with its words."""
     if set(typed or {}) - set(SLOTS):
         raise connections.ConfigError("the plaza keys are max, def and free")
-    new = [(s, k.strip()) for s, k in (typed or {}).items() if k.strip()] + [(None, k) for k in read_keys(paste)]
-    if not new:
-        return [{**why("text"), "slot": "", "group": ""}] if paste.strip() else []
+    out, new = [], {}
+    for box, text in [*(typed or {}).items(), (None, paste)]:
+        got = read_keys(text)
+        if text.strip() and not got:
+            out.append({**why("text"), "slot": box or "", "group": "", "box": box})
+        for n, k in enumerate(got):
+            if k in new:
+                out.append({"code": "same", "slot": new[k] or "", "group": "", "box": box})
+            else:
+                new[k] = box if n == 0 else None
     with ThreadPoolExecutor(4) as pool:
-        lists = list(pool.map(lambda sk: listing(base, sk[1], proxy), new))
-    groups = price_list(base, proxy)[1] if any(rows for rows, _c in lists) else {}
-    out = []
-    for (slot, key), (rows, code) in zip(new, lists):
-        group = group_of([m["id"] for m in rows], groups)
-        if not code and slot is None:
-            slot, code = _place(key, group, base, proxy)
-        if code in ("", "new"):
-            connections.set_env(env_file, SLOTS[slot], key)
-        out.append({**(why(code) if code in WHY else {"code": code}), "slot": slot or "", "group": group})
+        lists = dict(zip(new, pool.map(lambda k: listing(base, k, proxy), new)))
+    groups = price_list(base, proxy)[1] if any(rows for rows, _c in lists.values()) else {}
+    group = {k: group_of([m["id"] for m in rows], groups) for k, (rows, _c) in lists.items()}
+    fresh: set[str] = set()
+    # a key in its own box first: one that belongs elsewhere must not push it out
+    for key in sorted(new, key=lambda k: (new[k] is None, bool(group[k]) and new[k] != group[k])):
+        slot, code = new[key], lists[key][1]
+        if not code:
+            was = next((s for s, n in SLOTS.items() if os.environ.get(n) == key), None)
+            slot, code = _place(key, slot, group[key], was, fresh, base, proxy)
+            if code in ("", "new"):
+                connections.set_env(env_file, SLOTS[slot], key)
+                if was is not None:                     # it moved: one key stands in one place
+                    connections.set_env(env_file, SLOTS[was], "")
+            if code != "full":
+                fresh.add(slot)
+        out.append({**(why(code) if code in WHY else {"code": code}), "slot": slot or "", "group": group[key], "box": new[key]})
     return out
 
 
-def _place(key: str, group: str, base: str, proxy: bool) -> tuple[str, str]:
-    for s, n in SLOTS.items():
-        if os.environ.get(n) == key:
-            return s, "same"
-    want = list(dict.fromkeys([group or "", *(() if group == "max" else ("", "def", "free"))]))
+def _place(key: str, box: str | None, group: str, was: str | None, fresh: set[str], base: str, proxy: bool) -> tuple[str, str]:
+    """Where a key goes. Only a key of the free group, or one the person calls free, goes to free: media work spends that one unasked."""
+    goal = group or box
+    if was is not None and goal in (None, was):
+        return was, "same"
+    if goal is not None and goal == box and goal not in fresh:
+        return goal, ""                                 # typed into its own box: that is a wish to replace what is there
+    want = ["max"] if goal == "max" else list(dict.fromkeys([goal, ""] if goal else ["", "def"]))
     for s in want:
-        if not os.environ.get(SLOTS[s]):
-            return s, ""
+        if os.environ.get(SLOTS[s], key) in ("", key):
+            return s, "same" if s == was else ""
     for s in want:
-        if listing(base, os.environ[SLOTS[s]], proxy)[1] == "key":
+        if s not in fresh and listing(base, os.environ[SLOTS[s]], proxy)[1] == "key":
             return s, "new"
     return want[0], "full"
 
@@ -305,8 +324,16 @@ def _discover(store: Path, kind: str, base: str | None, proxy: bool | None, prob
         with ThreadPoolExecutor(3) as pool:         # gentle: a shared plaza
             said = dict(zip(chat, pool.map(one, chat)))
         up = [i for i in chat if said[i][0]]
+        for k in keys if kind == "ascend" and len(keys) > 1 else ():      # each key by itself: a list says nothing about a limit that is used up
+            mine = order("fast", [i for i in up if NAME_OF[k["slot"]] in reach[i]], {})
+            if mine and not k["why"]:
+                ok, reason, _ms = _chat(base, [NAME_OF[k["slot"]]], proxy, mine[0], "Reply with the word ok.", timeout)
+                k["why"] = None if ok else why("busy" if reason == "busy" else "silent", kind)
+                k["error"] = "" if ok else k["why"]["en"]
         if not up:
             w = why("empty" if not chat else "busy" if all(said[i][1] == "busy" for i in chat) else "silent", kind)
+            for k in keys:
+                k["why"] = k["why"] or w
             return {"ok": False, "kind": kind, "base": base, "keys": keys, "models": _rows(models, types, reach, said, sees, dear), "why": w, "error": w["en"]}
         NOW.update(stage="see")
         n, pic = _number_picture()
@@ -333,7 +360,7 @@ def _discover(store: Path, kind: str, base: str | None, proxy: bool | None, prob
     kept = {m["id"] for m in entry["models"]}
     rows = _rows(models, types, reach, said, sees, dear)
     auto = {"reach": {i: r for i, r in reach.items() if i in kept and any(r)}, "routes": routes, "checked": int(time.time()),
-            "picked": "hand" if by_hand else "auto", "found": rows}
+            "picked": "hand" if by_hand else "auto", "found": rows, "tried": keys}
     connections.save(store, kind, [entry], auto={kind: auto})
     return {"ok": True, "kind": kind, "base": base, "keys": keys, "model": main, "vision": vision, "fallback": fallback, "routes": routes,
             "changed": changed, "models": rows}

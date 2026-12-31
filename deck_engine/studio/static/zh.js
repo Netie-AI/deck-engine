@@ -1459,7 +1459,7 @@ const T = {
   "A sign-in page came back, not the list of models. Sign in to the company network in the browser, then try again.": "收到的是登录页，不是模型名单。请先在浏览器里登录公司网络，再试一次。",
   "Too many people are using the models, or this key is at its limit for now. Try again in a few minutes.": "现在用的人太多，或者这个 key 的额度暂时用完了。过几分钟再试一次。",
   "Models were found, but none of them answers now. Try again in a few minutes. If it stays like this, make a new key on the model plaza, group default.": "找到了模型，但现在没有一个回答。过几分钟再试一次；一直这样，就到模型广场新建一个 key，分组选 default。",
-  "This key was not saved: a working key already has its place. To replace that one, open \"I have more than one key\" and type over it.": "这个 key 没有存：放它的地方已经有一个能用的 key。要换掉旧的，请打开「我有不止一个 key」，填在对应的格子里。",
+  "This key was not saved: its box already holds a working key. To replace that one, paste the new key into that box.": "这个 key 没有存：它那一格已经有一个能用的 key。要换掉旧的，就把新的粘进那一格。",
   "the model did not return a document": "模型没有返回文档",
   "the model did not return a JSON object": "模型返回的内容格式不对",
   "the model returned an outline with no slides": "模型返回的大纲里没有页面",
