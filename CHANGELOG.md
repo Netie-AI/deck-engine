@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- One key is enough: paste it on the home page (or several at once) and the models are found, tried and given jobs while you watch. The group of a
+  key is read off the plaza's price list; a refused key is not saved and never replaces a working one; every trouble says what to do, in both
+  languages. A model only the max key opens no longer becomes the writer, the fast or a stand-in model while a cheaper key has one that answers;
+  keys in the env file that were never looked at are spent cheapest first; a key that was passed over is named in `fallback_from`.
+  The start window says which model writes, or to paste the Ascend key on the page.
 - North-star gaps: MCP can create a deck and add a page (`deck_create`, `deck_add_page`, harness `create` / `add_page`); N decks at once with same-style reseed (`studio/many.py`, `variants --mode reseed|styles`, studio setting Make N decks); add an external model by pasting base URL and key (`POST /api/providers/external`); Ascend is the default when no provider is named. Audit: `docs/NORTHSTAR_GAPS.md`.
 - Deck Studio `/deck/` serves Inter from this machine, so window `load` does not wait on Google Fonts.
 - Format preview pictures start after window `load`, so a cold preview render cannot hold `/deck/` open.

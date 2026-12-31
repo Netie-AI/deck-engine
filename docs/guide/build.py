@@ -38,7 +38,7 @@ def case_en(n, title, files, say, answers, then, name, note, width=1.0):
 
 ZH = [
     H1("一分钟上手"),
-    L("打开 Deck Studio。第一次先点左下角的「还没连模型」，填昇腾模型广场的 key，点「连接并测试」。", "把资料拖进输入框。Word、Excel、PPT、PDF、照片、邮件、压缩包都可以，一次放多少份都行。", "用自己的话打一句要做什么，按发送。写得随便也没关系。", "看一眼它理解得对不对，点「开始做」。问题可以不答。", "做好后点「看和改」，点图形换样式，或者打字说哪里要改，然后下载。"),
+    L("打开 Deck Studio。第一次先把昇腾模型广场的 key 粘进首页的「连接昇腾模型」，等到「已连上」。", "把资料拖进输入框。Word、Excel、PPT、PDF、照片、邮件、压缩包都可以，一次放多少份都行。", "用自己的话打一句要做什么，按发送。写得随便也没关系。", "看一眼它理解得对不对，点「开始做」。问题可以不答。", "做好后点「看和改」，点图形换样式，或者打字说哪里要改，然后下载。"),
     pic("play/home-zh.jpg", "首页。只有一个输入框，下面的示例点一下就能试"),
     C("不会写要求也没关系", "先点一个示例，按发送，走一遍就会了。示例里的公司、人和数字都是编的。"),
     H1("一句话怎么说"),
@@ -105,13 +105,13 @@ ZH = [
     P("技能说明一类文件怎么做：讲哪几页、要问什么、有哪些规矩。自带十九个，可以改成你们团队的做法，也可以用一句话教一个新的，或者从文件、网址装一个。"),
     pic("play/skills-zh.jpg", "技能页。都是文字，看得懂，改得了", .85),
     P("连接用来拿资料：本机文件夹、内部接口、网页、公司提供的 MCP 服务。只读取，不会往里面写，每次拿什么都由你点。"),
-    pic("play/connect-zh.jpg", "连接页。上面是写内容用的模型，下面是拿资料的地方", .85),
+    pic("play/connect-zh.jpg", "连接页。上面粘贴 key，下面「更多」里是拿资料的地方", .85),
     H1("哪些事它不会做"),
     L("==不编数字==。每个数字要在资料里找得到，或者由系统用资料里的数字算出来并写明算式。找不到就去掉，并告诉你。", "==不替你拍板==。说法不一致、没有定的事会列出来，等你回一句。", "==不发到外面==。资料、文件和记忆都在你自己的电脑上，只有写内容时会把需要的文字发给你选的模型。"),
     C("公司内容只用昇腾模型", "连接页里还有其他模型，那是给非公司内容用的。key 每人用自己的，不要发给别人，也不要写进资料里。"),
     H1("常见问题"),
     table("遇到问题先看这里", ["现象", "怎么办"], [
-        ["左下角显示没有连上模型", "点左下角那一行，重新填 key，点「连接并测试」。不通多半是没有连公司网络"],
+        ["左下角显示没有连上模型", "点左下角那一行，再粘一次 key。不通多半是没有连公司网络，卡片上会写原因"],
         ["页面太空或太满", "说「第几页太空，加上……」或「第几页太满，拆成两页」"],
         ["图形不喜欢", "点那个图，右边选一种；想整份都换就说「换个样子」"],
         ["数字不对", "点开结果卡的「过程」看它从哪里来的。资料里就是错的，改资料再做一次"],
@@ -121,7 +121,7 @@ ZH = [
 
 EN = [
     H1("Start in one minute"),
-    L("Open Deck Studio. The first time, click the model line at the bottom left, paste your Ascend Model Plaza key and press Connect and test.", "Drop your papers into the box: Word, Excel, PowerPoint, PDF, photos, mails or a zip, as many as you have.", "Type one line in your own words and press send. Clumsy is fine.", "Check what it understood and press Make it. You may skip the questions.", "Open View and change, click a visual to swap it or type what to change, then download."),
+    L("Open Deck Studio. The first time, paste your Ascend model plaza key into Connect the Ascend models on the home page and wait for Connected.", "Drop your papers into the box: Word, Excel, PowerPoint, PDF, photos, mails or a zip, as many as you have.", "Type one line in your own words and press send. Clumsy is fine.", "Check what it understood and press Make it. You may skip the questions.", "Open View and change, click a visual to swap it or type what to change, then download."),
     pic("play/home-en.jpg", "The front page: one box, and examples ready to try"),
     C("No idea what to type?", "Click an example and press send. Every company, person and figure in the examples is invented."),
     H1("What to type"),
@@ -176,7 +176,7 @@ EN = [
 
 DEMO_ZH = [
     H1("演示前 30 分钟"),
-    L("连好公司网络，打开 Deck Studio，在「连接」里点「连接并测试」，看到「已连上」。", "把例 3（帮我做dtrb）从头到尾走一遍，留在页面上备用。", "把演示包里「成品」文件夹打开放在旁边。网络或模型出问题时直接打开成品讲。", "关掉其他窗口和通知，浏览器放大到 110%。"),
+    L("连好公司网络，打开 Deck Studio，在「连接」里点「再找一次」，看到「已连上」。", "把例 3（帮我做dtrb）从头到尾走一遍，留在页面上备用。", "把演示包里「成品」文件夹打开放在旁边。网络或模型出问题时直接打开成品讲。", "关掉其他窗口和通知，浏览器放大到 110%。"),
     C("时间要先量一次", "截图里的用时是用测试模型量的（一份 5 到 12 页的胶片大约 1 到 2 分钟）。昇腾模型要多久，请在彩排时记下来，再决定现场做几份。"),
     H1("十分钟怎么讲"),
     table("演示流程", ["时间", "做什么", "打的字", "说什么"], [
@@ -206,7 +206,7 @@ DEMO_ZH = [
 
 DEMO_EN = [
     H1("Thirty minutes before"),
-    L("Join the company network, open Deck Studio, press Connect and test, wait for Connected.", "Run example 3 (帮我做dtrb) once from start to end and keep the page open.", "Open the folder with finished files next to it. If the network or the model fails, present from there."),
+    L("Join the company network, open Deck Studio, press Look again under Connections, wait for Connected.", "Run example 3 (帮我做dtrb) once from start to end and keep the page open.", "Open the folder with finished files next to it. If the network or the model fails, present from there."),
     C("Measure once", "The times in the pictures were taken with a test model (1 to 2 minutes for 5 to 12 pages). Note the Ascend time in your rehearsal and decide how many files to make live."),
     H1("Ten minutes"),
     table("Run sheet", ["Time", "Do", "Type", "Say"], [

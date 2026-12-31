@@ -17,6 +17,12 @@ and a menu for language and look. Under 900 px the side is a drawer behind one b
 - The Deck, Doc and App editors were written in English. `static/zh.js` holds their labels in Chinese; only a whole label is replaced,
   never somebody's content. A label without a line there stays English.
 
+## The first minute: one key
+
+While no model is connected the home page shows `static/connect.js` `keyCard()`, the same card as the top of `/#/connect`: one box, a paste starts it.
+It shows the search (`GET /api/providers/progress`, card of live.js), then who writes, corrects and reads pictures, and lets the person choose the
+writer (`POST /api/providers/{kind}/pick`). The words for each trouble are `autoconnect.WHY`, Chinese and English. Everything else on that page is under More.
+
 ## How things hang together
 
 | Thing | What it is | Where it is kept |

@@ -66,6 +66,8 @@ DIRECT = {
                "keys": ("DECK_STUDIO_LLM_KEY",), "model": "", "cap": 16384,
                "fallback": (), "vision": "", "proxy": True},
 }
+# The person's own plaza keys in the order they are spent: max costs about ten times the quota of default, so it is last.
+CHEAP_FIRST = ("ASCEND_API_FREE", "ASCEND_API_DEF", "ASCEND_API_KEY", "ASCEND_API_MAX")
 RETRY_STATUS = (408, 429, 500, 502, 503, 504)
 RETRY_WORDS = ("channel", "\u6e20\u9053", "model_not_found", "does not exist", "overloaded", "busy")
 OFFLINE = ("none", "mock")
@@ -237,13 +239,16 @@ def available() -> bool:
     return False
 
 
+ASCEND_MISSING = ("no Ascend key yet: open Deck Studio, click the model line at the bottom left and paste your key "
+                  "(from https://models.ascend.huawei.com/dashboard, W3 login)")
+
+
 def missing_message() -> str:
     n = which()
     if n == "cursor":
         return "no Cursor key: set CURSOR_API_KEY in the environment that starts the studio"
     if n == "ascend":
-        return ("no Ascend Model Plaza key: create one at models.ascend.huawei.com (W3 login), put "
-                "ASCEND_API_MAX, ASCEND_API_DEF or ASCEND_API_FREE in ~/.deck-studio/.env and restart the studio")
+        return ASCEND_MISSING
     if n == "deepseek":
         return "no DeepSeek key: set DEEPSEEK_API_KEY in ~/.deck-studio/.env and restart the studio"
     if n == "qwen":
@@ -259,9 +264,7 @@ def missing_message() -> str:
     if n != "openvault":
         return (f"unknown {PROVIDER_ENV} '{n[:40]}': use one of {', '.join(NAMES)} "
                 "(Cursor is DECK_STUDIO_CURSOR=1)")
-    return ("no Ascend Model Plaza key: create one at models.ascend.huawei.com (W3 login), put "
-            "ASCEND_API_MAX, ASCEND_API_DEF or ASCEND_API_FREE in ~/.deck-studio/.env and restart the studio. "
-            "OpenVault: OPENVAULT_KEY. External model: paste a base URL and key. "
+    return (ASCEND_MISSING + ". OpenVault: OPENVAULT_KEY. External model: paste a base URL and key. "
             "Cursor: DECK_STUDIO_CURSOR=1 with CURSOR_API_KEY")
 
 
@@ -455,7 +458,8 @@ def _mock_post(body: dict, turn: int, used: list[str]) -> dict:
 
 def keys_for(model: str, default: str | None) -> list[str | None]:
     """Names of the keys to try for a model, in order: those that list it (DECK_STUDIO_KEY_REACH, found by
-    autoconnect.py), else the one key of the provider. A tier the person pinned is the only one used."""
+    autoconnect.py), else every plaza key that is set, the cheapest first, else the one key of the provider.
+    A tier the person pinned is the only one used."""
     if which() == "ascend" and _ASCEND_TIER.get((os.environ.get("ASCEND_API_TIER") or "").strip().upper()):
         return [default]
     try:
@@ -463,14 +467,17 @@ def keys_for(model: str, default: str | None) -> list[str | None]:
     except (ValueError, AttributeError):
         names = []
     allowed = DIRECT[which()]["keys"] if which() in DIRECT else ()
-    return [n for n in names if n in allowed and os.environ.get(n)] or [default]
+    found = [n for n in names if n in allowed and os.environ.get(n)]
+    if not found and which() == "ascend":
+        found = [n for n in CHEAP_FIRST if os.environ.get(n)]
+    return found or [default]
 
 
 def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: list[str], trust_env: bool, key_name: str | None = None) -> dict:
     """POST with body["model"]; on a retryable failure move down the chain (sticky: later turns keep the model
     that answered). The first model gets one retry first, since the plaza fails intermittently. A person with more
     than one key: every key that lists the model is tried before the model is given up, and a refused key is not
-    used again in this call."""
+    used again in this call. A key that was passed over is named in `fell`, also when the next one answers."""
     start = chain.index(body["model"]) if body["model"] in chain else 0
     last: ProviderError | None = None
     dead: set[str | None] = set()
@@ -479,18 +486,24 @@ def _post_chain(url: str, headers: dict, body: dict, chain: list[str], fell: lis
         keys = [k for k in keys_for(chain[i], key_name) if k not in dead]
         if not keys:
             continue
+        passed: list[str] = []
         for n, k in enumerate(keys):
             head = {**headers, "Authorization": f"Bearer {os.environ[k]}"} if k and os.environ.get(k) else headers
             for attempt in range(2 if i == start and n == 0 else 1):
                 try:
-                    return _post(url, head, body, trust_env)
+                    data = _post(url, head, body, trust_env)
+                    fell.extend(p for p in passed if p not in fell)
+                    return data
                 except ProviderError as e:
-                    last = e
+                    last, more = e, n + 1 < len(keys)
                     if e.status in (401, 402, 403):
                         dead.add(k)
                         break
+                    if more and e.status in (404, 429):         # this key has no such model, or is at its limit: the next key, at once
+                        break
                     if not e.retryable:
                         raise
+            passed.append(f"{(k or 'the').removeprefix('ASCEND_API_').lower()} key: {last}")
         if last and last.status in (401, 402, 403) and not any(set(keys_for(m, key_name)) - dead for m in chain[i + 1:]):
             raise last                      # no key left that may work: say what the provider said
         fell.append(f"{chain[i]}: {last}")
@@ -516,10 +529,11 @@ def see(prompt: str, images: list[str], *, system: str = "", max_tokens: int = 4
     content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
     msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}]
     body = {"model": cfg["vision"], "messages": msgs, "max_tokens": min(int(max_tokens), cfg["cap"])}
-    data = _post_chain(cfg["base"] + "/chat/completions", headers, body, [cfg["vision"]], [], cfg["proxy"], cfg["key_name"])
+    fell: list[str] = []
+    data = _post_chain(cfg["base"] + "/chat/completions", headers, body, [cfg["vision"]], fell, cfg["proxy"], cfg["key_name"])
     total = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0}
     _add_usage(total, data)
-    return _drop_thinking(_text_of(data)), {"model": cfg["vision"], "provider": which(), **total}
+    return _drop_thinking(_text_of(data)), {"model": cfg["vision"], "provider": which(), **total, **({"fallback_from": fell} if fell else {})}
 
 
 def _with_schema_note(messages: list[dict], schema: dict) -> list[dict]:

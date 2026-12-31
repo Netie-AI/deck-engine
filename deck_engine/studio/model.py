@@ -170,6 +170,14 @@ def info(settings: dict | None = None) -> dict:
             "llm_model": provider.direct_model() if available() else None}
 
 
+def start_line() -> str:
+    """The model in one line for the window that starts the studio: who writes, or what to do."""
+    i = info()
+    if i["available"]:
+        return "model: " + " · ".join(x for x in (i["provider_label"], i["llm_model"]) if x)
+    return "no model yet: paste your Ascend key on the page" if i["provider"] == "ascend" else f"no model: {provider.missing_message()}"
+
+
 def ask(system: str, user, *, model: str | None = None, effort: str | None = None, max_tokens: int = 64000,
         progress=None, schema: dict | None = None, tools: list[dict] | None = None, run_tool=None, on_tool=None,
         max_turns: int = 6) -> tuple[str, dict]:
