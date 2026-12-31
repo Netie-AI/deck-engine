@@ -41,7 +41,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import jsonfix, photos, provider
+from . import jsonfix, photos, provider, spend
 
 MOMENTS = {
     "cover": "first page of a deck",
@@ -351,7 +351,7 @@ def dissect(kb: Path, state: Path, mask: Masker, log=print, workers: int = 3, si
             return []
         return [(t, o.get(str(k + 1)) or {}) for k, t in enumerate(part)]
     n = 0
-    with cf.ThreadPoolExecutor(workers) as ex:
+    with spend.Pool(workers) as ex:
         for got in ex.map(one, parts):
             for t, r in got:
                 if not r:
@@ -1558,7 +1558,7 @@ def build(brief: dict, kb: Path, state: Path, out: Path, pages: list[dict], ledg
         return res
     for f in (out / "_slides").glob("*.json"):
         taken.add(json.loads(f.read_text("utf-8")).get("ref"))
-    with cf.ThreadPoolExecutor(workers) as ex:
+    with spend.Pool(workers) as ex:
         futs = [ex.submit(one, i, s) for i, s in enumerate(plan)]
         res = [f.result() for f in futs]
     good = [r for r in res if r.get("slide")]
@@ -1642,7 +1642,7 @@ def main(argv=None) -> int:
         except Exception as e:
             log(f"[{b['id']}] FAILED {type(e).__name__}: {str(e)[:300]}")
             return {"id": b["id"], "error": f"{type(e).__name__}: {e}"}
-    with cf.ThreadPoolExecutor(a.jobs) as ex:
+    with spend.Pool(a.jobs) as ex:
         done = list(ex.map(one, briefs))
     refs = [p["ref"] for d in done for p in d.get("picks") or [] if p.get("ref")]
     summary = {"decks": done, "slides": len(refs), "different_pages": len(set(refs)), "model": dict(USE)}

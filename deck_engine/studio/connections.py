@@ -38,7 +38,7 @@ URL = re.compile(r"^https?://[^\s'\"<>]{3,300}$")
 SET_BY_PAGE = ("DECK_STUDIO_PROVIDER", "DECK_STUDIO_LLM_BASE_URL", "DECK_STUDIO_LLM_MODEL", "DECK_STUDIO_LLM_MAX_TOKENS",
                "DECK_STUDIO_LLM_FALLBACK", "DECK_STUDIO_LLM_VISION_MODEL", "DECK_STUDIO_LLM_PROXY", "ASCEND_API_TIER",
                "DECK_STUDIO_KEY_REACH", "DECK_STUDIO_ROUTE_FAST", "DECK_STUDIO_ROUTE_STRONG", "DECK_STUDIO_ROUTE_VISION")
-AUTO = ("reach", "routes", "checked", "picked", "found")      # what autoconnect.py found; never sent by the page
+AUTO = ("reach", "routes", "checked", "picked", "found", "tried")      # what autoconnect.py found; never sent by the page
 
 
 class ConfigError(ValueError):
@@ -351,7 +351,7 @@ def public(store: Path) -> dict:
         k = KINDS[p["kind"]]
         out.append({**p, "label": k["label"], "note": k["note"], "key_name": k["key"], "key_set": key_set(p["kind"]),
                     "default_base": provider.DIRECT[p["kind"]]["base"],
-                    **({"slots": {s: bool(os.environ.get(f"ASCEND_API_{s.upper()}")) for s in ("max", "def", "free")}} if p["kind"] == "ascend" else {})})
+                    **({"slots": {s: bool(os.environ.get(f"ASCEND_API_{s.upper()}")) for s in ("max", "def", "free", "key")}} if p["kind"] == "ascend" else {})})
     return {"active": cfg["active"], "providers": out, "env_file": str(_env_file()),
             "using": provider.which(), "available": provider.available()}
 

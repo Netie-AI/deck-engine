@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Body, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
 from . import EditError, go, open_file, path, recent, state, step, view
@@ -49,11 +49,14 @@ def build(store: Callable[[], Path], static: Path) -> APIRouter:
         return {"files": recent(store()), "kinds": {k.name: list(k.exts) for k in KINDS.values()}}
 
     @r.post("/api/edit")
-    async def upload(file: UploadFile = File(...)):
-        blob = await file.read(MOST + 1)
-        if len(blob) > MOST:
-            raise HTTPException(413, {"error": "文件超过 120 MB | The file is larger than 120 MB"})
-        return say(lambda: state(open_file(store(), file.filename or "file", blob)))
+    async def upload(request: Request, filename: str = "file"):
+        """The raw file with ?filename=, as everywhere in the studio: a form would need another package in the exe."""
+        blob = bytearray()
+        async for chunk in request.stream():
+            blob += chunk
+            if len(blob) > MOST:
+                raise HTTPException(413, {"error": "文件超过 120 MB | The file is larger than 120 MB"})
+        return say(lambda: state(open_file(store(), filename, bytes(blob))))
 
     @r.post("/api/edit/run")
     def from_run(x: dict = Body(...)):

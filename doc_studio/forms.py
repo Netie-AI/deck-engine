@@ -16,7 +16,8 @@ import io
 import json
 import re
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+
+from deck_engine.studio import spend
 
 from . import like
 
@@ -327,7 +328,7 @@ def write(form: str, files: list[tuple[str, str]], request: str, ask, lang: str 
         material += f"\n\nThe last version of the form:\n{json.dumps(last, ensure_ascii=False)}\n\nWhat has to change:\n{wish}\n\n" \
                     f'Add "changes" to your answer: the ids of only those sections the wish is about ({", ".join(["title", "info", *(x["id"] for x in f["sections"])])}). Give these sections complete; leave the others empty, they are kept as they are.'
     log("读资料，写内容" if lang == "zh" else "reading and writing")
-    with ThreadPoolExecutor(2) as ex:                       # two readers at once: one writes the form, one only collects
+    with spend.Pool(2) as ex:                       # two readers at once: one writes the form, one only collects
         collect = ex.submit(_harvest, form, lines, ask)
         got = ask(system, material, "changes" if last and wish else "info")
         items = collect.result()
