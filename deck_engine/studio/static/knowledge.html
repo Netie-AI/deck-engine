@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知识 · Deck Studio</title>
+<script>try { const t = localStorage.getItem("ds-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/static/studio.css">
+<link rel="stylesheet" href="/static/knowledge.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side"><a class="brand" href="/"><span class="brand-mark"></span><b>Deck Studio</b></a><nav class="engines"></nav><div style="flex:1"></div></aside>
+  <main class="main" id="main"><div class="kw"><header id="top"></header><div id="jobs" aria-live="polite"></div><div id="page"></div></div></main>
+</div>
+<input type="file" id="pick" multiple hidden>
+<script src="/static/live.js"></script>
+<script src="/static/shell.js"></script>
+<script src="/static/knowflow.js"></script>
+<script src="/static/knowledge.js"></script>
+</body>
+</html>

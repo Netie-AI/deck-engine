@@ -405,8 +405,9 @@ def _texts(d: Path, p: dict) -> list[tuple[str, str]]:
     return [x for x in out if x[1].strip()]
 
 
-def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None, *, skip=()) -> dict:
-    """known: lines of memory for the writer. more: kept in run.json with the run. skip: file ids left out of this make."""
+def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", more: dict | None = None, *, skip=(), how: dict | None = None) -> dict:
+    """known: lines of memory for the writer. more: kept in run.json with the run. skip: file ids left out of this make.
+    how: what the knowledge shelf gives to this request (know/use.py), its facts beside those of the papers."""
     d, sd = _dir(store, "projects", pid), _dir(store, "samples", x.sample)
     s, t0, record = _read(sd / "sample.json", {}), time.time(), []
     p = _read(d / "project.json", {})
@@ -418,12 +419,21 @@ def make(store: Path, pid: str, x: Make, log=lambda m: None, known: str = "", mo
     if PP.fits(blob, papers, x.request, s.get("kind") or ""):
         return PP.into_same(store, pid, x, d, sd, s, p, blob, papers, t0, log, known, more)
     ask = _asker(record, log)
-    facts = read_facts(store, pid, log, record, skip=skip)
+    from .know import use as KU
+    try:
+        facts = read_facts(store, pid, log, record, skip=skip)
+    except SameError:
+        if not how:
+            raise
+        facts = []                                  # the process alone is the content
     files = _texts(d, p)
+    if how:
+        facts = facts + how["facts"]
+        files = files + [KU.text(how)] if s["kind"] == "doc" else files
     from . import same_form as SF
     from . import same_learn as L
     x = x.model_copy(update={"lang": SF.lang_of("\n".join(t for _, t in files), x.request)})
-    want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
+    want = x.request.strip() + (f"\nAbout: {p['about']}" if p.get("about") else "") + (f"\nKnown about the person and the project:\n{known}" if known else "") + (f"\n{KU.RULE[x.lang]}" if how else "") + ("\nWhat the person wants in every file of this format:\n" + "\n".join(f"- {r}" for r in s["rules"]) if s.get("rules") else "")
     mine = pics = []
     if s["kind"] != "sheet":
         mine = [q for q in p["pictures"] if q["use"] and not any(f["id"] == q["file"] and f.get("role") == "sample" for f in p["files"])][:40]
