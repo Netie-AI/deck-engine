@@ -5,7 +5,7 @@
 .im-t svg{width:20px;height:20px}
 .im-t:hover{background:var(--sunk);color:var(--ink)}
 .im-t[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
-.im-t.ai{grid-column:1/-1;margin-top:8px;height:44px;grid-auto-flow:column;gap:8px;border:1px solid var(--accent-line);color:var(--accent);font-size:13px;font-weight:500}
+.im-t.ai{grid-column:1/-1;margin-top:8px;height:44px;grid-auto-flow:column;justify-content:center;gap:8px;border:1px solid var(--accent-line);color:var(--accent);font-size:13px;font-weight:500}
 .im-opt{display:flex;align-items:center;gap:4px;min-height:46px;padding:5px 12px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin;white-space:nowrap}
 .im-opt>*{flex:none}
 .im-opt .lab{color:var(--ink-3);font-size:13px;padding:0 4px}

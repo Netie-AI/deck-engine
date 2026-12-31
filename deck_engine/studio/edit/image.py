@@ -15,6 +15,7 @@ import re
 import secrets
 import warnings
 from collections import OrderedDict
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Body, HTTPException, Request
@@ -26,7 +27,7 @@ from . import image_draw as D
 from . import path as path_of
 
 EXTS = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"]
-READS = ["PNG", "JPEG", "WEBP", "BMP", "GIF", "TIFF", "MPO"]            # nothing else is tried, whatever the ending says (no PSD, EPS, PDF)
+READS = ["PNG", "JPEG", "WEBP", "BMP", "GIF", "TIFF"]            # nothing else is tried, whatever the ending says (no PSD, EPS, PDF); MPO of a phone comes in as JPEG
 try:                                                                     # pictures of an iPhone
     import pillow_heif
     pillow_heif.register_heif_opener()
@@ -124,11 +125,17 @@ def read(path: Path) -> dict:
     """The list of a version; for the original an empty one."""
     if path.suffix == ".json":
         return json.loads(path.read_text("utf-8"))
-    with guard(path) as im:
-        w, h = im.size
-        if im.getexif().get(274) in (5, 6, 7, 8):
-            w, h = h, w
-    return fresh(w, h)
+    return fresh(*facts(path)["size"])
+
+
+@lru_cache(64)
+def facts(f: Path) -> dict:
+    """Size, kind and what the camera wrote into an original (only whether, never where). Kept: a PNG has to be unpacked to its end for it."""
+    with guard(f) as im:
+        e, (w, h) = im.getexif(), im.size
+        place, camera = bool(e.get_ifd(0x8825)), bool(e.get(271) or e.get(272) or e.get(306) or e.get_ifd(0x8769))
+        return {"size": (h, w) if e.get(274) in (5, 6, 7, 8) else (w, h), "place": place, "camera": camera, "format": im.format, "bytes": f.stat().st_size,
+                "noted": place or camera or bool({"exif", "xmp", "comment", "photoshop", "XML:com.adobe.xmp", "Comment"} & set(im.info))}
 
 
 def _num(v, lo, hi, what="") -> float:
@@ -196,11 +203,11 @@ def layer(q: dict, s: dict, d: Path | None = None) -> dict:
     return r
 
 
-def _held(s: dict, crop) -> bool:
+def _held(s: dict, crop, slack: float = .5) -> bool:
     """Is every corner of the cut inside the picture?"""
     m = D.inv(D.frame_of(s["w"], s["h"], s["flip"], s["turn"], s["angle"]))
     x, y, w, h = crop
-    return all(-.6 <= a <= s["w"] + .6 and -.6 <= b <= s["h"] + .6 for a, b in (D.at(m, *p) for p in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))))
+    return all(-slack <= a <= s["w"] + slack and -slack <= b <= s["h"] + slack for a, b in (D.at(m, *p) for p in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))))
 
 
 def fit_crop(s: dict, crop) -> list[float]:
@@ -374,23 +381,12 @@ def apply(path: Path, x: dict) -> tuple[bytes, str]:
     return json.dumps(s, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), said
 
 
-def told(im: Image.Image) -> dict:
-    """What the camera wrote into the file: only whether, never where."""
-    try:
-        e = im.getexif()
-        return {"place": bool(e.get_ifd(0x8825)), "camera": bool(e.get(271) or e.get(272) or e.get(306) or e.get_ifd(0x8769))}
-    except Exception:
-        return {"place": False, "camera": False}
-
-
 def view(path: Path, q: dict) -> dict:
-    s = read(path)
     if not (path.parent / "meta.json").exists():                  # being opened: unpack it once, so a damaged file is told now and not at the download
         base(path.parent)
-    with guard(o := first(path.parent)) as im:
-        facts = told(im) | {"format": im.format, "bytes": o.stat().st_size}
+    s = read(path)
     odd = {q["id"]: got for q in s["layers"] if q["kind"] == "text" and (got := D.missing(q))}
-    return {"state": s, "out": D.out_size(s), "info": facts, "fonts": D.fonts(), "odd": odd, "ratios": RATIOS, "looks": {k: [*v, D.LOOKS[k]] for k, v in LOOK_NAMES.items()}}
+    return {"state": s, "out": D.out_size(s), "info": {k: v for k, v in facts(first(path.parent)).items() if k != "size"}, "fonts": D.fonts(), "odd": odd, "ratios": RATIOS, "looks": {k: [*v, D.LOOKS[k]] for k, v in LOOK_NAMES.items()}}
 
 
 def result(path: Path, most: int = 0, only=None) -> Image.Image:
@@ -403,7 +399,7 @@ def out(path: Path, m: dict) -> tuple[bytes, str, str]:
     from . import image_out
     fmt = {"jpeg": "jpg", "heic": "jpg", "heif": "jpg"}.get(m["ext"], m["ext"])
     fmt = fmt if fmt in ("png", "jpg", "webp") else "png"
-    if m["now"] == 0 and fmt == m["ext"].replace("jpeg", "jpg") and not any(told(im := guard(path)).values()) and not im.info.get("exif") and not im.info.get("xmp"):
+    if m["now"] == 0 and fmt == m["ext"].replace("jpeg", "jpg") and not facts(path)["noted"]:
         return path.read_bytes(), m["name"], image_out.MIME[fmt]          # nothing was done and nothing has to be taken out: the same file
     return image_out.make(path, m, fmt, 92)
 
