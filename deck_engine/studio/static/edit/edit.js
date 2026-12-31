@@ -1,5 +1,5 @@
 /* The shell of the editors (docs/EDITORS.md): open, name, undo, redo, history, saved, download. What is inside belongs to the kind:
-   /static/edit/<kind>.js calls edKind("sheet", async (ed) => ({ refresh(), tools: [nodes], key(e), leave() })).
+   /static/edit/<kind>.js calls edKind("sheet", async (ed) => ({ refresh(), tools: [nodes], key(e), leave(), save(button) })). save: this kind asks what to download itself.
    ed.step({...}) changes the file; nothing is kept in the page only. */
 "use strict";
 const $ = (s, r) => (r || document).querySelector(s);
@@ -44,7 +44,7 @@ function bar() {
   const m = ed.m;
   $("#top").replaceChildren(ibtn(EI.back, L("返回", "Back"), () => { location.href = m.origin && m.origin.cid ? `/#/c/${m.origin.pid}/${m.origin.cid}` : "/edit/"; }), h("span", { class: "name", title: m.name }, m.name),
     ibtn(EI.undo, m.undo ? L("撤销：", "Undo: ") + both(m.undo) : L("撤销", "Undo"), () => ed.by(-1).catch(oops), { disabled: !m.undo }), ibtn(EI.redo, m.redo ? L("重做：", "Redo: ") + both(m.redo) : L("重做", "Redo"), () => ed.by(1).catch(oops), { disabled: !m.redo }), ibtn(EI.hist, L("历史", "History"), () => ($("#side .e-hist") ? ed.side(null) : hist())),
-    ...((ed.on && ed.on.tools) || []), h("span", { class: "sp" }), h("span", { class: "saved" + (ed.bad ? " bad" : ""), role: "status" }, ed.busy ? L("正在保存", "Saving") : ed.bad ? L("上一步没有存上", "The last step was not saved") : L("已保存", "Saved")), h("a", { class: "btn sm accent", href: `/api/edit/${ed.id}/file`, onclick: async (e) => { if (ed.on && ed.on.flush) ed.on.flush(); if (!ed.busy) return; e.preventDefault(); await ed.line; location.href = `/api/edit/${ed.id}/file`; } }, L("下载", "Download")));
+    ...((ed.on && ed.on.tools) || []), h("span", { class: "sp" }), h("span", { class: "saved" + (ed.bad ? " bad" : ""), role: "status" }, ed.busy ? L("正在保存", "Saving") : ed.bad ? L("上一步没有存上", "The last step was not saved") : L("已保存", "Saved")), h("a", { class: "btn sm accent", href: `/api/edit/${ed.id}/file`, onclick: async (e) => { if (ed.on && ed.on.save) { e.preventDefault(); return ed.on.save(e.currentTarget); } if (ed.on && ed.on.flush) ed.on.flush(); if (!ed.busy) return; e.preventDefault(); await ed.line; location.href = `/api/edit/${ed.id}/file`; } }, L("下载", "Download")));
   if (!ed.busy) ed.bad = null;
 }
 const oops = (e) => toast(e.message, true);
@@ -56,8 +56,9 @@ function hist(only) {
 async function start() {
   const { files, kinds } = await api("/api/edit"), exts = Object.values(kinds).flat(), pick = $("#pick");
   const take = async (f) => { if (!f) return; try { const m = await api(`/api/edit?filename=${encodeURIComponent(f.name)}`, "POST", f, true); location.hash = "#/" + m.id; } catch (e) { oops(e); } };
+  ed.take = take;
   pick.accept = exts.map((e) => "." + e).join(","); pick.onchange = () => { take(pick.files[0]); pick.value = ""; };
-  const drop = h("button", { type: "button", class: "e-drop", onclick: () => pick.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"), ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); } }, h("b", {}, L("把文件拖到这里，或点一下选", "Drop a file here, or click to choose")), exts.map((e) => "." + e).join("  "));
+  const drop = h("button", { type: "button", class: "e-drop", onclick: () => pick.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"), ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); } }, h("b", {}, L("把文件拖到这里，或点一下选；截图可以直接粘贴", "Drop a file here, or click to choose. A screenshot can be pasted")), exts.map((e) => "." + e).join("  "));
   $("#top").replaceChildren(ibtn(EI.back, L("返回", "Back"), () => { location.href = "/"; }), h("span", { class: "name" }, L("自己动手改", "Edit by hand"))); ed.side(null);
   $("#main").replaceChildren(h("div", { class: "e-open" }, h("h1", {}, L("打开一个文件，直接改", "Open a file and change it")), h("p", {}, L("原来的文件不会动，每一步都能撤销。", "The original stays as it is. Every step can be undone.")), drop, h("div", { class: "e-rec" }, files.map((f) => h("a", { href: "#/" + f.id }, f.name, h("small", {}, new Date(f.at * 1000).toLocaleDateString(L("zh-CN", "en-GB"))))))));
 }
@@ -79,5 +80,7 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (k === "z" && !e.shiftKey && ed.m.undo) { e.preventDefault(); ed.by(-1).catch(oops); } else if ((k === "y" || (k === "z" && e.shiftKey)) && ed.m.redo) { e.preventDefault(); ed.by(1).catch(oops); } else if (k === "s") { e.preventDefault(); toast(L("每一步都已经存好了", "Every step is already saved")); }
 });
+/** A screenshot pasted on the opening page is opened like a file. */
+addEventListener("paste", (e) => { const f = !ed.on && $(".e-drop") && [...e.clipboardData.files][0]; if (!f) return; e.preventDefault(); const at = new Date(), two = (n) => String(n).padStart(2, "0"); ed.take(/^image\.\w+$/.test(f.name) ? new File([f], L("截图", "Screenshot") + ` ${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}${two(at.getMinutes())}.${f.type === "image/jpeg" ? "jpg" : "png"}`, { type: f.type }) : f); });
 addEventListener("hashchange", route); addEventListener("ds-lang", route);
 route();
