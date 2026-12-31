@@ -4,7 +4,6 @@ Layout, words and changes are the model's. The code measures room, proves figure
 when the pages are worse with it. No score of likeness steers anything."""
 from __future__ import annotations
 
-import io
 import json
 import re
 from collections.abc import Callable
@@ -195,6 +194,8 @@ def reshape(blob: bytes, y: dict, shape: dict) -> tuple[bytes, dict, dict]:
     except HandError as e:
         raise SortError(f"the sample cannot take these lanes: {e}") from e
     new = shape_of(d.blob)
+    if [len(new[k]) for k in ("rows", "bands", "boxes", "side")] != [len(shape[k]) for k in ("rows", "bands", "boxes", "side")]:
+        raise SortError("the page does not read the same with these lanes")
     ids = dict(zip([*shape["bands"], *shape["boxes"], *shape["side"]], [*new["bands"], *new["boxes"], *new["side"]], strict=True))
     return d.blob, {**y, "boxes": [{**q, "box": ids.get(q["box"], q["box"])} for q in y["boxes"]]}, new
 

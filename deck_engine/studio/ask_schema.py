@@ -14,31 +14,6 @@ from . import jsonfix
 FENCE = re.compile(r"```[A-Za-z0-9_-]*[ \t]*\r?\n?(.*?)```", re.S)
 
 SCHEMAS = {
-    "request": {
-        "type": "object",
-        "required": ["named", "xlsx_cols"],
-        "properties": {
-            "named": {"type": "array"},
-            "xlsx_cols": {"type": "array"},
-            "n_steps": {"type": "integer"},
-            "quarters": {"type": "boolean"},
-            "no_names": {"type": "boolean"},
-            "wants_xlsx": {"type": "boolean"},
-            "tool": {"type": "string"},
-        },
-    },
-    "actions": {
-        "type": "object",
-        "required": ["actions"],
-        "properties": {
-            "actions": {"type": "array"},
-        },
-        "item": {
-            "step": "", "id": "", "item": "", "action": "", "target": "",
-            "due": "", "quarter": "", "status": "not_started", "status_quote": "",
-            "evidence": "", "evidence_quote": "",
-        },
-    },
     "sort": {
         "type": "object",
         "required": ["things"],
@@ -82,23 +57,6 @@ SCHEMAS = {
         "properties": {"title": {"type": "string"}, "rows": {"type": "array"}},
         "example": {"title": "", "rows": [{"name": "", "cells": [""]}]},
     },
-    "cards": {
-        "type": "object",
-        "required": ["cards"],
-        "properties": {"cards": {"type": "object"}},
-    },
-    "people": {
-        "type": "object",
-        "required": ["people"],
-        "properties": {"people": {"type": "array"}},
-        "item": {"role": "", "name": "", "kind": ""},
-    },
-    "headers": {
-        "type": "object",
-        "required": ["columns"],
-        "properties": {"columns": {"type": "array"}},
-        "item": {"header": "", "meaning": ""},
-    },
     "title": {
         "type": "object",
         "required": ["title"],
@@ -108,48 +66,15 @@ SCHEMAS = {
             "meta": {"type": "string"},
         },
     },
-    "wording": {
-        "type": "object",
-        "required": ["title", "wording"],
-        "properties": {
-            "title": {"type": "string"},
-            "people": {"type": "array"},
-            "capabilities": {"type": "array"},
-            "scenarios": {"type": "array"},
-            "actions": {"type": "array"},
-            "support": {"type": "array"},
-            "groups": {"type": "array"},
-            "wording": {"type": "object"},
-            "cards": {"type": "object"},
-            "slots": {"type": "object"},
-        },
-    },
     "facts": {
         "type": "object",
         "required": ["facts"],
         "properties": {"facts": {"type": "array"}},
     },
-    "table": {
-        "type": "object",
-        "required": ["rows"],
-        "properties": {"rows": {"type": "array"}},
-        "item": {"category": "", "cells": {}},
-    },
     "slots": {
         "type": "object",
         "required": ["slots"],
         "properties": {"slots": {"type": "object"}, "cards": {"type": "object"}},
-    },
-    "regions": {
-        "type": "object",
-        "required": ["regions"],
-        "properties": {"regions": {"type": "array"}},
-        "item": {"page": 1, "group": "", "step": "", "order": 1},
-    },
-    "unname": {
-        "type": "object",
-        "required": ["text"],
-        "properties": {"text": {"type": "string"}},
     },
     "pages": {
         "type": "object",
@@ -261,8 +186,6 @@ def unwrap(got, need: str | None):
     """Accept the schema object, one wrapper around it, or a bare list for the one array key."""
     keys = required_keys(need)
     if isinstance(got, list):
-        if keys == ["actions"]:
-            return {"actions": got}
         if len(keys) == 1 and (schema_of(need) or {}).get("properties", {}).get(keys[0], {}).get("type") == "array":
             return {keys[0]: got}
         return got

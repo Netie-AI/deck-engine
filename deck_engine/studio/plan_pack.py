@@ -161,7 +161,7 @@ def _run(lines: dict, template: bytes, request: str, ask, model: bool, lang: str
     from . import plan_pages as G
     from . import require as RQ
     from .plan_sort import CODE, sort_plan
-    need = RQ._parse_rules(request)
+    need = RQ.parse(request)
     need["quarters"] = need["quarters"] or bool(re.search(r"(?:用|按|写|写成|改成)季度|\buse quarters\b", known, re.I))
     staged, one_more = plan_stage.ask_for(request, pages)
     if known.strip():

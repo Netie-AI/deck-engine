@@ -137,20 +137,27 @@ When the sample is a 2-slide pptx and a paper is a Word plan spread over several
 The rule: **the model decides words, order, dates, states and groups. The code measures, proves and asks again for the one thing or the one box that fails.
 It never rewrites an answer, and an answer that makes the pages worse is not taken.** (`studio/plan_sort.py`, `studio/plan_book.py`)
 
-1. **Sort**, one question (a long plan: one for each 9,000 characters). The plan goes out as numbered lines; back come *things* with a plain name, their steps
+0. **Ask the person**, one question to the model at the plan card: at most three questions with likely answers, only for what the papers do not say and what changes the pages.
+1. **Sort** (`plan_sort`), one question (a long plan: one for each 9,000 characters). The plan goes out as numbered lines; back come *things* with a plain name, their steps
    in time order, and the gaps. Checked: every row of the plan is used or left out with a reason, every figure and date stands in the lines it names, the year lies
    inside the plan, a state does not contradict its line, a name fits the cards of the sample. Only what fails is asked again.
-2. **Pages**, one question each, through the same question, proof and builder as every other same-format deck (`deck_like.brief`, `prove`, `build`). The page with the
-   table is written last and knows what stands on the other. Faults are counted box by box (`same_hand` measures the finished file) and only those boxes are asked again.
-3. **What stays out is said.** A thing on neither page is asked about once: where does it belong, or is it left out on purpose. The answer the person reads names it.
-4. **Workbook**: a summary with one row a thing and a tracking sheet with one row a step, tied by the name (merged cell, hidden helper column). Status dropdown, live
-   progress, next step, and under which heading of which page the thing stands. No codes or ids, neither on the pages nor in the workbook, unless the request asks for a numbered column.
+2. **Lay out** (`plan_pages.lay_out`): which lanes with which cards, what each row asks of every lane, what each other place is about, what each table column holds, which things are the
+   main ones. The number of lanes and cards may differ from the sample: `same_hand.relane` gives the sample page as many as the matter has before a word is written.
+3. **Write**, one question a page, through the same question, proof and builder as every other same-format deck (`deck_like.brief`, `prove`, `build`). Faults are counted box by box
+   and only those boxes are asked again; an answer that is no better is not taken. A thing on neither page is asked about once: where does it belong, or is it left out on purpose.
+4. **Edit** (`plan_pages.edit`), up to 4 rounds: an editor reads the finished pages box by box (and what a model that sees pictures says about them) against a short list, and changes single
+   boxes with the tools of `same_hand`. A step that breaks the page, loses a name or brings a figure from nowhere is taken back. What still does not hold is told to the person.
+   Words that do not fit are named with their exact room. What no round solved loses whole lines at its end, each one named in the answer: nothing spills, nothing is set smaller than the sample's smallest words.
+5. **By time** (`plan_stage`), only when asked for ("按阶段", "多加一页"): the model names the stages with first and last day; a step belongs to the stage its date lies in. One page more with a
+   column for each stage, and the workbook sorted by stage.
+6. **Workbook** (`plan_book`): a summary with one row a thing (by stages: a thing in each stage) and a tracking sheet with one row a step, tied by the name (merged cell, hidden helper columns).
+   Status dropdown, live progress, next step, and under which heading of which page the thing stands. No codes or ids unless the request asks for a numbered column.
 
-A normal run is 3 to 5 questions; no question is asked twice in the same words. Dates stay as the model wrote them; quarters only when the request or the memory asks for
+A run is 6 to 10 questions, 3 more by stages; no question is asked twice in the same words. Dates stay as the model wrote them; quarters only when the request or the memory asks for
 them. Persons' names go only when the request says so ("keep the names" is not a ban), and a file that still holds one is not handed over. Any other fault: the file is there,
-the report is not ok and the answer says which box to look at. A model that gives nothing usable gives no file; the rules' wording is only used when there is no model at all.
+the report is not ok and the answer says which box to look at. A model that gives nothing usable gives no file. Without any model `plan_floor` answers the same questions by rules and the answer calls it a draft.
 
-The fidelity score says how much the pages look like the sample, not whether they are right: a page full of codes and a page a person accepted differ by two points. Look at the pages.
+No score of likeness steers anything here: a page full of codes and a page a person accepted differ by two points. Look at the pages.
 
 Demo, invented data: `python -m deck_engine.studio.plan_pack --demo -o out/plan-pack`
 
@@ -160,5 +167,5 @@ Demo, invented data: `python -m deck_engine.studio.plan_pack --demo -o out/plan-
 room, workbook forms and merges, SQL safety, the HTTP flow, no model.
 `tests/test_same_mode.py`: local vision fallback, fidelity, variations, learning into a type or style, export/install, topic grouping, needs list.
 `tests/test_plan_sort.py`: what holds for any answer of the model, with two stand-in writers (`plan_writer.py`) on three plans and layouts.
-`tests/test_plan_pack.py`: invented field-engineer probation plan, date normalisation, weak-model matrix, metrology gate, SAME MODE run.
+`tests/test_plan_pack.py`: which papers it takes, a weak model, the files of a SAME MODE run.
 `tests/test_same_faults.py`: requirement gate, deck plus Excel, done only when the report is ok, repair keeps the higher score, the model sees the page picture, shape count, page count, text under 9pt.

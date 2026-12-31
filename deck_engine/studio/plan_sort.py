@@ -283,8 +283,10 @@ def sort_plan(lines: dict[str, dict], request: str, ask, room: float = 6, cards:
         except Exception as e:                              # the first answer stands and its faults are named
             log(f"no second answer: {e}")
             break
-        if top and new["title"] and (new["goal"]["text"] or not got["goal"]["text"]):
-            got = {**got, "title": new["title"], "goal": new["goal"]}
+        if new["title"] and named(got["title"]):
+            got = {**got, "title": new["title"]}
+        if new["goal"]["text"] and named(got["goal"]["text"]):
+            got = {**got, "goal": new["goal"]}
         was = {t["name"]: t for t in got["things"]}
         worse = {t["name"] for t in new["things"] if t["name"] in was and (len(faulty(t)) > len(bad.get(t["name"], [])) or len(t["steps"]) < len(was[t["name"]]["steps"]) and t["name"] not in bad)}
         new["things"] = [t for t in new["things"] if t["name"] not in worse]
