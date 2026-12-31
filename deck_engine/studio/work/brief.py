@@ -32,7 +32,7 @@ THIS = re.compile(r"(?:照着?|按照?|仿照|复制|克隆|复刻|套用?|借�
 PARTS = re.compile(r"[，,。；;：:\n]|管(?!理|道|控|线)|包括|带有|要有|\b(?:for|with|that|which)\b", re.I)     # after this come the parts of a thing
 HEAD = 1800                 # characters of the papers the first reading sees, shared between them
 PAGE = re.compile(r"第\s*(\d{1,2}|[一二三四五六七八九十]{1,3})\s*[页張张]|page\s*(\d{1,2})|p(\d{1,2})\b", re.I)
-CHANGE = re.compile(r"^(?:把|将|请把)|改成|换成|换一|换个|删掉|去掉|加一页|加上|再加一点|改一下|好看点|太(?:多|少|长|短|空|密|挤)|不要|缩短|精简|重做|调整|颜色|标题|对照|放到第|change|remove|delete|shorter|replace|make it|add one more", re.I)
+CHANGE = re.compile(r"^(?:把|将|请把)|改成|换成|换一|换个|删掉|去掉|加一页|加上|再加一点|改一下|好看点|太(?:多|少|长|短|空|密|挤)|不要|缩短|精简|重做|调整|颜色|标题|对照|放到第|更新|按这份|按新|符合|change|remove|delete|shorter|replace|make it|add one more|update", re.I)
 ASKING = re.compile(r"[?？]\s*$|^(?:什么|怎么|如何|为什么|哪|谁|是不是|有没有|能不能|what|how|why|who|which|when|is|are|do|does)\b", re.I)
 CN = {c: i for i, c in enumerate("零一二三四五六七八九十")}
 
@@ -276,5 +276,7 @@ def intent(text: str, run: str, has_files: bool) -> str:
     if ASKING.search(t) and not re.search(r"(?:能不能|可以|帮我).*(?:做|写|弄|生成|改)", t):
         return "ask"
     if has_run and not has_files and not any(re.search(p, t, re.I) for _, p in WORDS) and len(t) < 40:
+        return "change"
+    if has_run and has_files and not re.search(r"再做|另做|新做|做一?[个份]|写一?[个份]|生成", t):
         return "change"
     return "make"

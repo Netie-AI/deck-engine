@@ -145,8 +145,15 @@ def view(store: Path, pid: str, cid: str | None = None) -> dict:
     v["loose"] = bool(v.get("loose"))
     v["chats"] = sorted(({"id": f.stem, "title": (c := _read(f, {})).get("title") or "新对话", "at": c.get("at", 0)} for f in (d / "chats").glob("*.json")), key=lambda c: -c["at"])
     v["memory"] = M.read(store, d)
+    owners = {}
+    for f in (d / "chats").glob("*.json"):
+        for m in _read(f, {}).get("messages") or []:
+            if m.get("run"):
+                owners[m["run"]] = f.stem
     for r in v["runs"]:
         r.pop("rules", None)
+        if owners.get(r.get("id")):
+            r["chat"] = owners[r["id"]]
     if cid:
         v["chat"] = {"id": cid, **_chat(store, pid, cid)[1]}
     return v

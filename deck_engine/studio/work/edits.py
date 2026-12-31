@@ -23,7 +23,10 @@ MATCH = re.compile(r"把这页改成符合|改成符合这个文档|符合这个
 PERIOD = re.compile(r"三季度|Q3|第三季度|季度对照|一季度|二季度|Q1|Q2", re.I)
 PIC = re.compile(r"这张图|这张照片|放到第|放上这|put this (?:picture|photo|image)|use this (?:picture|photo|image)", re.I)
 NO_OLD = re.compile(r"没有去年|没有上年|找不到去年|no last year|don't have last", re.I)
-FIG = re.compile(r"\d+(?:[.,]\d+)?%?")
+FIG = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|\d+(?:\.\d+)?%?")
+NUM = re.compile(r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)")
+UNIT = re.compile(r"(万人次|人次|万元|小时|册|单|件|人|%|％)")
+PAIR = re.compile(r"([\u3400-\u9fff]{1,10}|[A-Za-z]{3,16})\s*" + NUM.pattern + r"\s*(万人次|人次|万元|小时|册|单|件|人|%|％)?")
 LIGHT = "#c8c8c8"
 HARD = ("overflow", "offslide", "out_of_bounds", "min_font", "empty_block", "shrunk")
 
@@ -45,7 +48,7 @@ def handle(store: Path, pid: str, cid: str, rid: str, text: str, files, log, ren
         return desk._tell(store, pid, cid, rid, f"这个数字资料里没有：{bad}。没有改，文件还是原样。", kept=list(kept))
     if ADD.search(text):
         return _add_point(store, pid, cid, rid, g, r, text, facts, log, render, kept)
-    if MATCH.search(text) or (files and MATCH.search(text + "符合")):
+    if _wants_match(store, pid, g, text, files):
         return _match(store, pid, cid, rid, g, r, text, files, facts, lines, log, render, kept)
     if PERIOD.search(text) and re.search(r"对照|对比|前面|放上|突出|三季度|Q3", text, re.I):
         return _period(store, pid, cid, rid, g, r, text, facts, lines, log, render, kept)
@@ -168,9 +171,20 @@ def _split(pages: list, i: int) -> list:
     cut = max(1, len(bs) // 2)
     a = {**copy.deepcopy(old), "blocks": copy.deepcopy(bs[:cut])}
     b = {**copy.deepcopy(old), "blocks": copy.deepcopy(bs[cut:]), "k": old.get("k", 0) + 1,
-         "title": (old.get("title") or "")[:12] + "（续）"}
+         "title": (lambda t: t if t.endswith("（续）") else t + "（续）")(old.get("title") or "")}
     pages[i:i + 1] = [a, b]
     return pages
+
+
+def _named_point(text: str) -> str:
+    m = re.search(r"(?:再加一点|再加一[点条个]|加上一点|add one more(?: point)?|add a point)\s*[:：,，]?\s*(.+)$", text, re.I)
+    got = (m.group(1) if m else "").strip(" 。.!！")
+    return got if len(got) >= 4 else ""
+
+
+def _card_title(line: str) -> str:
+    """The first clause, kept whole. A title is not cut in the middle of its meaning."""
+    return re.split(r"[，,。；;：:]", line, 1)[0].strip() or line.strip()
 
 
 def _unused_line(facts, page) -> str:
@@ -191,9 +205,12 @@ def _add_point(store, pid, cid, rid, g, r, text, facts, log, render, kept) -> di
     i = _page_i(g, text)
     pages = copy.deepcopy(g["pages"])
     page = pages[i]
-    line = _unused_line(facts, page) or "夜班交接表下周三前放到调度室"
-    title = "夜班交接" if "夜班" in line else (line[:8] or "再一点")
-    card = {"title": title, "text": line[:48]}
+    named = _named_point(text)
+    line = named or _unused_line(facts, page)
+    if not line:
+        return desk._tell(store, pid, cid, rid, "没有写出要加的那一点，也没有资料里还没用上的一句。文件还是原样。", kept=list(kept))
+    title = _card_title(line)
+    card = {"title": title, "text": line}
     cards = next((b for b in page["blocks"] if b.get("type") == "cards"), None)
     if cards and isinstance(cards.get("items"), list):
         cards["items"] = [*cards["items"], card]
@@ -254,17 +271,45 @@ def _yearish(n: str) -> bool:
 
 
 def _figs(text: str) -> list[str]:
-    return [x for x in FIG.findall(text.replace(",", "")) if not _yearish(x) and x not in ("1", "2", "3")]
+    return [x.replace(",", "") for x in FIG.findall(text) if not _yearish(x.replace(",", "")) and x.replace(",", "") not in ("1", "2", "3")]
+
+
+def _pairs(text: str) -> list[dict]:
+    out, seen = [], set()
+    for m in PAIR.finditer(text):
+        val = m.group(2).replace(",", "")
+        if _yearish(val) or val in seen:
+            continue
+        seen.add(val)
+        unit = (m.group(3) or "").replace("％", "%")
+        if not unit:
+            tail = text[m.end():m.end() + 4]
+            u = UNIT.search(tail)
+            unit = (u.group(1) if u else "").replace("％", "%")
+        out.append({"label": m.group(1), "value": val, "unit": unit, "raw": m.group(0).strip()})
+    return out
 
 
 def _named_figs(text: str) -> list[str]:
-    out = []
-    for m in re.finditer(r"([\u3400-\u9fff]{1,8}|[A-Za-z]{3,12})\s*(\d+(?:[.,]\d+)?%?)", text):
-        if not _yearish(m.group(2)):
-            out.append(f"{m.group(1)} {m.group(2)}")
+    out = [p["raw"] if p["label"] in p["raw"] else f"{p['label']} {p['value']}" for p in _pairs(text)]
     if not out:
         out = _figs(text)[:3]
     return out[:3]
+
+
+def _wants_match(store, pid, g, text, files) -> bool:
+    if MATCH.search(text):
+        return True
+    if not files:
+        return False
+    d = desk._dir(store, "projects", pid)
+    p = desk._read(d / "project.json")
+    named = [f for f in p.get("files") or [] if f["id"] in files]
+    names = " ".join(f.get("name") or "" for f in named)
+    has_doc = bool(re.search(r"\.(md|txt|docx|pdf)$", names, re.I)) or any(not str(f.get("name") or "").lower().endswith((".pptx", ".png", ".jpg", ".jpeg")) for f in named)
+    has_slide = bool(re.search(r"\.pptx$", names, re.I)) or bool(g.get("pages"))
+    asks = bool(re.search(r"改|更新|符合|对照|按|换成|match|update|follow|align", text, re.I))
+    return bool(has_doc and has_slide and asks)
 
 
 def _match(store, pid, cid, rid, g, r, text, files, facts, lines, log, render, kept) -> dict:
@@ -280,9 +325,10 @@ def _match(store, pid, cid, rid, g, r, text, files, facts, lines, log, render, k
     newer = "\n".join(b for n, b, _ in papers if not str(n).lower().endswith((".pptx", ".png", ".jpg", ".jpeg"))) or blob
     slide_y = next((y for n, b, f in papers if str(n).lower().endswith(".pptx") for y in _years(n + b)), "")
     doc_y = next((y for n, b, f in papers if not str(n).lower().endswith((".pptx", ".png", ".jpg")) for y in _years(n + b)), "")
-    port = bool(re.search(r"港|装卸|收入|泊位", blob + json.dumps(g, ensure_ascii=False)))
     food = bool(re.search(r"食堂|素食|菜单", blob))
-    if food and not re.search(r"食堂|素食", json.dumps(g, ensure_ascii=False)):
+    page_blob = json.dumps(g, ensure_ascii=False)
+    share = [w for w in re.findall(r"[\u3400-\u9fff]{2,}", blob) if w in page_blob][:8]
+    if food and not re.search(r"食堂|素食", page_blob):
         q = "这份文档和这一页对不上：一页是作业数字，文档是食堂菜单。要按哪一份改？"
         return desk._say(store, pid, cid, role="desk", kind="text", text=q, choices=["按作业资料改", "先不改", "我再补一份对得上的文档"][:3],
                          asked={"run": rid, "wish": text, "question": q, "kind": "e2", "files": ids}, kept=list(kept))
@@ -291,7 +337,7 @@ def _match(store, pid, cid, rid, g, r, text, files, facts, lines, log, render, k
         return desk._say(store, pid, cid, role="desk", kind="text", text=q,
                          choices=["按今年的数字重做这一页", "先给我去年的年报", "先不改"],
                          asked={"run": rid, "wish": text, "question": q, "kind": "e2", "files": ids, "doc": newer, "year": doc_y}, kept=list(kept))
-    if not port or not FIG.search(blob):
+    if not FIG.search(blob) or (not share and not (slide_y and doc_y)):
         q = "这一页和这份文档怎么对上，现在看不清楚，资料里的数字也不全。可以给我来源报告，用来对每个数字从哪来吗？"
         return desk._say(store, pid, cid, role="desk", kind="text", text=q,
                          choices=["我补来源报告", "先挑最重要的数字", "先不改"],
@@ -311,7 +357,7 @@ def _answer(store, pid, cid, rid, g, r, text, asked, facts, lines, log, render, 
         if not doc:
             for fid in asked.get("files") or []:
                 doc += "\n" + _file_text(store, pid, fid)[1]
-        opts = _named_figs(doc) or ["收入", "装卸单数", "完好率"]
+        opts = _named_figs(doc) or _figs(doc)[:3] or ["最重要的数字"]
         q = "没有去年的报告也可以。哪几个数字最重要？选一项，这一页就按这些数字重做，版式不变。"
         return desk._say(store, pid, cid, role="desk", kind="text", text=q, choices=opts[:3],
                          asked={"run": rid, "wish": asked.get("wish"), "question": q, "kind": "e2pick", "files": asked.get("files"), "doc": doc}, kept=list(kept))
@@ -327,26 +373,54 @@ def _answer(store, pid, cid, rid, g, r, text, asked, facts, lines, log, render, 
     return None
 
 
+def _drop_uncovered(page: dict, doc: str) -> bool:
+    """Drop tables and cards the new paper does not cover. Returns True when something went."""
+    have = doc.replace(",", "")
+    kept, dropped = [], False
+    for b in page.get("blocks") or []:
+        kind = b.get("type")
+        blob = json.dumps(b, ensure_ascii=False)
+        figs = _figs(blob)
+        if kind in ("table", "cards", "kpis", "chart") and figs and not any(f in have for f in figs):
+            dropped = True
+            continue
+        if kind in ("table", "cards") and re.search(r"值班|排班|谁负责|本周", blob) and not re.search(r"值班|排班|谁负责|本周", doc):
+            dropped = True
+            continue
+        kept.append(b)
+    page["blocks"] = kept
+    return dropped
+
+
 def _rebuild_year(store, pid, cid, rid, g, r, doc, pick, log, render, kept) -> dict:
     pages = copy.deepcopy(g["pages"])
-    figs = _figs(doc)
-    picked = _figs(pick or "")
-    want = list(dict.fromkeys([*picked, *figs]))
-    lead = want[:3]
+    pairs = _pairs(doc)
+    if pick:
+        want = [p for p in pairs if p["value"] in (pick or "").replace(",", "") or (p["label"] and p["label"] in (pick or ""))]
+        rest = [p for p in pairs if p not in want]
+        pairs = [*want, *rest]
+    lead = pairs[:3]
     page = pages[0]
-    items = [{"label": "收入" if i == 0 else "装卸" if i == 1 else "要点", "value": str(v).replace("%", ""), "unit": "%" if "%" in str(v) else ("万元" if i == 0 else "单" if i == 1 else "")} for i, v in enumerate(lead)]
+    items = [{"label": p["label"], "value": p["value"], "unit": p["unit"]} for p in lead]
     kpis = next((b for b in page["blocks"] if b.get("type") == "kpis"), None)
     if kpis and items:
         kpis["items"] = items
     elif items:
         page["blocks"].insert(0, {"type": "kpis", "items": items})
     if lead:
-        page["title"] = f"今年收入 {lead[0]}" + (f"，装卸 {lead[1]}" if len(lead) > 1 else "")
+        shown = lead[:1] if pick else lead[:2]
+        page["title"] = "，".join(f"{p['label']} {p['value']}{p['unit']}" for p in shown)
+    dropped = False
+    annual = bool(re.search(r"年报|年度", doc))
     for p in pages:
         for k in ("message", "takeaway", "subtitle"):
             if p.get(k) and p[k] not in doc:
                 p[k] = ""
+        if annual or pick:
+            dropped = _drop_uncovered(p, doc) or dropped
     say = "按文档里的数字重做了这一页，版式没有换。数字都来自这份文档。"
+    if dropped:
+        say = "按文档里的数字重做了这一页，版式没有换。旧的周报表和周报数字已去掉，只留这份文档里的数字。"
     got = _commit(store, pid, cid, rid, pages, g, r, "按文档改这一页", say, log, render, kept, [g["first"] + 1])
     if got:
         return got
@@ -356,47 +430,73 @@ def _rebuild_year(store, pid, cid, rid, g, r, doc, pick, log, render, kept) -> d
         return got
     pages = _split(pages, 0)
     say = "按文档改了这一页，放不下的一块拆到下一页。版式没有换。数字都来自这份文档。"
+    if dropped:
+        say = "按文档改了这一页，放不下的一块拆到下一页。旧的周报表已去掉，只留这份文档里的数字。"
     got = _commit(store, pid, cid, rid, pages, g, r, "按文档改这一页", say, log, render, kept, [g["first"] + 1, g["first"] + 2])
     return got or desk._tell(store, pid, cid, rid, "按文档改这一页会超出可读范围，所以没有改。文件还是原样。", kept=list(kept))
 
 
-def _q_num(blob: str, labels: tuple[str, ...]) -> str:
+def _q_num(blob: str, labels: tuple[str, ...]) -> tuple[str, str]:
     for lab in labels:
-        m = re.search(lab + r".{0,12}?(\d+(?:\.\d+)?)", blob)
+        m = re.search(lab + r".{0,16}?" + NUM.pattern + r"\s*(万人次|人次|万元|小时|册|单|件|人|%|％)?", blob)
         if m:
-            return m.group(1)
-    return ""
+            return m.group(1).replace(",", ""), (m.group(2) or "").replace("％", "%")
+    return "", ""
+
+
+def _as_float(n: str) -> float:
+    try:
+        return float(str(n).replace(",", "") or 0)
+    except ValueError:
+        return 0.0
 
 
 def _period(store, pid, cid, rid, g, r, text, facts, lines, log, render, kept) -> dict:
     blob = _blob(facts, lines, {"pages": []}) + "\n" + "\n".join(lines.values())
-    q1 = _q_num(blob, ("一季度完成", "一季度", "Q1"))
-    q2 = _q_num(blob, ("二季度完成", "二季度", "Q2"))
-    q3 = _q_num(blob, ("三季度完成", "三季度", "Q3"))
+    q1, u1 = _q_num(blob, ("一季度完成", "一季度到馆", "一季度", "Q1"))
+    q2, u2 = _q_num(blob, ("二季度完成", "二季度到馆", "二季度", "Q2"))
+    q3, u3 = _q_num(blob, ("三季度完成", "三季度到馆", "三季度", "Q3"))
+    unit = u3 or u2 or u1
     if not q1 or not q2:
         q = "资料里没有一季度和二季度的数字，不能做对照。请补上一季度和二季度，或者说明它们缺着。"
         return desk._say(store, pid, cid, role="desk", kind="text", text=q,
                          choices=["我补一季度和二季度", "先只讲三季度", "先不改"],
                          asked={"run": rid, "wish": text, "question": q, "kind": "e3"}, kept=list(kept))
     if not q3:
-        q3 = _q_num(json.dumps(g, ensure_ascii=False), ("完成", "三季度")) or "0"
-    vals = [("一季度", float(q1), q1), ("二季度", float(q2), q2), ("三季度", float(q3), q3)]
+        q3, u3 = _q_num(json.dumps(g, ensure_ascii=False), ("完成", "三季度", "到馆"))
+        unit = unit or u3
+        q3 = q3 or "0"
+    vals = [("一季度", _as_float(q1), q1), ("二季度", _as_float(q2), q2), ("三季度", _as_float(q3), q3)]
     hi = max(vals, key=lambda x: x[1])
     lo = min(vals, key=lambda x: x[1])
     d12, d23 = vals[1][1] - vals[0][1], vals[2][1] - vals[1][1]
     big = "二季度到三季度" if abs(d23) >= abs(d12) else "一季度到二季度"
     pages = copy.deepcopy(g["pages"])
     page = pages[0]
-    page["title"] = f"三季度完成 {q3} 单，一季度和二季度用来对比"
-    page["message"] = f"最高是{hi[0]} {hi[2]}，最低是{lo[0]} {lo[2]}，变化最大的是{big}"
-    chart = {"type": "chart", "chart": "column", "title": "三个季度完成单数",
+    page["title"] = f"三季度 {q3}{unit}，一季度和二季度用来对比".replace("  ", " ")
+    page["message"] = f"最高是{hi[0]} {hi[2]}{unit}，最低是{lo[0]} {lo[2]}{unit}，变化最大的是{big}"
+    chart = {"type": "chart", "chart": "column", "title": f"三个季度{('，' + unit) if unit else ''}",
              "categories": ["一季度", "二季度", "三季度"],
-             "values": [float(q1), float(q2), float(q3)],
+             "values": [_as_float(q1), _as_float(q2), _as_float(q3)],
              "highlight": 2}
-    kpis = {"type": "kpis", "items": [{"label": "三季度", "value": q3, "unit": "单"},
-                                     {"label": "二季度", "value": q2, "unit": "单"},
-                                     {"label": "一季度", "value": q1, "unit": "单"}]}
-    page["blocks"] = [kpis, chart, *[b for b in page["blocks"] if b.get("type") not in ("kpis", "chart")]][:4]
+    kpis = {"type": "kpis", "items": [{"label": "三季度", "value": q3, "unit": unit},
+                                     {"label": "二季度", "value": q2, "unit": unit},
+                                     {"label": "一季度", "value": q1, "unit": unit}]}
+    keep = []
+    have = blob.replace(",", "")
+    for b in page["blocks"]:
+        if b.get("type") in ("kpis", "chart"):
+            continue
+        figs = _figs(json.dumps(b, ensure_ascii=False))
+        words = re.findall(r"[\u3400-\u9fff]{2,}", json.dumps(b, ensure_ascii=False))
+        if figs and not any(f in have for f in figs):
+            continue
+        if words and not any(w in blob for w in words[:6]):
+            continue
+        keep.append(b)
+    page["blocks"] = [kpis, chart, *keep][:4]
+    if page.get("takeaway") and page["takeaway"] not in blob:
+        page["takeaway"] = ""
     say = f"三季度放在前面，一季度和二季度用浅色对比。最高 {hi[2]}，最低 {lo[2]}，变化最大的是{big}。"
     got = _commit(store, pid, cid, rid, pages, g, r, text, say, log, render, kept, [g["first"] + 1])
     if got:
@@ -409,21 +509,26 @@ def _period(store, pid, cid, rid, g, r, text, facts, lines, log, render, kept) -
 
 def _brief(store, pid, cid, rid, g, r, text, log, render, kept) -> dict:
     pages = copy.deepcopy(g["pages"])
-    page = pages[0]
-    old = page.get("title") or ""
-    figs = FIG.findall(old)
-    short = old
-    if len(old) > 10:
-        short = re.sub(r"[，,].*", "", old).strip() or old[:16]
-        if figs and figs[0] not in short:
-            short = f"{short} {figs[0]}".strip()
-    if short == old:
-        page["takeaway"] = page.get("takeaway") or page.get("message") or old
-        say = f"改了第 {g['first'] + 1} 页：结论句单独写出。数字没有变。"
-    else:
-        page["title"] = short
-        say = f"改了第 {g['first'] + 1} 页：标题缩短为「{short}」。数字没有变。"
-    got = _commit(store, pid, cid, rid, pages, g, r, text, say, log, render, kept, [g["first"] + 1])
+    notes = []
+    for i, page in enumerate(pages):
+        old = page.get("title") or ""
+        short = re.sub(r"[，,].*", "", old).strip() or old
+        if short and short != old and len(short) >= 4:
+            page["title"] = short
+            notes.append(f"第 {g['first'] + 1 + i} 页标题缩短为「{short}」")
+        if not page.get("takeaway"):
+            line = page.get("message") or short or old
+            if line:
+                page["takeaway"] = line
+                notes.append(f"第 {g['first'] + 1 + i} 页写出结论")
+        elif page.get("message") and page.get("takeaway") == page.get("message"):
+            page["takeaway"] = page["message"]
+    if not notes:
+        page = pages[0]
+        page["takeaway"] = page.get("takeaway") or page.get("message") or page.get("title") or ""
+        notes.append("结论单独写出")
+    say = f"改了 {len(pages)} 页：标题缩短，结论单独写出。数字没有变。"
+    got = _commit(store, pid, cid, rid, pages, g, r, text, say, log, render, kept, list(range(g["first"] + 1, g["first"] + 1 + len(pages))))
     if got:
         return got
     return desk._tell(store, pid, cid, rid, "这一处小改放不下，所以没有改。文件还是原样。", kept=list(kept))
@@ -477,7 +582,7 @@ def _picture(store, pid, cid, rid, g, r, text, files, log, render, kept) -> dict
         moved = page["blocks"].pop()
     page["blocks"].append(img)
     if moved:
-        pages = pages[:i + 1] + [{**copy.deepcopy(page), "blocks": [moved], "title": (page.get("title") or "")[:12] + "（续）", "k": page.get("k", 0) + 1}] + pages[i + 1:]
+        pages = pages[:i + 1] + [{**copy.deepcopy(page), "blocks": [moved], "title": (lambda t: t if t.endswith("（续）") else t + "（续）")(page.get("title") or ""), "k": page.get("k", 0) + 1}] + pages[i + 1:]
         say = f"第 {n} 页放不下，一块移到下一页，图放到了第 {n} 页。"
     got = _commit(store, pid, cid, rid, pages, g, r, text, say, log, render, kept, [n])
     return got or desk._tell(store, pid, cid, rid, f"「{name}」放上后这一页会坏，所以没有放。文件还是原样。", kept=list(kept))

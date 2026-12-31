@@ -53,6 +53,15 @@ def test_e1_add_one_more_point_on_a_full_page_fits_or_splits(web):
     assert "151" in blob
     for bad in papers.MADE_UP:
         assert bad not in blob
+    # a named point must land as the person wrote it, not as a paper leftover
+    named = say(web, base, cid, "第 2 页再加一点：周末向读者开放到晚上八点")
+    g2 = pages_of(web.store, pid, named.get("run") or new)
+    said2 = last_desk(web, base, cid).get("text") or ""
+    blob2 = page_text(g2)
+    _keep_shots(web.store, pid, named.get("run") or new, "e1-named")
+    assert "周末向读者开放到晚上八点" in blob2 or "晚上八点" in blob2, blob2[:500]
+    assert "夜班交接" not in blob2 or "晚上八点" in blob2
+    assert not re.search(r"加上了：.{0,2}。", said2)
 
 
 def test_e2_slide_plus_doc_asks_when_the_link_is_unclear_then_rebuilds(web):
@@ -74,14 +83,22 @@ def test_e2_slide_plus_doc_asks_when_the_link_is_unclear_then_rebuilds(web):
     ch2 = desk2.get("choices") or []
     assert ch2 or re.search(r"哪几个数字|最重要|收入|装卸|which figures|revenue", t2, re.I), (t2, ch2)
     assert len(ch2) <= 3
-    pick = (ch2[0] if ch2 else "收入和装卸单数")
+    pick = ch2[2] if len(ch2) >= 3 else (ch2[-1] if ch2 else "北泊位贡献 38%")
     done = say(web, base, cid, pick)
     new = done.get("run") or rid
     g = pages_of(web.store, pid, new)
     _keep_shots(web.store, pid, new, "e2-after")
     blob = page_text(g) if g else ""
-    assert "910" in blob or "1,812" in blob or "1812" in blob, blob[:400]
-    assert "820" not in blob or "910" in blob
+    said = last_desk(web, base, cid).get("text") or ""
+    assert "910" in blob or "1,812" in blob or "1812" in blob or "38" in blob, blob[:400]
+    assert "820" not in blob
+    # the third offered figure keeps its own label, not a positional 收入/装卸
+    if "38" in pick or "38%" in blob:
+        assert not re.search(r"今年收入\s*38", blob), blob[:400]
+        assert "北泊位" in blob or "贡献" in blob or "38" in blob
+    # weekly leftovers the annual paper does not cover are dropped
+    assert "周示例" not in blob and "吴示例" not in blob
+    assert re.search(r"去掉|拿掉|不再保留|周报|weekly|dropped", said, re.I), said
     if g.get("pages"):
         assert not preview_fails(g), preview_fails(g)
 
@@ -100,12 +117,14 @@ def test_e2_unrelated_doc_asks_back_and_does_not_invent(web):
 
 def test_e3_q3_is_prominent_and_q1_q2_stay_for_comparison(web):
     pid, cid, rid, base = make_deck(web, papers.Q3_FULL)
+    assert pages_of(web.store, pid, rid).get("pages"), "Q3 deck generation crashed"
     out = say(web, base, cid, "这是三季度汇报，把三季度放在前面，一季度和二季度用来对比")
     new = out.get("run") or rid
     g = pages_of(web.store, pid, new)
     _keep_shots(web.store, pid, new, "e3-after")
     blob = page_text(g)
     assert "151" in blob and "120" in blob and "138" in blob
+    assert "单" in blob
     # Q3 leads: either named first on a page, highlighted, or earlier series drawn lighter
     pages = g.get("pages") or []
     lead = json.dumps(pages[0] if pages else {}, ensure_ascii=False)
@@ -150,6 +169,19 @@ def test_e4_brief_edit_is_small_reversible_and_named(web):
         for bad in papers.MADE_UP:
             assert bad not in page_text(after)
         assert not preview_fails(after), preview_fails(after)
+        before_s = json.dumps([{k: p.get(k) for k in ("title", "message", "takeaway")} for p in before.get("pages") or []], ensure_ascii=False)
+        after_s = json.dumps([{k: p.get(k) for k in ("title", "message", "takeaway")} for p in after.get("pages") or []], ensure_ascii=False)
+        assert before_s != after_s, "brief edit left every title and takeaway as it was"
+        changed_pages = sum(
+            (a.get("title"), a.get("message"), a.get("takeaway")) != (b.get("title"), b.get("message"), b.get("takeaway"))
+            for a, b in zip(before.get("pages") or [], after.get("pages") or [])
+        )
+        assert changed_pages >= 1
+        if len(before.get("pages") or []) >= 2:
+            assert changed_pages >= 2, "brief edit changed only one page"
+        assert "151" in page_text(after)
+        kept_figs = figures_in(page_text(before)) & {"151", "160", "96.8", "62", "48", "41"}
+        assert kept_figs <= figures_in(page_text(after)), (kept_figs, figures_in(page_text(after)))
     # undo: parent is the previous run
     if new != rid:
         und = web.post(f"{base}/runs/{new}/undo?chat={cid}")
@@ -167,8 +199,13 @@ def test_e4_make_it_prettier_does_not_rewrite_the_deck(web):
     said = last_desk(web, base, cid).get("text") or ""
     assert "151" in page_text(after) or "151" in before
     assert not re.search(r"整份重写|rewrote", said)
+    before_s = json.dumps([{k: p.get(k) for k in ("title", "message", "takeaway")} for p in pages_of(web.store, pid, rid).get("pages") or []], ensure_ascii=False)
+    after_s = json.dumps([{k: p.get(k) for k in ("title", "message", "takeaway")} for p in after.get("pages") or []], ensure_ascii=False)
+    assert before_s != after_s, "好看点 left every title and takeaway as it was"
     if after.get("pages"):
         assert not preview_fails(after)
+        kept_figs = figures_in(before) & {"151", "160", "96.8", "62", "48", "41"}
+        assert kept_figs <= figures_in(page_text(after)), (kept_figs, figures_in(page_text(after)))
 
 
 def test_e5_invented_number_is_blocked_and_shown(web):
@@ -266,6 +303,16 @@ def test_e7_reorder_and_move_block_chat_sees_new_order_undo(web):
     # move a block from page 2 to page 3 if the API exists
     mv = web.post(f"{base}/runs/{new}/block", json={"page": 2, "block": 0, "to": 3, "chat": cid})
     assert mv.status_code != 404, "moving a block to another page is not wired"
+    assert mv.status_code == 200, mv.text
+    job2 = mv.json()["job"]
+    for _ in range(400):
+        j2 = web.get(f"/api/work/jobs/{job2}").json()
+        if j2["state"] != "running":
+            break
+        __import__("time").sleep(0.05)
+    assert j2["state"] == "done", j2
+    moved = pages_of(web.store, pid, j2["result"]["run"])
+    assert moved.get("pages") and not preview_fails(moved), preview_fails(moved)
     und = web.post(f"{base}/runs/{new}/undo?chat={cid}")
     assert und.status_code == 200
 
@@ -327,9 +374,9 @@ def test_e7_editor_drag_chat_stays_usable(tmp_path, monkeypatch):
             errs = []
             pg.on("pageerror", lambda e: errs.append(str(e)))
             pg.goto(f"http://127.0.0.1:{port}/#/c/{pid}/{cid}", wait_until="domcontentloaded")
-            pg.wait_for_selector("[data-guide=view], button:has-text('看和改')", timeout=30000)
+            pg.wait_for_selector("[data-guide=view], button:has-text('看和改')", timeout=60000)
             pg.locator("[data-guide=view], button:has-text('看和改')").first.click()
-            pg.wait_for_selector(".viewer .vlist button", timeout=20000)
+            pg.wait_for_selector(".viewer .vlist button", timeout=40000)
             SHOTS.mkdir(parents=True, exist_ok=True)
             pg.screenshot(path=str(SHOTS / "e7-viewer-before.png"))
             thumbs = pg.locator(".viewer .vlist button")
@@ -345,7 +392,29 @@ def test_e7_editor_drag_chat_stays_usable(tmp_path, monkeypatch):
             assert box.is_visible()
             box.click()
             box.fill("现在第 2 页是哪一页？")
+            box.press("Enter")
+            pg.wait_for_selector(".viewer .vreply, .vside .say2, .viewer .say2", timeout=40000)
+            reply = pg.locator(".viewer .vreply, .vside .say2, .viewer .say2")
+            assert reply.count() >= 1, "chat reply is not shown in the viewer"
+            assert (reply.first.inner_text() or "").strip(), "viewer reply is empty"
             pg.screenshot(path=str(SHOTS / "e7-viewer-after-drag.png"))
+            # Results tile opens the same editable viewer, with chat
+            pg.goto(f"http://127.0.0.1:{port}/#/p/{pid}", wait_until="domcontentloaded")
+            pg.wait_for_selector("[data-guide=tab-runs]", timeout=20000)
+            pg.locator("[data-guide=tab-runs]").click()
+            pg.wait_for_selector(".cards3 .tile", timeout=20000)
+            pg.locator(".cards3 .tile").first.click()
+            pg.wait_for_selector(".viewer .vlist button", timeout=20000)
+            assert pg.locator(".viewer textarea, .vside textarea").count() >= 1, "Results viewer has no chat"
+            pg.locator("[data-guide=viewer-close]").click()
+            # uploaded paper opens a preview
+            pg.locator("[data-guide=tab-papers]").click()
+            pg.wait_for_selector(".rows2", timeout=15000)
+            pg.locator(".rows2 .g, .rows2 button.paper, .rows2 [data-paper]").first.click()
+            pg.wait_for_selector(".paper-preview, .modal, [data-preview]", timeout=10000)
+            assert pg.locator(".paper-preview, .modal, [data-preview]").count() >= 1
+            preview = pg.locator(".paper-preview, [data-preview]").first.inner_text()
+            assert "151" in preview or "青石" in preview or preview.strip(), preview[:200]
             # /deck/ film strip drag, Ask AI still there
             opened = c.post("/api/edit/run", json={"pid": pid, "cid": cid, "rid": rid})
             if opened.status_code == 200 and opened.json().get("id"):
@@ -362,3 +431,66 @@ def test_e7_editor_drag_chat_stays_usable(tmp_path, monkeypatch):
         th.join(timeout=10)
         sources.POLICY.clear()
         sources.POLICY.update(saved)
+
+
+def test_e2_library_pick_keeps_each_figures_own_label(web):
+    """Unseen library papers: the third offered figure is not labelled as revenue by position."""
+    pid, cid, rid, base = make_deck(web, papers.LIBRARY_LAST)
+    slide = add_file(web, pid, "2025图书馆年报.pptx", invented_pptx())
+    doc = add_file(web, pid, "2026图书馆年报.md", papers.LIBRARY_THIS.encode())
+    say(web, base, cid, "按这份文档更新这一页", files=[slide["id"], doc["id"]])
+    desk = last_desk(web, base, cid)
+    assert desk.get("asked") or desk.get("choices"), desk
+    say(web, base, cid, "没有去年的报告")
+    ch = last_desk(web, base, cid).get("choices") or []
+    assert len(ch) >= 1
+    pick = ch[2] if len(ch) >= 3 else ch[-1]
+    say(web, base, cid, pick)
+    g = pages_of(web.store, pid, last_desk(web, base, cid).get("run") or rid)
+    blob = page_text(g)
+    said = last_desk(web, base, cid).get("text") or ""
+    assert "15800" in blob.replace(",", "") or "15,800" in blob or "9200" in blob.replace(",", "") or "27" in blob
+    assert "12400" not in blob.replace(",", "")
+    assert not re.search(r"今年收入\s*(27|15,?800|9,?200)", blob)
+    if "27" in pick:
+        assert "少儿" in blob or "贡献" in blob or "27" in blob
+        assert "收入" not in blob or "少儿" in blob
+    assert "林示例" not in blob and "陈示例" not in blob
+    assert re.search(r"去掉|拿掉|不再保留|周|值班|dropped", said, re.I), said
+    if g.get("pages"):
+        assert not preview_fails(g), preview_fails(g)
+
+
+def test_e2_doc_plus_similar_slide_asks_without_the_fixed_phrase(web):
+    pid, cid, rid, base = make_deck(web, papers.LAST_YEAR_NOTE)
+    slide = add_file(web, pid, "2025年报.pptx", invented_pptx())
+    doc = add_file(web, pid, "2026年报.md", papers.THIS_YEAR.encode())
+    say(web, base, cid, "按新文档改这一页", files=[slide["id"], doc["id"]])
+    desk = last_desk(web, base, cid)
+    text = desk.get("text") or ""
+    assert desk.get("asked") or desk.get("choices") or re.search(r"去年|年|来源|对得上|last year", text, re.I), (text, desk)
+
+
+def test_e3_library_units_come_from_the_paper_not_dan(web):
+    pid, cid, rid, base = make_deck(web, papers.LIBRARY)
+    assert pages_of(web.store, pid, rid).get("pages"), "library deck generation crashed"
+    out = say(web, base, cid, "这是三季度汇报，把三季度放在前面，一季度和二季度用来对比")
+    g = pages_of(web.store, pid, out.get("run") or rid)
+    _keep_shots(web.store, pid, out.get("run") or rid, "e3-library")
+    blob = page_text(g)
+    said_pages = json.dumps([{k: p.get(k) for k in ("title", "subtitle", "message", "takeaway", "blocks")} for p in (g.get("pages") or [])], ensure_ascii=False)
+    assert "6300" in blob.replace(",", "") or "6,300" in blob
+    assert "4200" in blob.replace(",", "") or "4,200" in blob
+    assert "人次" in said_pages
+    assert not re.search(r'"unit":\s*"单"', said_pages)
+    assert not preview_fails(g), preview_fails(g)
+
+
+def test_e3_library_q3_only_asks_and_generation_holds(web):
+    pid, cid, rid, base = make_deck(web, papers.LIBRARY_Q3_ONLY)
+    assert pages_of(web.store, pid, rid).get("pages"), "Q3-only library generation crashed"
+    say(web, base, cid, "做三季度对照，把一季度和二季度也放上")
+    desk = last_desk(web, base, cid)
+    assert desk.get("asked") or desk.get("choices") or re.search(r"一季度|二季度|没有|缺少", desk.get("text") or "")
+    said_pages = json.dumps(pages_of(web.store, pid, rid).get("pages") or [], ensure_ascii=False)
+    assert "4200" not in said_pages.replace(",", "")

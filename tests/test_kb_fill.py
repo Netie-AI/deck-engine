@@ -104,6 +104,23 @@ def test_contrast_reads_the_shape_under_the_words():
     assert _ground([photo, band, dict(word, y=.55)], 2) == ""            # half on the photo: not known
 
 
+def test_jpeg_preview_bytes_are_labelled_jpeg_not_png(monkeypatch):
+    """Repair shots from engine.preview are JPEG. Labelling them PNG blocks the model."""
+    seen = {}
+
+    def complete(role, messages, max_tokens=0, schema=None):
+        seen["url"] = messages[1]["content"][1]["image_url"]["url"]
+        return '{"ok": true}', {"input_tokens": 1, "output_tokens": 1}
+
+    monkeypatch.setattr(k.provider, "complete", complete)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 24
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+    k.ask("s", "p", 20, None, images=[jpeg])
+    assert seen["url"].startswith("data:image/jpeg;base64,"), seen["url"][:40]
+    k.ask("s", "p", 20, None, images=[png])
+    assert seen["url"].startswith("data:image/png;base64,"), seen["url"][:40]
+
+
 def test_fixed_chinese_words_of_a_template_are_found_in_an_english_deck():
     slide = {"layout": "canvas", "boxes": [{"text": "\u8b70\u7a0b", "font": "\u9ed1\u4f53"}, {"text": "Target"}]}
     assert k.foreign(slide, "en") == ["\u8b70\u7a0b"] and k.foreign(slide, "zh") == []

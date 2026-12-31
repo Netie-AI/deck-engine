@@ -233,9 +233,33 @@ def move_block(store: Path, pid: str, cid: str | None, rid: str, page: int, bloc
     got = src["blocks"].pop(int(block))
     dst.setdefault("blocks", []).append(got)
     what = f"第 {page} 页的一块移到第 {to} 页"
+    from . import edits
+    note = ""
+
+    def hard() -> list:
+        try:
+            fitted = edits._keep_pages(copy.deepcopy(pages), g)
+        except Exception:
+            fitted = pages
+        return edits._fails(fitted, g)
+
+    if hard():
+        edits._squeeze(dst)
+        note = "挤紧后"
+    if hard():
+        pages = edits._split(pages, b)
+        note = "拆到下一页后"
+    if hard():
+        raise Err("移过去会超出可读范围，所以没有搬。文件还是原样。")
     log("重新排一遍")
     ask_keep = desk._ask_keep(store, pid, f"page {page} block {block}", what, what)
-    return desk._tell(store, pid, cid, _rebuild(store, pid, rid, pages, g, r, what, t0, log, render), what + "。数字没有变。", ask_keep=ask_keep)
+    if note == "拆到下一页后":
+        say = f"第 {page} 页的一块移到第 {to} 页，放不下的拆到下一页。数字没有变。"
+    elif note == "挤紧后":
+        say = f"第 {page} 页的一块移到第 {to} 页，这一页挤紧了。数字没有变。"
+    else:
+        say = f"第 {page} 页的一块移到第 {to} 页。数字没有变。"
+    return desk._tell(store, pid, cid, _rebuild(store, pid, rid, pages, g, r, what, t0, log, render), say, ask_keep=ask_keep)
 
 
 def relayout(store: Path, pid: str, cid: str | None, rid: str, page: int, log=lambda t: None, render=None) -> dict:
