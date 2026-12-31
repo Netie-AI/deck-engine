@@ -208,6 +208,7 @@ window.dsSay = [
 ["没有这个做法", "there is no such recipe"],
 ["还不能分享：", "cannot be shared yet: "],
 ["换一种改法：", "trying another way: "],
+["没有这一关", "There is no such level"],
 ["至少留一句", "Keep at least one line"],
 ["只这一次。", "Only this time."],
 ["做成会动的", "making it move"],

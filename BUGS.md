@@ -134,3 +134,8 @@ No security holes, keys or customer data here.
 - [open] 2026-12-29 tests/test_workbook.py | linux-percent-round | on this Linux VM, manpower-review reports 211% where the saved finding is 210%; the same miss fails on origin/main
 - [fixed: tests/test_same_hand.py::test_a_wish_changes_the_file_and_the_deck_is_not_written_again] 2026-12-30 deck_engine/studio/work/desk.py | rewrite-for-an-edit | "add a row" to a deck in the format of a sample wrote the whole deck again, and right things from the last version were gone
 - [fixed: tests/test_same_hand.py::test_a_card_moves_and_a_lane_left_with_one_card_is_still_a_lane] 2026-12-30 deck_engine/studio/same_map.py | boxes-without-kin | a lane left with one card was no longer read as a lane
+- [open] 2026-12-31 deck_engine/studio/work/router.py | move-while-busy | a chat can be moved into a project while its job runs; the folder goes away and the job ends in FileNotFoundError
+- [open] 2026-12-31 deck_engine/studio/project_space.py | upload-asks-model | every upload indexes all papers of the project again with the model, inside the upload request, and an unusable answer goes through the whole model chain; the page waits
+- [open] 2026-12-31 deck_engine/studio/work/desk.py | raw-error-text | a model that does not answer shows '没有做成：RuntimeError: the model gave no usable JSON ...' in the chat, developer English to a reader of Chinese
+- [open] 2026-12-31 deck_engine/studio/work/desk.py | swap-rule-zh | the rule kept after a swap is Chinese in an English project ('第 3 页：Columns 换成Bars')
+- [open] 2026-12-31 deck_engine/studio/static/work.css | phone-send-wrap | at 390 px the send button of the big box drops to a second line on the left

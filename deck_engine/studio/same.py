@@ -132,8 +132,9 @@ def _key(p: dict, skip=()) -> str:
     return hashlib.sha1(json.dumps([p.get("about"), [f["sha"] for f in _papers(p, skip)]], ensure_ascii=False).encode()).hexdigest()
 
 
-def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
-    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already."""
+def add_file(store: Path, pid: str, name: str, path: Path, think: bool = True) -> dict:
+    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already.
+    think=False: the index is made by rules, no model is asked (the papers of an example have to be there at once)."""
     d = _dir(store, "projects", pid)
     if Path(name).suffix.lower() in crunch.TABLES and (path.stat().st_size > MAX_PAPER or crunch.big(path := _named(path, name))):
         parts, bad = [(name, None)], []
@@ -163,7 +164,7 @@ def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
         pass
     try:
         from .project_space import index_same
-        index_same(d)
+        index_same(d, think)
     except Exception:
         pass
     return {"added": added, "skipped": bad}
