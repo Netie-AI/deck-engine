@@ -422,7 +422,7 @@ edKind("word", (ed, main) => {
       if (o != null) select(c.p, o); if (Q) { clearTimeout(timer); timer = setTimeout(flush, 1200); }
     }, 0);
   });
-  root.addEventListener("focusout", () => flush());
+  root.addEventListener("focusout", () => setTimeout(flush, 300));       // not at once: the bar is drawn new while it saves, and the button he presses would be gone
 
   // ---------------------------------------------------------------- copy and paste
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

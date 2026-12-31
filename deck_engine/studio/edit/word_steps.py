@@ -629,7 +629,7 @@ class Edit:
             self.runs(p, at, blocks[0]["runs"])
             blocks = blocks[1:]
         last = None
-        if tail is not None and tail is not p and blocks and plain(blocks[-1]):
+        if tail is not None and len(s["blocks"]) > 1 and blocks and plain(blocks[-1]):
             last, blocks = blocks[-1], blocks[:-1]
         for b in blocks:
             if b.get("rows"):
