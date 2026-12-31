@@ -98,7 +98,7 @@
     if (n && right && (s.done.run || s.done.fresh) && !cur.base) cur.base = { chat: here(), runs: runs() };
     if (!right && !(n && s.page === "connect")) return elsewhere(s);
     if (top && !(n && top.contains(n))) { const x = top.querySelector('[data-guide="close"], [data-guide="viewer-close"]'); if (x) return paint("close", x, L("看完了就关上，接着走。", "Close this when you have seen it, then go on."), []); }
-    if (!n) { cur.since = cur.since || Date.now(); if (Date.now() - cur.since > 1500) paint("none", null, T(s), extras(s), s.done.ready ? "" : L("这一页现在没有这个按钮，可以先跳过。", "This page does not have that button now. You can skip it.")); return; }
+    if (!n) { cur.since = cur.since || Date.now(); if (Date.now() - cur.since > 6000) paint("none", null, T(s), extras(s), s.done.ready ? "" : L("这一页现在没有这个按钮，可以先跳过。", "This page does not have that button now. You can skip it.")); return; }
     cur.since = 0;
     if (inside && slim() && !document.body.classList.contains("side-open")) { const m = find("menu"); if (m) return paint("menu", m, L("先点左上角的菜单。", "Open the menu first, top left."), []); }
     const bare = s.model && !ready();

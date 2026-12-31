@@ -137,7 +137,7 @@ def web(tmp_path, monkeypatch):
 
 def done(c, r):
     j = r.json()["job"]
-    for _ in range(600):
+    for _ in range(1500):                                         # a check, not a clock: five minutes on a busy computer
         x = c.get(f"/api/work/jobs/{j}").json()
         if x["state"] != "running":
             assert x["state"] == "done", x

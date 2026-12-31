@@ -179,7 +179,7 @@ def play(pg, until, limit=420) -> list[str]:
             pg.click(".gd-end .btn.primary")
         elif y["go"]:
             pg.click(".gd-tip .gd-btns .btn")
-        else:
+        elif y["light"]:
             pg.mouse.click(*y["light"])
     return said
 
@@ -279,3 +279,16 @@ def test_a_long_job_lets_him_go_on_and_calls_him_back(site, monkeypatch):
     pg.click(".gd-call .btn")
     pg.wait_for_selector('[data-guide="view"]')
     assert not pg.faults
+
+
+def test_a_page_that_is_slow_to_come_is_not_called_a_page_without_the_button(site):
+    """1.5 seconds were too short on a busy computer: the guide said the button is not there and offered to skip it."""
+    pg = site()
+    pg.add_style_tag(content='[data-guide="finished"]{display:none!important}')
+    pg.click(".gd-hello .btn.primary")
+    pg.wait_for_selector(".gd-hole")
+    pg.click('[data-guide="nav-play"]')
+    pg.wait_for_function("location.hash.startsWith('#/play')")
+    pg.wait_for_timeout(3000)
+    assert "没有这个按钮" not in pg.inner_text(".gd-tip")
+    pg.wait_for_function("document.querySelector('.gd-tip').innerText.includes('没有这个按钮')", timeout=20000)      # but it does say so when it really is not there
