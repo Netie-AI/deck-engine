@@ -588,6 +588,14 @@ def put(im: Image.Image, q: dict, pics, long: float) -> None:
 
 # ---------------------------------------------------------------- the whole picture
 
+def srgb(icc: bytes | None) -> bool:
+    """Are the colours those of a screen already? Most files say so in a profile that changes nothing."""
+    try:
+        return not icc or "srgb" in ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(io.BytesIO(icc))).lower()
+    except (ImageCms.PyCMSError, OSError, ValueError):
+        return False
+
+
 def upright(im: Image.Image) -> Image.Image:
     """The first frame as it is meant to be seen: turned as the camera says, in the colours of a screen, RGB or RGBA."""
     icc = im.info.get("icc_profile")
@@ -598,7 +606,7 @@ def upright(im: Image.Image) -> Image.Image:
     if icc and im.mode in ("RGB", "RGBA", "CMYK", "L"):
         try:
             prof = ImageCms.ImageCmsProfile(io.BytesIO(icc))
-            if "srgb" not in ImageCms.getProfileDescription(prof).lower():
+            if not srgb(icc):
                 al = im.getchannel("A") if im.mode == "RGBA" else None
                 im = ImageCms.profileToProfile(im.convert("RGB") if im.mode == "RGBA" else im, prof, ImageCms.createProfile("sRGB"), ImageCms.Intent.RELATIVE_COLORIMETRIC, "RGB")
                 if al:

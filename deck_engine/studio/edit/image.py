@@ -421,8 +421,8 @@ def routes(r, store, say) -> None:
             d = path_of(store(), eid)[0].parent
             f, small = first(d), d / "show.jpg"
             with guard(f) as im:
-                same = im.format in ("PNG", "JPEG", "WEBP") and im.mode in ("RGB", "RGBA", "L", "P", "LA") and getattr(im, "n_frames", 1) == 1 and not im.info.get("icc_profile")
-                form = im.format
+                form = "JPEG" if im.format == "MPO" else im.format                      # MPO: a photo of a phone with a small copy behind it
+                same = form in ("PNG", "JPEG", "WEBP") and im.mode in ("RGB", "RGBA", "L", "P", "LA") and (im.format == "MPO" or getattr(im, "n_frames", 1) == 1) and D.srgb(im.info.get("icc_profile"))
             if same:
                 return f, f"image/{form.lower()}"
             for g, t in ((small, "image/jpeg"), (small.with_suffix(".png"), "image/png")):

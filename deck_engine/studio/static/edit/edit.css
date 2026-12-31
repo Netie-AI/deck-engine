@@ -29,6 +29,7 @@ body.edit{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;heigh
 .e-rec small{margin-left:auto;color:var(--ink-3)}
 .e-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1F1C18;color:#fff;padding:10px 16px;border-radius:var(--r);z-index:60;max-width:min(90vw,560px)}
 .e-toast.bad{background:#A32021}
+.edit .sh-menu{display:none}
 @media (max-width:720px){
   body.edit{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}
   .e-top{overflow-x:auto;padding:6px 8px}.e-top .saved{display:none}.e-top .name{max-width:38vw}

@@ -84,7 +84,7 @@ def steps_of(s: dict, said: list, area: list[float] | None, seen: bool, wish: st
             a = _inside(_share(y.get("at"), (4,)), area)
             x, yy, w, h = px(a)
             m = 0 if a == area else max(.12 * min(w, h), 3 * u)
-            add("hide", x=x - m, y=yy - m, w=max(w, 2) + 2 * m, h=max(h, 2) + 2 * m, how=y.get("how") if y.get("how") in ("mosaic", "blur", "cover") else "mosaic")
+            add("hide", seed=secrets.randbelow(99999), x=x - m, y=yy - m, w=max(w, 2) + 2 * m, h=max(h, 2) + 2 * m, how=y.get("how") if y.get("how") in ("mosaic", "blur", "cover") else "mosaic")
             notes.append("hide")
         elif do == "mark" and y.get("shape") == "arrow":
             a = _share(y.get("at"), (2, 4))

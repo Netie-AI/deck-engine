@@ -110,6 +110,37 @@ def test_other_kinds_of_pictures_open(tmp_path):
             assert abs(np.asarray(got).astype(int) - np.asarray(im)).mean() < (20 if name == "a.gif" else 14), name
 
 
+def test_a_photo_of_an_iphone_opens(web):
+    heif = pytest.importorskip("pillow_heif")
+    b = io.BytesIO()
+    heif.from_pillow(P.room(160, 100)[0]).save(b, quality=80)
+    m = web.post("/api/edit?filename=IMG_1.HEIC", content=b.getvalue()).json()
+    r = web.get(f"/api/edit/{m['id']}/image/base")
+    assert r.headers["content-type"] == "image/jpeg" and Image.open(io.BytesIO(r.content)).size == (160, 100), "a browser cannot read it, so it gets a copy"
+    d = web.get(f"/api/edit/{m['id']}/file")
+    assert "IMG_1.jpg" in d.headers["content-disposition"] and d.content[:2] == b"\xff\xd8"
+
+
+def test_colours_of_another_profile_are_brought_to_the_screen(web):
+    from PIL import ImageCms
+    icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    odd = icc.replace(b"s\0R\0G\0B", b"x\0R\0G\0B").replace(b"\0s\0R\0G\0B", b"\0x\0R\0G\0B").replace(b"sRGB", b"xRGB")
+    im = P.room(200, 100)[0]
+    for prof, kind in ((icc, "image/png"), (odd, "image/jpeg")):
+        i = web.post("/api/edit?filename=a.png", content=P.blob(im, icc_profile=prof)).json()["id"]
+        assert web.get(f"/api/edit/{i}/image/base").headers["content-type"] == kind, "the page gets the picture the download is made from"
+        assert np.abs(np.asarray(shown(web.store, i)).astype(int) - np.asarray(im)).max() <= 3
+
+
+def test_a_result_of_a_chat_opens_here(web, monkeypatch):
+    from deck_engine.studio.work import desk
+    (web.store / "run").mkdir()
+    (web.store / "run" / "out.png").write_bytes(P.blob(P.room(300, 200)[0]))
+    monkeypatch.setattr(desk, "_run", lambda s, p, r: (web.store / "run", {"ext": "png", "title": "周五: 开放日海报"}))
+    m = web.post("/api/edit/run", json={"pid": "p", "cid": "c", "rid": "r"}).json()
+    assert m["kind"] == "image" and m["name"] == "周五 开放日海报.png" and web.post("/api/edit/run", json={"pid": "p", "cid": "c", "rid": "r"}).json()["id"] == m["id"]
+
+
 def test_a_second_picture_loses_its_notes_and_a_path_is_no_name(web):
     ex = Image.Exif()
     ex[271] = "MarkerMaker"
