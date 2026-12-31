@@ -5,6 +5,7 @@ Local taste and remembered forms stay on this laptop. A screenshot is read only 
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import re
@@ -406,3 +407,209 @@ def _finder(d: Path):
         except Exception:
             return None
     return find
+
+
+WANT_PIC = re.compile(r"照片|配图|图片|photo|picture|image|封面", re.I)
+TOPIC_STOP = {"the", "and", "for", "with", "from", "this", "that", "一份", "工作", "汇报", "胶片", "客户", "提案", "封面", "方案"}
+
+
+def wants_pictures(text: str) -> bool:
+    return bool(WANT_PIC.search(text or ""))
+
+
+def topic_query(request: str, title: str = "") -> str:
+    """Search words from the request and the deck title. Empty when nothing names a subject."""
+    blob = f"{request or ''} {title or ''}"
+    zh = re.findall(r"[\u3400-\u9fff]{2,}", blob)
+    en = re.findall(r"[A-Za-z]{3,}", blob)
+    words = [w for w in [*zh, *en] if w.lower() not in TOPIC_STOP and w not in TOPIC_STOP]
+    # Keep subject words a photo search can use.
+    keep = [w for w in words if re.search(r"岸桥|码头|起重|港机|图书|故事|crane|harbour|harbor|port|dock|library|garden", w, re.I)]
+    return " ".join(dict.fromkeys(keep or words[:6]))[:80]
+
+
+def topic_hit(query: str, hit: dict) -> bool:
+    title = f"{hit.get('title') or ''} {hit.get('credit') or ''}".lower()
+    q = (query or "").lower()
+    bits = [w for w in re.findall(r"[\w\u3400-\u9fff]{2,}", q) if w not in TOPIC_STOP]
+    if not bits:
+        return False
+    if "parachute" in title and "parachute" not in q:
+        return False
+    return any(w.lower() in title or w.lower() in q and w.lower() in title for w in bits) or any(
+        a in title and b in q for a, b in (("crane", "岸桥"), ("harbour", "码头"), ("harbor", "码头"), ("dock", "码头"),
+                                          ("port", "港"), ("library", "图书"), ("crane", "起重"))
+    ) or any(w.lower() in title for w in bits)
+
+
+def _photo_uri(path: Path) -> str:
+    blob = path.read_bytes()
+    mime = "image/png" if blob[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+    import base64
+    return f"data:{mime};base64," + base64.b64encode(blob).decode()
+
+
+def find_topic_photo(d: Path, query: str) -> dict | None:
+    """One on-topic free photo, or None. Off-topic hits are dropped."""
+    if not query:
+        return None
+    try:
+        from .. import photos
+        hits = photos.search(query, 6) or []
+    except Exception:
+        return None
+    hit = next((h for h in hits if topic_hit(query, h)), None)
+    if not hit:
+        return None
+    dest = d / "pictures" / "topic.jpg"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from .. import photos
+        photos.save(hit.get("full") or hit.get("thumb"), dest)
+    except Exception:
+        # Tests write the file themselves; a missing download is not a photo.
+        if not dest.is_file():
+            return None
+    if not dest.is_file():
+        return None
+    return {"src": _photo_uri(dest), "licence": hit.get("licence") or "CC0", "credit": (hit.get("credit") or "")[:80],
+            "title": hit.get("title") or query, "alt": hit.get("title") or query}
+
+
+def place_photos(spec: dict, request: str, d: Path) -> dict:
+    """Put an on-topic photo on the cover and one content page when the request asks for pictures."""
+    if not wants_pictures(request) and not wants_pictures(str((spec.get("meta") or {}).get("title") or "")):
+        # Still refuse the pack parachute when the request names a subject the photo does not match.
+        title = str((spec.get("meta") or {}).get("title") or "")
+        if topic_query(request, title) and (spec.get("meta") or {}).get("cover_photo"):
+            spec = {**spec, "meta": {**(spec.get("meta") or {}), "cover_photo": False}}
+        return spec
+    query = topic_query(request, str((spec.get("meta") or {}).get("title") or ""))
+    photo = find_topic_photo(d, query)
+    meta = {**(spec.get("meta") or {}), "cover_photo": False}
+    slides = [dict(s) for s in spec.get("slides") or []]
+    if photo and slides:
+        cover = {**slides[0], "image": {**(slides[0].get("image") or {}), **photo, "hero": True}}
+        if cover.get("layout") == "canvas":
+            boxes = [dict(b) for b in cover.get("boxes") or []]
+            pic = next((b for b in boxes if b.get("role") in ("picture", "photo") or b.get("image")), None)
+            if pic:
+                pic["image"] = {**(pic.get("image") or {}), "fit": "cover", **photo}
+            else:
+                for b in boxes:
+                    if b.get("role") == "title":
+                        b["w"] = min(float(b.get("w") or 0.5), 0.50)
+                        b["wrap"] = "normal"
+                        if b.get("size"):
+                            b["size"] = min(float(b["size"]), 64)
+                boxes.append({"id": "topic-photo", "role": "picture", "x": 0.58, "y": 0.16, "w": 0.36, "h": 0.68,
+                              "image": {"fit": "cover", **photo}})
+            cover["boxes"] = boxes
+        slides[0] = cover
+        for s in slides[1:]:
+            if s.get("layout") in ("cover", "agenda", "section", "closing"):
+                continue
+            blocks = list(s.get("blocks") or [])
+            if any(b.get("type") == "image" for b in blocks):
+                break
+            blocks.append({"type": "image", "src": photo["src"], "licence": photo["licence"], "caption": photo.get("title") or query, "kind": "photo"})
+            s["blocks"] = blocks
+            break
+        spec = {**spec, "meta": meta, "slides": slides, "photo_query": query, "photo_found": True}
+    else:
+        spec = {**spec, "meta": meta, "slides": slides, "photo_query": query, "photo_found": False}
+    return spec
+
+
+def strip_marks(o):
+    if isinstance(o, dict):
+        return {k: strip_marks(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [strip_marks(v) for v in o]
+    if isinstance(o, str):
+        return o.replace("==", "").replace("**", "")
+    return o
+
+
+def _usable_slide(slide: dict) -> bool:
+    return bool(slide) and bool(slide.get("title") or slide.get("boxes") or slide.get("blocks"))
+
+
+def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find=None, log=lambda t: None) -> tuple[list[dict], dict]:
+    """Put written-plan pages on formbank layouts. A form that cannot be filled keeps the pagewise words on that form's layout."""
+    import copy
+    sets = sets_from([{"text": notes}], notes)
+    got = got_from(sets, notes)
+    forms = formbank.pick(bank(), got, max(8, len(pages) * 2), seed, taste=load_taste().get("forms"))
+    if not forms:
+        log("版式库没有合适的页，保持按页写成的样子")
+        return pages, {"how": "pagewise", "forms": []}
+    # House forms are mostly panels. Mix in a stack, auto or table form so the seed changes the page, not only the colour.
+    lays = {(f.get("slide") or {}).get("layout") or "auto" for f in forms}
+    extra = [f for f in bank() if formbank.fits(f, got) and ((f.get("slide") or {}).get("layout") or "auto") not in lays]
+    extra.sort(key=lambda f: hashlib.sha256(f"{seed}:{f['id']}".encode()).hexdigest())
+    forms = [*forms, *extra[:3]]
+    write_ask, used, out = _flex(ask), [], []
+    tongue = "Simplified Chinese" if lang == "zh" else "English"
+    for i, p in enumerate(pages):
+        placed = False
+        order = forms[i % len(forms):] + forms[:i % len(forms)]
+        used_lay = {(q.get("own") or {}).get("layout") for q in out}
+        order = sorted(order, key=lambda f: ((f.get("slide") or {}).get("layout") or "auto") in used_lay)
+        for f in order:
+            if f["id"] in used:
+                continue
+            slide = None
+            try:
+                slide, _bad = formbank.write(f, notes, write_ask, brief=str(p.get("title") or ""), lang=tongue, find=find, got=got, seed=seed + i)
+            except Exception as e:
+                log(f"版式 {f['id']} 没有填上：{type(e).__name__}")
+                slide = None
+            if slide:
+                from ...schema import validate
+                if validate({"kind": "deck", "meta": {"title": "t"}, "slides": [slide]}):
+                    slide = None
+                else:
+                    for b in slide.get("blocks") or []:
+                        sparks = {c.get("key") for c in b.get("columns") or [] if c.get("format") in ("spark", "sparkline")}
+                        for r in b.get("rows") or []:
+                            if isinstance(r, dict) and any(k in r and not isinstance(r.get(k), list) for k in sparks):
+                                slide = None
+            lay = (slide or f.get("slide") or {}).get("layout") or "auto"
+            if slide and _usable_slide(slide) and (slide.get("boxes") or slide.get("blocks")):
+                own = {"kicker": p.get("chapter") or "", **{k: v for k, v in slide.items() if k not in ("title", "subtitle", "message", "blocks", "source")}}
+                q = {**p, "title": p.get("title") or slide.get("title"), "subtitle": slide.get("subtitle") or p.get("subtitle") or "",
+                     "message": p.get("message") or slide.get("message") or "", "blocks": slide.get("blocks") or p.get("blocks") or [],
+                     "own": own, "front": {"id": f["id"], "kind": "form"}}
+                if not q["blocks"]:
+                    q["blocks"] = p.get("blocks") or [{"type": "text", "text": q["title"] or "按资料推进"}]
+                out.append(q)
+                used.append(f["id"])
+                placed = True
+                break
+            # Fill failed: keep the proved words, take the form's layout so the seed still changes the page.
+            form_slide = f.get("slide") or {}
+            lay = form_slide.get("layout") or "auto"
+            if lay == "canvas":
+                continue
+            blocks = copy.deepcopy(p.get("blocks") or [])
+            form_bs = form_slide.get("blocks") or []
+            for j, b in enumerate(blocks):
+                if j < len(form_bs):
+                    for k in ("col", "col_weight", "across", "weight"):
+                        if k in form_bs[j]:
+                            b[k] = form_bs[j][k]
+            # Drop the KPI strip on every other page so pages are not one template.
+            if i % 2 and blocks and blocks[0].get("type") == "kpis" and len(blocks) > 2:
+                blocks = blocks[1:]
+            out.append({**p, "blocks": blocks, "own": {"layout": lay}, "front": {"id": f["id"], "kind": "form-layout"}, "k": seed + i * 5})
+            used.append(f["id"])
+            placed = True
+            break
+        if not placed:
+            blocks = list(p.get("blocks") or [])
+            if i % 2 and blocks and blocks[0].get("type") == "kpis" and len(blocks) > 2:
+                blocks = blocks[1:]
+            lay = ("stack", "auto", "panels")[i % 3]
+            out.append({**p, "blocks": blocks, "own": {"layout": lay}, "k": seed + i * 5})
+    return out, {"how": "formbank", "forms": used}

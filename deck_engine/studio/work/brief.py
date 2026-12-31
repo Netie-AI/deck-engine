@@ -156,9 +156,14 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
             pages = b or a
     if sample and not pages:
         pages = page_count(sample.get("pages"))
+    dense = bool(re.search(r"密排|详细|\bdense\b|\bdetailed\b", t, re.I))
+    assumed = ""
+    if not files and (make or "deck") == "deck" and len(re.sub(r"\s+", "", t)) <= 16:
+        assumed = "没有资料时按工作汇报来做：给主管看，用资料里已有的话，不编数字。" if lang == "zh" else "No papers: a work report for a manager, using only the words given, no invented figures."
     return {"make": make or "deck", "sure": bool(make), "looks": looks, "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
             "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": pages,
-            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal", "acceptance", "boq", "delivery-plan", "po-pack", "risk-register", "sow"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
+            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal", "acceptance", "boq", "delivery-plan", "po-pack", "risk-register", "sow"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t),
+            "dense": dense, **({"assumed": assumed} if assumed else {}), **({"ready": rid} if rid else {})}
 
 
 def understand(text: str, files: list[dict], projects: list[dict], store: Path, known: str = "", runs: list[dict] = (), here: str = "", ask=None) -> dict:
@@ -240,6 +245,8 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
     b["pages"] = page_count(b.get("pages"))
     if b.get("way") == "same" and b.get("pages") == 2:
         b["kind"], b["kind_name"] = "", ""
+    if re.search(r"密排|详细|\bdense\b|\bdetailed\b", text or "", re.I):
+        b["dense"] = True
     return b
 
 

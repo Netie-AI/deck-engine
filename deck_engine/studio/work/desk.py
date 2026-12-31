@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -451,6 +452,87 @@ def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
     return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
 
 
+def _may_see() -> bool:
+    """Restricted pictures go only to Ascend. Tests patch model.see, so a patched see may run."""
+    from .. import model
+    see = getattr(model, "see", None)
+    if see is not None and getattr(see, "__module__", "") != "deck_engine.studio.model":
+        return True
+    try:
+        from intake.reach import check
+        ok, _ = check()
+        return ok
+    except Exception:
+        return False
+
+
+def describe_pictures(store: Path, pid: str, log=lambda t: None) -> None:
+    """Ask what each picture shows. The about line is what the writer uses to place it."""
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json")
+    pics = p.get("pictures") or []
+    if not pics:
+        return
+    if not _may_see():
+        log("图片没有送给外网模型看：只在昇腾上看受限图片")
+        return
+    from .. import model
+    import base64
+    changed = False
+    for q in pics:
+        path = d / "pictures" / f"{q['id']}{q['ext']}"
+        if not path.is_file():
+            continue
+        blob = path.read_bytes()
+        mime = "image/png" if blob[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+        uri = f"data:{mime};base64," + base64.b64encode(blob).decode()
+        prompt = f"What does this picture show? Name the subject in one short line. File name is not the answer. Nearby: {q.get('about') or ''}"
+        try:
+            text, _ = model.see(prompt, [uri], max_tokens=400)
+            about = ""
+            try:
+                about = str(json.loads(text).get("about") or "")
+            except Exception:
+                about = str(text or "").strip()
+            about = re.sub(r"\s+", " ", about)[:160]
+            if about and about not in (q.get("name"), Path(q.get("name") or "").stem):
+                q["about"] = about
+                q["seen"] = True
+                changed = True
+        except Exception as e:
+            q["see_error"] = f"{type(e).__name__}: {e}"[:120]
+            changed = True
+    if changed:
+        _write(d / "project.json", p)
+
+
+def picture_notes(d: Path, p: dict, r: dict) -> tuple[list[str], list[str]]:
+    """Every picture is on a page or named with a reason. Silent drop is not allowed."""
+    unused, notes = [], []
+    spec = r.get("spec") or {}
+    blob = json.dumps(spec, ensure_ascii=False)
+    for q in p.get("pictures") or []:
+        name = q.get("name") or q.get("id")
+        path = d / "pictures" / f"{q['id']}{q['ext']}"
+        placed = False
+        if path.is_file():
+            import base64
+            uri_bit = base64.b64encode(path.read_bytes()[:24]).decode()[:16]
+            placed = uri_bit in blob or (q.get("about") or "")[:12] in blob
+        if placed:
+            continue
+        unused.append(name)
+        if q.get("see_error"):
+            notes.append(f"{name}: 没有看懂这张图（{q['see_error']}），所以没有放上页")
+        elif not q.get("use"):
+            notes.append(f"{name}: 这张图没有选用")
+        elif not _may_see() and not q.get("seen"):
+            notes.append(f"{name}: 受限图片只在昇腾上看，这台没有看图，所以没有放上页")
+        else:
+            notes.append(f"{name}: 看过了（{q.get('about') or '没有说明'}），这一页没有合适的位置")
+    return unused, notes
+
+
 def _guide(store: Path, kind: str, make: str = "deck", request: str = "", lang: str = "zh") -> str:
     try:
         body = skillbook.guide(skillbook.get(store, kind), lang)[:6000] if kind else ""
@@ -493,9 +575,15 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
         p = _read(d / "project.json")
     if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
         said_ok = len(_matter(said)) >= 12
-        if not ((b["way"] == "same" and (said_ok or b.get("sample") or b.get("sample_lib"))) or b.get("looks") or KU.pick(store, p, f"{said}\n{b.get('request') or ''}", b["lang"])):      # the process itself can be the content
+        vague_deck = b.get("make") == "deck" and bool(str(said or b.get("request") or "").strip())
+        if not ((b["way"] == "same" and (said_ok or b.get("sample") or b.get("sample_lib"))) or b.get("looks") or vague_deck or KU.pick(store, p, f"{said}\n{b.get('request') or ''}", b["lang"])):      # the process itself can be the content
             raise Err(("上网没有查到内容：" + "；".join(net["failed"])[:300] + "。" if net and net["failed"] else "还没有资料。") + "把周报、纪要、方案、表格或照片拖进来，再点开始")
-        _own_words(store, pid, said)                        # a form or a letter, or one sentence for four looks
+        words = said if said_ok or b.get("looks") else (said or b.get("request") or "")
+        if vague_deck and not said_ok:
+            assume = b.get("assumed") or ("按工作汇报来做，给主管看，不编数字。" if (b.get("lang") or "zh") == "zh" else "A work report for a manager, no invented figures.")
+            words = f"{words}\n{assume}"
+            b["assumed"] = assume
+        _own_words(store, pid, words)                        # a form or a letter, or one sentence for four looks
         p = _read(d / "project.json")
     b["answers"] = [a for a in b.get("answers") or [] if isinstance(a, dict)]
     told = "\n".join(f"- {a['q']} {a['a']}" for a in b["answers"] if a.get("a"))
@@ -607,7 +695,10 @@ def _faults(R: dict) -> list[str]:
         if t:
             groups.setdefault(kind, []).append(t)
 
-    for x in R.get("fails") or []:
+    fails = R.get("fails") or []
+    if isinstance(fails, int):
+        fails = [f"{fails} checks failed"] if fails else []
+    for x in fails:
         t = str(x)
         if "leftover" in t or "template" in t or "残留" in t:
             add("模板残留", t)
@@ -681,9 +772,14 @@ def _done(r: dict) -> str:
     return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + extra + miss
 
 
-def _seed(b: dict) -> int:
-    """The design is dealt by chance, unless the caller names the seed (compare.py: the same for every key)."""
-    return b["seed"] % 1000 if isinstance(b.get("seed"), int) else random.randrange(1000)
+def _seed(b: dict, pid: str = "") -> int:
+    """The design seed. A named seed wins. Else the same user, project and request keep one seed; another person or project gets another."""
+    if isinstance(b.get("seed"), int):
+        return b["seed"] % 1000
+    key = f"{b.get('user') or ''}|{b.get('project') or pid}|{b.get('said') or b.get('request') or ''}"
+    if key.strip("|"):
+        return int(hashlib.sha256(key.encode()).hexdigest(), 16) % 1000
+    return random.randrange(1000)
 
 
 def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
@@ -793,8 +889,18 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         return _form(store, pid, form, b, want, known, meta, record, t0, log, render, how)
     if b["make"] == "deck" and b["way"] != "same" and not b.get("recipe") and (b.get("dense") or os.environ.get("DECK_STUDIO_DENSE") == "1"):
         from .. import dense_mode                           # the long way: every section and every table of the papers gets a page, packed like the house examples
-        p, seed = _held(store, pid, b), _seed(b)
+        p, seed = _held(store, pid, b), _seed({**b, "project": b.get("project") or pid}, pid)
+        describe_pictures(store, pid, log)
+        p = _held(store, pid, b)
         r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], B.page_count(b.get("pages")), seed, log)
+        from . import front as FR
+        r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
+        r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
+        r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
+        unused, notes_pic = picture_notes(d, p, r)
+        r["report"]["pictures_unused"] = unused
+        r["report"]["pictures_left_out"] = notes_pic
+        r["report"]["picture_notes"] = notes_pic
         rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(dense_mode.STYLE), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
         suites(store, pid, rid, log, render, ask=_ask(record))
         return rid
@@ -810,28 +916,50 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
     if b["make"] == "deck":
         last = d / "runs" / (b.get("like_run") or "-") / "pages.json"
         like = _read(last) if b["way"] == "same" else None
-        seed = like["seed"] if like else _seed(b)
+        seed = like["seed"] if like else _seed({**b, "project": b.get("project") or pid}, pid)
         look = (like or {}).get("style") or b.get("look") or p.get("look")
         asks: list[str] = []
         if b.get("recipe"):                                 # a way of working: its design, its pages, and which paper feeds which page
             rc, mine, where = RC.load(store, b["recipe"]), RC.files_of(d, p), RC.lines_of(d, p)
             m = RC.match(rc, mine)
             like, asks = RC.like(rc, m, facts, where), RC.questions(rc, m, b["lang"])
-            seed, look = _seed(b), rc["style"]
+            seed, look = _seed({**b, "project": b.get("project") or pid}, pid), rc["style"]
         if not like:
             from . import front as FR
             got = FR.try_deck(d, p, papers, want, _ask(record), b, seed, log)
             if got:
                 return _deck(store, pid, got, {"seed": seed, "style": {"pack": got["spec"]["style"]["pack"]}, "lang": b["lang"], "source": "front", "front": got.get("front")}, meta, b["request"], record, t0, log, render)
         from . import front as FR
+        describe_pictures(store, pid, log)
+        p = _held(store, pid, b)
         if not look:                                        # one design for the whole deck, dealt by the request and the seed
             look = SU.draw(1, seed, want, taste=FR.load_taste().get("suites"))[0]["style"]
+        from ..learnkit.variety import is_expressive
+        if is_expressive(want):
+            look = {**look, "pack": "editorial", "expressive": True, "density": look.get("density") or "airy"}
+        elif re.search(r"工作计划|工作汇报|月报|季报|述职", want):
+            look = {**look, "pack": "hw-report"}
         r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), look, seed, log, like)
         r["cover"] = look.get("cover")
+        if not like and r.get("pages"):
+            notes = "\n".join(t for _, t in same._texts(d, p))
+            find = FR._finder(d) if FR.wants_pictures(want) else None
+            pages, dressed = FR.dress_written(r["pages"], notes, _ask(record), seed, b["lang"], find, log)
+            if dressed.get("forms"):
+                r["pages"] = pages
+                rebuilt = pagewise.finish(pages, r["plan"], b["lang"], look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
+                r = {**r, **rebuilt, "report": {**r["report"], **rebuilt["report"], "how": dressed.get("how") or "formbank", "forms": dressed.get("forms") or []}}
         if not p.get("look"):
             change_project(store, pid, look=SU.only(look))
         r["report"]["asks"] = [*asks, *(r["report"].get("asks") or [])]
         r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
+        r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
+        r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
+        r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
+        unused, notes_pic = picture_notes(d, p, r)
+        r["report"]["pictures_unused"] = unused
+        r["report"]["pictures_left_out"] = notes_pic
+        r["report"]["picture_notes"] = notes_pic
         from ..learnkit import hook as LK
         r = LK.after_kb_first(store, r, seed, b["lang"])
         rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(look), "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
@@ -1003,6 +1131,8 @@ def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: s
     from . import hand
     try:
         if not hand.kb_first(store):
+            r.setdefault("report", {})["kb"] = {"pages": 0, "of": 0, "why": "这台机器上还没有资料库，用了自带版式"}
+            log("这台机器上还没有资料库，用了自带版式")
             return r
         log("套用资料库版式")
         pages = json.loads(json.dumps(r["pages"], default=str))

@@ -2039,8 +2039,9 @@ def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pag
             out.append({"layout": "section", "number": f"{k:02d}", "kicker": f"SECTION {k:02d} · {ch}", "variant": {"section": "split"},
                         "image": {"art": "rays", "hero": True}, "title": ch, "subtitle": clip(inside[0], 40 if lang == "zh" else 90)})
         out.append(s)
-    spec = {"kind": "deck", "meta": {"title": cover["title"].replace("==", ""), "lang": lang, "source": inv["title"] or w["source"], "cover_photo": True, "sections": chapters},
+    spec = {"kind": "deck", "meta": {"title": cover["title"].replace("==", ""), "lang": lang, "source": inv["title"] or w["source"], "cover_photo": False, "sections": chapters},
             "style": {**STYLE, "seed": seed}, "slides": out}
+    spec = json.loads(json.dumps(spec, ensure_ascii=False).replace("==", "").replace("**", ""))
     spec = valid(spec, log)
     log("排版、检查" if lang == "zh" else "laying out and checking")
     spec, rep = repair(spec, log)

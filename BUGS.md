@@ -17,7 +17,7 @@ No security holes, keys, customer data or private hosts here.
 ## Recurring (this repo, 28 Dec 2026 audit and PR 143-145 reviews)
 
 - [open] 2026-12-28 deck_engine/studio/pagewise.py:33 | front-looks | front page LOOKS has 4 red packs; 18 other deck packs are only CLI or the older editor
-- [open] 2026-12-28 deck_engine/studio/photos.py | front-photos | photos.search exists but work/ and pagewise never call it, so front-page decks get no image search
+- [fixed: tests/test_scenarios_generation.py::test_g3_pitch_asks_for_on_topic_photos] 2026-12-28 deck_engine/studio/photos.py | front-photos | photos.search exists but work/ and pagewise never call it, so front-page decks get no image search
 - [open] 2026-12-28 deck_engine/engine.py:157 | craft-skip | engine.preview skips the craft critic, so the front page never runs it
 - [open] 2026-12-28 deck_engine/studio/skills_builtin | skill-zh | 12 built-in skills ask in Chinese, so an English request got Chinese questions
 - [open] 2026-12-28 deck_engine/studio/pagewise.py | silent-fallback | a variant whose pages have no model canvas still lands in alts as if it were designed (PR 143 e80ba7a). No guard on this branch; canvas_alt lives on #143
@@ -35,7 +35,7 @@ No security holes, keys, customer data or private hosts here.
 - [open] 2026-12-28 deck_engine/__main__.py | same-pick | variants on hw-iron-triangle draws its content pages the same for 6 seeds (look distance 0.0 on slide 9): the spec does not opt in to variety, and nothing says so
 - [open] 2026-12-28 deck_engine/studio/kb_deck.py | same-pick | the KB picker always takes the best scoring page, so the same content gets the same template every time
 - [open] 2026-12-28 deck_engine/studio/look.py | look-blind | look distance reads 0.05 for a red staircase against a photo page: the grid sees where ink is, not what it is
-- [open] 2026-12-28 deck_engine/studio/pagewise.py | writer-ceiling | the front page writer is asked for 250 to 450 characters and 2 to 4 blocks and is not told about icons, delta, highlight, target or chart notes, so no model can write a page like hw-iron-triangle; studio/authored.py is the way round, not wired in yet
+- [fixed: tests/test_scenarios_generation.py::test_g1_dense_pages_carry_500_to_700_chinese_chars] 2026-12-28 deck_engine/studio/pagewise.py | writer-ceiling | the front page writer is asked for 250 to 450 characters and 2 to 4 blocks and is not told about icons, delta, highlight, target or chart notes, so no model can write a page like hw-iron-triangle; studio/authored.py is the way round, not wired in yet
 - [fixed: tests/test_kb_convert.py] 2026-12-28 deck_engine/studio/kb_extract.py | kb-hidden-pdf-map | LibreOffice omits hidden slides so PDF page i was written onto slide i
 - [fixed: tests/test_kb_convert.py] 2026-12-28 deck_engine/studio/kb_extract.py | kb-ph-xfrm | A placeholder with empty spPr had no box, so explode skipped it and the blank kept its words
 - [fixed: tests/test_kb_convert.py] 2026-12-28 deck_engine/studio/learn.py | kb-ph-anchor | Title valign was guessed bottom because inherited bodyPr anchor was ignored

@@ -66,6 +66,7 @@ THE PAGE
 - "title": one full sentence with the result, at most 30 Chinese characters or 14 English words. "subtitle": scope, period or unit in one short line. "message": why it matters, one sentence of at most 45 characters.
 - "blocks": 2 to 4 blocks, the main visual first. The main visual is one of the forms under MAIN. The others add what it does not say: key figures, reading notes, a table, cards. Never the same facts twice.
 - Together 250 to 450 Chinese characters (or 130 to 230 English words) on the page: full, but every line short. A label has at most 10 characters, a point at most 24, the text of a card 20 to 55, a table cell at most 22.
+- On a dense work report the same page holds 500 to 700 Chinese characters and 3 to 6 blocks, still in short lines.
 - "takeaway": one sentence with what follows from the page.
 - "notes": what the speaker says, 2 to 4 sentences.
 - A fact marked [data] is drawn with all its figures: a chart when it has one or two columns of numbers, a table when it has more.
@@ -124,6 +125,8 @@ def _clean(o):
         return {k: _clean(v) for k, v in o.items() if v is not None}
     if isinstance(o, list):
         return [_clean(v) for v in o if v is not None]
+    if isinstance(o, str):
+        return o.replace("==", "").replace("**", "")
     return o
 
 
@@ -465,6 +468,13 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     facts = facts or deck_like.collect(lines, request, ask, log)
     if not facts:
         raise deck_like.DeckLikeError("nothing in these papers fits the request: say in one line what the deck is for")
+    from .learnkit.variety import is_expressive
+    dense_write = bool(re.search(r"密排|详细|工作计划|工作汇报|\bdense\b|\bdetailed\b", request or "", re.I)) and not is_expressive(request)
+    write_sys = WRITE
+    if dense_write:
+        write_sys = WRITE.replace("2 to 4 blocks", "3 to 6 blocks").replace(
+            "Together 250 to 450 Chinese characters (or 130 to 230 English words)",
+            "Together 500 to 700 Chinese characters (or 250 to 360 English words)")
     tongue, pr, pics = LANGS[lang], deck_like.Proof(facts, lines, lang), deck_like.pictures(photos)
     for p in pics.values():
         p["uri"] = _uri(p["blob"])
@@ -503,13 +513,13 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         avoid = [visuals.PER_FAMILY[main[i - 1]][0]] if i and main[i - 1] in visuals.PER_FAMILY else []
         forms = visuals.told(p["shows"][:2], avoid).split("\n")
         lead = [ln for ln in forms if any(ln.startswith(f"- {f}:") for k in p["shows"][:2] for f in visuals.PER_FAMILY[k])]
-        system = WRITE.replace("LANG", tongue).replace("@MAIN@", "MAIN\n" + "\n".join(lead)).replace("@OTHERS@", "OTHERS\n" + "\n".join(ln for ln in forms if ln not in lead))
+        system = write_sys.replace("LANG", tongue).replace("@MAIN@", "MAIN\n" + "\n".join(lead)).replace("@OTHERS@", "OTHERS\n" + "\n".join(ln for ln in forms if ln not in lead))
         if house:
             system = system + "\n" + house
         old = like["pages"][i] if like and i < len(like["pages"]) else None
         if old:
             lead, forms = [], [ln for ln in visuals.told([], (), True).split("\n") if any(ln.startswith(f"- {visuals.form(b)}:") for b in old["blocks"])] or forms
-            system = WRITE.replace("LANG", tongue).replace("@MAIN@", "The same blocks as last time, in this order: " + "; ".join(f"{visuals.form(b)} \"{b.get('title') or ''}\"" for b in old["blocks"])).replace("@OTHERS@", "\n".join(forms))
+            system = write_sys.replace("LANG", tongue).replace("@MAIN@", "The same blocks as last time, in this order: " + "; ".join(f"{visuals.form(b)} \"{b.get('title') or ''}\"" for b in old["blocks"])).replace("@OTHERS@", "\n".join(forms))
             if house:
                 system = system + "\n" + house
         got_pics = [f"{q} {pics[q]['name']} ({pics[q]['size']}): {pics[q]['about']}" for q in p.get("pics") or [] if q in pics]
@@ -698,7 +708,7 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
         if p.get("own"):
             continue
         p["blocks"] = [{**n, "facts": b.get("facts")} for b in p["blocks"] if (n := drawable({k: v for k, v in b.items() if k != "facts"}))]
-    pages = [p for p in pages if p["blocks"]]
+    pages = [p for p in pages if p.get("blocks") or (p.get("own") or {}).get("boxes")]
     changed = []
     if vary:
         boxed, free = [], [p for p in pages if not p.get("own")]

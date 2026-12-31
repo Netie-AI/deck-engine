@@ -1342,7 +1342,8 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
                     slide, issues = adapt(t, got)
                 else:
                   got = ask("You fill slide templates exactly. JSON only.", FILL.format(tbc="待确认" if brief.get("lang") == "zh" else "TBC",
-                            what=describe(t) + (f"; its parts relate as {t['relation']}" if t.get("relation") else ""), slots=slot_lines(t, mask), **common), 9000, "text")
+                            what=describe(t) + (f"; its parts relate as {t['relation']}" if t.get("relation") else ""),
+                            slots=slot_lines(t, mask) + (("\n" + slot_context(t)) if slot_context(t) else ""), **common), 9000, "text")
                   slide, issues = apply(t, got, pics.find, mask)
             except Exception as e:
                 log(f"  slide {no}: fill failed on {t['ref']}: {str(e)[:120]}")
