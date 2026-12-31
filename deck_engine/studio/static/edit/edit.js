@@ -35,14 +35,16 @@ const ed = {
     return p.then(async () => { ed.busy--; bar(); if (!(o && o.quiet)) await ed.on.refresh(step); }, async (e) => { ed.busy--; ed.bad = e.message; bar(); toast(e.message, true); if (ed.on.refresh) await ed.on.refresh(null); throw e; });
   },
   async go(n) { await ed.line; ed.m = await api(`/api/edit/${ed.id}/go/${n}`, "POST"); bar(); hist(true); await ed.on.refresh(null); },
+  /** One step back (-1) or on (1). What is typed but not sent yet (on.flush) goes first, so undo takes back the last thing he sees. */
+  async by(d) { if (ed.on && ed.on.flush) ed.on.flush(); await ed.line; if (d < 0 ? ed.m.undo : ed.m.redo) await ed.go(ed.m.now + d); },
   /** A panel at the side (below on a phone). side(null) closes it. */
   side(title, ...kids) { const s = $("#side"); s.hidden = !title; if (title) s.replaceChildren(h("h2", {}, h("span", {}, title), ibtn(EI.x, L("关上", "Close"), () => ed.side(null))), ...kids.flat(5).filter(Boolean)); },
 };
 function bar() {
   const m = ed.m;
   $("#top").replaceChildren(ibtn(EI.back, L("返回", "Back"), () => { location.href = m.origin && m.origin.cid ? `/#/c/${m.origin.pid}/${m.origin.cid}` : "/edit/"; }), h("span", { class: "name", title: m.name }, m.name),
-    ibtn(EI.undo, m.undo ? L("撤销：", "Undo: ") + both(m.undo) : L("撤销", "Undo"), () => ed.go(m.now - 1).catch(oops), { disabled: !m.undo }), ibtn(EI.redo, m.redo ? L("重做：", "Redo: ") + both(m.redo) : L("重做", "Redo"), () => ed.go(m.now + 1).catch(oops), { disabled: !m.redo }), ibtn(EI.hist, L("历史", "History"), () => ($("#side .e-hist") ? ed.side(null) : hist())),
-    ...((ed.on && ed.on.tools) || []), h("span", { class: "sp" }), h("span", { class: "saved" + (ed.bad ? " bad" : ""), role: "status" }, ed.busy ? L("正在保存", "Saving") : ed.bad ? L("上一步没有存上", "The last step was not saved") : L("已保存", "Saved")), h("a", { class: "btn sm accent", href: `/api/edit/${ed.id}/file` }, L("下载", "Download")));
+    ibtn(EI.undo, m.undo ? L("撤销：", "Undo: ") + both(m.undo) : L("撤销", "Undo"), () => ed.by(-1).catch(oops), { disabled: !m.undo }), ibtn(EI.redo, m.redo ? L("重做：", "Redo: ") + both(m.redo) : L("重做", "Redo"), () => ed.by(1).catch(oops), { disabled: !m.redo }), ibtn(EI.hist, L("历史", "History"), () => ($("#side .e-hist") ? ed.side(null) : hist())),
+    ...((ed.on && ed.on.tools) || []), h("span", { class: "sp" }), h("span", { class: "saved" + (ed.bad ? " bad" : ""), role: "status" }, ed.busy ? L("正在保存", "Saving") : ed.bad ? L("上一步没有存上", "The last step was not saved") : L("已保存", "Saved")), h("a", { class: "btn sm accent", href: `/api/edit/${ed.id}/file`, onclick: async (e) => { if (ed.on && ed.on.flush) ed.on.flush(); if (!ed.busy) return; e.preventDefault(); await ed.line; location.href = `/api/edit/${ed.id}/file`; } }, L("下载", "Download")));
   if (!ed.busy) ed.bad = null;
 }
 const oops = (e) => toast(e.message, true);
@@ -75,7 +77,7 @@ addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
   if (!(e.ctrlKey || e.metaKey) || typing) return;
   const k = e.key.toLowerCase();
-  if (k === "z" && !e.shiftKey && ed.m.undo) { e.preventDefault(); ed.go(ed.m.now - 1).catch(oops); } else if ((k === "y" || (k === "z" && e.shiftKey)) && ed.m.redo) { e.preventDefault(); ed.go(ed.m.now + 1).catch(oops); } else if (k === "s") { e.preventDefault(); toast(L("每一步都已经存好了", "Every step is already saved")); }
+  if (k === "z" && !e.shiftKey && ed.m.undo) { e.preventDefault(); ed.by(-1).catch(oops); } else if ((k === "y" || (k === "z" && e.shiftKey)) && ed.m.redo) { e.preventDefault(); ed.by(1).catch(oops); } else if (k === "s") { e.preventDefault(); toast(L("每一步都已经存好了", "Every step is already saved")); }
 });
 addEventListener("hashchange", route); addEventListener("ds-lang", route);
 route();

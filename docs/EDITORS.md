@@ -21,3 +21,22 @@ version 0 and is never written to. Every step is one version on disk: undo, redo
 
 A step is plain JSON, so a click and a model's answer go the same way: an AI change is steps like any other and one undo takes it back.
 Errors are `EditError("中文 | English")`.
+
+## Word (`edit/word*.py`, `static/edit/word.js`)
+
+| File | Does |
+|---|---|
+| `word_flat.py` | the package (a part nobody touched keeps its packed bytes) and one paragraph as a string: letters, and one character per picture, tab, break, note mark, formula |
+| `word_view.py` | HTML per block with styles, list numbers, table styles, headers, notes, native charts worked out as Word does; what cannot be drawn is a named box and is counted in the foot |
+| `word_steps.py` | the steps, written into `document.xml` in place; numbering, styles, relationships and comments are only added to |
+| `word_ai.py` | a wish in words: an answer becomes steps he sees first; a new or changed figure stops that line, a missing one is pointed out and not ticked |
+
+- A paragraph is number i on the page (`p[data-p]`) and in the file. A text step says what the page showed (`was`); if the file has something else, nothing is written.
+  So a new kind of content goes into `pieces()` first: the view and the steps both read the string from there.
+- Steps: `text` (ops `[place, gone, come, format?]`), `retext`, `split`, `del`, `mark`, `para`, `break`, `replace`, `link`, `pic`, `picset`, `paste`, `newtable`, `table`, `track`, `rev`,
+  `comment`, `many` (several as one undo). `part` names a header, footer or notes part.
+- The page draws typing, Enter and joining at once and sends typing after 1.2 s or when the caret leaves; all else is drawn when the file has it (`hard`). Nothing is sent while
+  an input method composes. After steps the page reads the file again and replaces only blocks that differ.
+- With tracking on, typed text, deletions, letter and paragraph format, Enter, joining and rows are tracked changes; merged cells, columns and pictures' size are not.
+- Not there: editing text inside text boxes, editing formulas and charts, new footnotes, updating the contents table (Word does it with F9), answers to comments.
+- After a change: `tests/test_edit_word.py`, `tests/test_edit_word_ui.py` (a browser), and look at a page next to the LibreOffice picture of the same file.
