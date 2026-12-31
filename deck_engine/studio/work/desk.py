@@ -316,6 +316,9 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
             else:
                 b["kind"] = ap["id"]
                 b["kind_name"] = ap.get("zh") or picked.get("zh") or b.get("kind_name") or ""
+    if b.get("way") == "same" and B.page_count(b.get("pages")) == 2:
+        b["kind"], b["kind_name"] = "", ""
+        b["questions"] = [q for q in b.get("questions") or [] if "评委" not in str(q.get("q") or "")]
     if b["kind"]:                       # the skill's own questions come after what the message left open
         sk = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")
         grams = lambda t: {t[i:i + 3] for i in range(len(t) - 2)}                  # noqa: E731
@@ -400,8 +403,8 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, witho
     record: list = []
     log("找答案")
     try:
-        from ..project_space import cite_answer, read_once
-        read_once(d)
+        from ..project_space import cite_answer, read_new
+        read_new(d)
         lang = B.lang_of(text)
         cited = cite_answer(d, text, lang)
         cited_used = list(cited.get("used") or [])
@@ -574,19 +577,38 @@ def _words(b: dict) -> str:
 
 
 def _faults(R: dict) -> list[str]:
-    out = []
-    for key in ("fails", "empty", "require", "open", "lost", "left"):
+    groups: dict[str, list[str]] = {}
+
+    def add(kind: str, text: str) -> None:
+        t = str(text).strip()
+        if t:
+            groups.setdefault(kind, []).append(t)
+
+    for x in R.get("fails") or []:
+        t = str(x)
+        if "leftover" in t or "template" in t or "残留" in t:
+            add("模板残留", t)
+        elif "invented" in t or "证据" in t:
+            add("证据", t)
+        elif "step" in t or "quarter" in t or "required" in t or "Excel" in t:
+            add("请求", t)
+        elif "page" in t or "slide" in t or "overflow" in t or "9pt" in t:
+            add("页面", t)
+        else:
+            add("检查", t)
+    for key, label in (("empty", "空位"), ("require", "请求"), ("open", "未填"), ("lost", "丢失"), ("left", "残留")):
         for x in R.get(key) or []:
-            out.append(str(x)[:80])
+            add(label, str(x))
     for row in R.get("layout") or []:
         if isinstance(row, dict):
-            out.extend(f"page {row.get('n')}: {f}" for f in row.get("fails") or [])
+            for f in row.get("fails") or []:
+                add("页面", f"page {row.get('n')}: {f}")
         else:
-            out.append(str(row)[:80])
+            add("页面", str(row))
     fid = R.get("fidelity") if isinstance(R.get("fidelity"), dict) else {}
-    if fid.get("score") is not None and (fid.get("ok") is False or not R.get("ok")):
-        out.append(f"版式 {fid['score']}")
-    return list(dict.fromkeys(out))[:8]
+    if fid.get("score") is not None:
+        add("版式", f"版式 {fid['score']}")
+    return [f"{k}：{'、'.join(dict.fromkeys(v))}" for k, v in groups.items()]
 
 
 def _missing(r: dict) -> str:
@@ -619,6 +641,12 @@ def _done(r: dict) -> str:
         n += f"，版式和样例 {R['like']}% 一致"
     if (R.get("kb") or {}).get("pages"):
         n += f"，其中 {R['kb']['pages']} 页用了资料库版式"
+    if R.get("kind") == "plan-pack":
+        off = [x if isinstance(x, str) else x.get("name", "") for x in R.get("off_pages") or []]
+        tail = (f"没上胶片的 {len(off)} 件：{'、'.join(off[:8])}，都在 Excel 里。" if off else "计划里的每件事，胶片和 Excel 都有。") if R.get("things") else ""
+        if not R.get("ok"):
+            return f"文件做出来了，还有 {len(R.get('fails') or [])} 处没通过检查，请先看这里：" + "；".join(map(str, (R.get("fails") or [])[:5])) + "。" + tail + miss
+        return f"做好了：2 页胶片和 1 份 Excel，用了 {r['seconds']} 秒。" + tail + miss
     if not R.get("ok"):
         return "没有做成：" + ("；".join(_faults(R)) or "检查未通过") + "。" + miss
     extra = ""
@@ -642,9 +670,9 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
     meta = {"title": b["title"], "make": b["make"], "skill": b.get("kind") or "", "brief": {k: b.get(k) for k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "about", "said", "looks")}, "told": told}
     if b.get("map"):
         from deck_engine.project.space import make_map
-        from ..project_space import read_once, style_of
+        from ..project_space import read_new, style_of
         t0, rd = time.time(), _new_run(store, pid)
-        read_once(d)
+        read_new(d)
         look = style_of(d)
         got = make_map(d, rd, b.get("title") or p.get("name") or "", b.get("lang") or "zh", look=look, render=True)
         spec = got["spec"]
@@ -711,8 +739,12 @@ def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
                 _write(sf, {**_read(sf), "sha": f["sha"]})
         else:
             sid = b["sample_lib"]
-        guide = _guide(store, b.get("kind"), b.get("make") or "deck", b.get("request") or "", b["lang"])
-        run = same.make(store, pid, same.Make(sample=sid, request=(want + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=B.page_count(b.get("pages"))), log, known, meta, skip=skip_f)
+        same_plan = B.page_count(b.get("pages")) == 2
+        guide = "" if same_plan else _guide(store, b.get("kind"), b.get("make") or "deck", b.get("request") or "", b["lang"])
+        saved = (b.get("said") or b.get("request") or want).strip()
+        if told and not same_plan:
+            saved = (saved + f"\nAnswers of the person:\n{told}").strip()
+        run = same.make(store, pid, same.Make(sample=sid, request=(saved + (f"\nHow this kind of file is made here:\n{guide[:2500]}" if guide else ""))[:4000], lang=b["lang"], extra=0, pages=B.page_count(b.get("pages"))), log, known, meta, skip=skip_f)
         return run["id"]
     record, t0 = [], time.time()
     if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
@@ -1380,9 +1412,14 @@ def keep_recipe(store: Path, pid: str, rid: str, name: str = "") -> dict:
     d = _dir(store, "projects", pid)
     rd, r = _run(store, pid, rid)
     g, p = _read(rd / "pages.json"), _read(d / "project.json")
-    if not g or g.get("same") or g.get("own") or not g["pages"]:
+    if not g or g.get("same") or not g["pages"]:
         raise Err("这份胶片是照样例或示例做的，它的样例就是做法")
     x = RC.learn(g["pages"], g["style"], RC.files_of(d, p), (_read(d / "facts.json", {}) or {}).get("items") or [], RC.lines_of(d, p), name or r.get("title") or "", g["lang"])
+    if g.get("own"):                                        # a finished example: only when its pages say it all, so that a colleague can use it
+        try:
+            RC.share(x)
+        except RC.RecipeError:
+            raise Err("这份胶片是照样例或示例做的，它的样例就是做法") from None
     return RC.card(RC.save(store, x))
 
 
@@ -1487,7 +1524,7 @@ def look(store: Path, pid: str, cid: str | None, rid: str, log=lambda t: None, r
                 main.update(new, facts=facts)
     was = g["style"].get("stage")
     new = next(x for x in SU.draw(4, seed, r.get("request") or "") if x["ground"] != was)
-    ask_keep = _ask_keep(store, pid, str(was or "look"), str(new.get("ground") or "look"), "another look: same words and figures, new visuals")
+    ask_keep = _ask_keep(store, pid, str(was or "look"), str(new.get("ground") or "look"), "换个样子：字和数字不变，换图形和排版" if g["lang"] == "zh" else "another look: same words and figures, new visuals")
     return _tell(store, pid, cid, _again(store, pid, rid, pages, g, r, "换了一个样子", [], t0, log, render, seed, new["style"], True), "换了一个样子：内容和数字没有变，图形、排版和配色换了。", ask_keep=ask_keep)
 
 

@@ -114,6 +114,14 @@ class NobodyAnswers(ProviderError, ValueError):
         return f"No model can answer now{': ' + why[1].replace('this key', 'the key') if why else ''}. Stopped after {self.calls} calls; your papers and the chat are kept. Try again in a few minutes, or look at the keys under Connections"
 
 
+class NotUsable(RuntimeError):
+    """A model answered every time, and nothing in it could be used."""
+
+    def said(self, zh: bool = True) -> str:
+        return ("模型答了，但答的内容用不上，问了几次都一样。再试一次多半就好；总是这样，就到「连接」换一个模型" if zh else
+                "The model answered, but nothing in it could be used, several times. Trying again usually helps; if it goes on, choose another model under Connections")
+
+
 def nobody(e: Exception) -> NobodyAnswers | None:
     """The "no model answers now" in an error, also when model.py wrapped it."""
     return e if isinstance(e, NobodyAnswers) else getattr(e, "nobody", None)
@@ -121,7 +129,8 @@ def nobody(e: Exception) -> NobodyAnswers | None:
 
 def words(e: Exception) -> str:
     """An error of a job for the person who waits for it."""
-    return n.said() if (n := nobody(e)) else str(e)
+    n = nobody(e) or e
+    return n.said() if isinstance(n, (NobodyAnswers, NotUsable)) else str(e)
 
 
 def use_cursor() -> bool:
@@ -433,6 +442,13 @@ def complete(role: str, messages: list[dict], *, max_tokens: int = 64000,
     if progress:
         progress(len(text))
     usage = {"model": body["model"] if direct else role, "role": role, "provider": which(), **total}
+    ch0 = data.get("choices")[0] if isinstance(data.get("choices"), list) and data.get("choices") else {}
+    stop = ""
+    if isinstance(ch0, dict):
+        stop = str(ch0.get("finish_reason") or ch0.get("stop_reason") or "")
+    stop = stop or str(data.get("stop_reason") or data.get("finish_reason") or "")
+    if stop:
+        usage["stop_reason"] = stop
     if fell:
         # never silent: which models failed before this one answered, and why
         usage["fallback_from"] = fell

@@ -28,7 +28,7 @@ def test_a_question_nobody_answers_costs_a_stated_number_of_calls(three, tmp_pat
 
 
 def test_an_answer_that_is_no_use_is_asked_for_again(three, monkeypatch):
-    three.canned = [{"has": "Your last answer was not valid JSON", "say": {"x": 1}}, {"has": "the question", "say": {"y": 1}}]
+    three.canned = [{"has": "Your last answer was missing: x", "say": {"x": 1}}, {"has": "the question", "say": {"y": 1}}]
     assert kb_fill.ask("s", "the question", 100, "x") == {"x": 1} and len(three.calls) == 2
 
 
@@ -126,3 +126,12 @@ def test_a_key_at_its_limit_for_two_models_is_left_out_for_the_third(three, tmp_
         say()
     rows = used(tmp_path)
     assert len({x["model"] for x in rows}) == 3 and [x["key"] for x in rows][:7] == ["free", "default", "max", "free", "default", "max", "default"]
+
+
+def test_an_answer_nobody_can_use_is_said_in_plain_words(three, monkeypatch):
+    monkeypatch.setattr(kb_fill.time, "sleep", lambda s: None)
+    three.canned = [{"has": "the question", "say": {"y": 1}}]
+    with pytest.raises(provider.NotUsable) as e:
+        kb_fill.ask("s", "the question", 100, "x")
+    assert len(three.calls) == 3 and provider.words(e.value) == e.value.said() and not any(w in e.value.said() for w in ("JSON", "Error", "RuntimeError"))
+    assert provider.words(ValueError("x")) == "x" and isinstance(e.value, RuntimeError)          # the lanes that try the next design still do

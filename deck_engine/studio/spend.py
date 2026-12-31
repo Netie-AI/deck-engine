@@ -54,6 +54,11 @@ def work(job: str, kind: str = "", where: str = "", pin: str | None = None, stop
         WORK.reset(t)
 
 
+def inside(job: str, kind: str = "", where: str = ""):
+    """`work`, unless this is part of some work already."""
+    return contextlib.nullcontext() if WORK.get() else work(job, kind, where)
+
+
 def carry(fn):
     """fn for another thread: it stays part of the work it was started from."""
     w = WORK.get()

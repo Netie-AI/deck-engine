@@ -49,6 +49,8 @@ A wish about a finished file is done in the file. Nothing is written again, so w
 | Tool | Does |
 |---|---|
 | `words` | other words in one place, the look stays |
+| `lines` | many whole lines at once: another language, shorter, another tone |
+| `look` | bold, colour, size, the colour behind a line, a box, a row or a column; the words stay |
 | `line` | a line or a smaller sub line in a box, a card or a cell: add, set, drop |
 | `row` | a table row: add, set, drop; a new row joins the merged group it follows, or starts a group of its own |
 | `card` | a card in a lane: add, set, drop, move; the cards share the width again |
@@ -133,14 +135,24 @@ word for word and is listed (`kept`); in files other than minutes a sentence wit
 
 ## Plan pack (scattered plan to two pages and one workbook)
 
-When the sample is a 2-slide pptx and a paper is a Word plan spread over several tables (goals, phases, deadlines, criteria, courses, exams, done work), SAME MODE extracts the tables, normalises dates and gives each item an ID. Dense page fill stays with `same_map` (cards, columns, rows). `studio/plan_pack.py` then builds only:
+When the sample is a 2-slide pptx and a paper is a Word plan spread over several tables, SAME MODE makes the two pages and one workbook that belong together.
+The rule: **the model decides words, order, dates, states and groups. The code measures, proves and asks again for the one thing or the one box that fails.
+It never rewrites an answer, and an answer that makes the pages worse is not taken.** (`studio/plan_sort.py`, `studio/plan_book.py`)
 
-- the consolidated action list, which fills the action cards through `same_map.spread`;
-- one xlsx: sheet Plan (ID, phase, capability, item, action, measurable target, evidence, due date, owner) and sheet Track, linked by ID formulas, with a status dropdown, completion date, result, evidence, on-time flag and completion % per phase.
+1. **Sort**, one question (a long plan: one for each 9,000 characters). The plan goes out as numbered lines; back come *things* with a plain name, their steps
+   in time order, and the gaps. Checked: every row of the plan is used or left out with a reason, every figure and date stands in the lines it names, the year lies
+   inside the plan, a state does not contradict its line, a name fits the cards of the sample. Only what fails is asked again.
+2. **Pages**, one question each, through the same question, proof and builder as every other same-format deck (`deck_like.brief`, `prove`, `build`). The page with the
+   table is written last and knows what stands on the other. Faults are counted box by box (`same_hand` measures the finished file) and only those boxes are asked again.
+3. **What stays out is said.** A thing on neither page is asked about once: where does it belong, or is it left out on purpose. The answer the person reads names it.
+4. **Workbook**: a summary with one row a thing and a tracking sheet with one row a step, tied by the name (merged cell, hidden helper column). Status dropdown, live
+   progress, next step, and under which heading of which page the thing stands. No codes or ids, neither on the pages nor in the workbook, unless the request asks for a numbered column.
 
-The model only words and groups. Schema check, two tries, then the rules' wording. A weak or silent model still ships a valid pack. The metrology gate renders the pptx to PNG (overflow, overlap, contrast), opens the xlsx (formula errors, dropdown, ID links) and checks every source deadline appears once. One request returns the deck and the workbook.
+A normal run is 3 to 5 questions; no question is asked twice in the same words. Dates stay as the model wrote them; quarters only when the request or the memory asks for
+them. Persons' names go only when the request says so ("keep the names" is not a ban), and a file that still holds one is not handed over. Any other fault: the file is there,
+the report is not ok and the answer says which box to look at. A model that gives nothing usable gives no file; the rules' wording is only used when there is no model at all.
 
-A request gate (`studio/require.py`) reads named steps, quarters rather than dates, a number on every line, banned names and a named Excel. Plan-pack repairs the slides to match, then fails if a fault remains. SAME MODE writes the workbook beside the deck when the request asks for Excel. The front page does not say done when the report is not ok.
+The fidelity score says how much the pages look like the sample, not whether they are right: a page full of codes and a page a person accepted differ by two points. Look at the pages.
 
 Demo, invented data: `python -m deck_engine.studio.plan_pack --demo -o out/plan-pack`
 
@@ -149,5 +161,6 @@ Demo, invented data: `python -m deck_engine.studio.plan_pack --demo -o out/plan-
 `tests/test_same_format.py`, invented data only: slots, charts on two pages from one sample page, figures without evidence, long text,
 room, workbook forms and merges, SQL safety, the HTTP flow, no model.
 `tests/test_same_mode.py`: local vision fallback, fidelity, variations, learning into a type or style, export/install, topic grouping, needs list.
+`tests/test_plan_sort.py`: what holds for any answer of the model, with two stand-in writers (`plan_writer.py`) on three plans and layouts.
 `tests/test_plan_pack.py`: invented field-engineer probation plan, date normalisation, weak-model matrix, metrology gate, SAME MODE run.
 `tests/test_same_faults.py`: requirement gate, deck plus Excel, done only when the report is ok, repair keeps the higher score, the model sees the page picture, shape count, page count, text under 9pt.

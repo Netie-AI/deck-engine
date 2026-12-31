@@ -200,6 +200,8 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")[:3] if b.get("no_model") and b["kind"] else [{"q": str(q["q"])[:80], "options": [str(o)[:40] for o in q.get("options") or []][:4]} for q in got.get("questions") or [] if isinstance(q, dict) and q.get("q")][:3]
     elif b["kind"]:
         b["questions"] = skillbook.questions(skillbook.get(store, b["kind"]), b.get("lang") or "zh")[:3]
+    if b.get("way") == "same":
+        b["kind"] = ""
     if LOOKS.search(text) or b.get("looks"):
         b["make"] = "deck"
         b["sure"] = True
@@ -236,6 +238,8 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
             b["kind"] = ap["id"]
             b["kind_name"] = ap.get("zh") or picked.get("zh") or b["kind_name"]
     b["pages"] = page_count(b.get("pages"))
+    if b.get("way") == "same" and b.get("pages") == 2:
+        b["kind"], b["kind_name"] = "", ""
     return b
 
 

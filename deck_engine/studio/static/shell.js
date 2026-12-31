@@ -38,7 +38,7 @@
     return ([...EDITORS].sort((a, b) => b[1].length - a[1].length).find((t) => path.startsWith(t[1])) || [""])[0];
   }
   function link(t, on) {
-    const a = el("a", t[0] === on ? "on" : ""); a.href = t[1]; a.innerHTML = t[4]; a.append(el("span", "", L(t[2], t[3])));
+    const a = el("a", t[0] === on ? "on" : ""); a.href = t[1]; a.dataset.guide = "nav-" + t[0]; a.innerHTML = t[4]; a.append(el("span", "", L(t[2], t[3])));
     if (t[0] === on) a.setAttribute("aria-current", "page");
     return a;
   }
@@ -114,11 +114,15 @@
   let ai = null;
   async function askModel() { try { const r = await fetch("/api/info"); if (r.ok) ai = (await r.json()).model; } catch (e) { return; } document.querySelectorAll(".sh-model").forEach((a) => a.replaceWith(model())); }
   function model() {
-    const a = el("a", "model sh-model"); a.href = "/#/connect"; const on = ai && ai.available;
+    const a = el("a", "model sh-model"); a.href = "/#/connect"; a.dataset.guide = "key-link"; const on = ai && ai.available;
     a.append(el("span", "dot " + (on ? "ok" : ai ? "off" : "")), el("span", "lbl", on ? L("Model connected", "模型已连上") : ai ? L("No model yet: add your key", "还没连模型，点这里填 key") : L("Checking the model", "正在检查模型")));
     if (on) a.title = [ai.provider_label, ai.llm_model || ai.model].filter(Boolean).join(" · ");
     return a;
   }
+  /* First steps (guide.js on the front page): how many levels are done, on every page */
+  let steps = null;
+  async function askSteps() { try { const r = await fetch("/api/work/guide"); if (r.ok) steps = await r.json(); } catch (e) { return; } document.querySelectorAll(".sh-first").forEach((a) => a.replaceWith(first())); }
+  function first() { const a = el("a", "sh-first", L("First steps", "入门")); a.href = "/#/first"; a.hidden = !steps; a.append(el("b", "", steps ? `${Object.keys(steps.done).length}/${steps.of}` : "")); return a; }
   function setTheme(v) { if (v === "auto") { delete document.documentElement.dataset.theme; put("ds-theme", null); } else { document.documentElement.dataset.theme = v; put("ds-theme", v); } }
   function choice(label, opts, now, set) {
     const row = el("div", "sh-set"), seg = el("div", "seg"); row.append(el("span", "", label), seg);
@@ -126,7 +130,7 @@
     return row;
   }
   function row() {
-    const f = el("div", "sh-foot"); f.append(model());
+    const f = el("div", "sh-foot"); f.append(first(), model());
     const r = el("div", "sh-row"); btn = el("button", "sh-act"); btn.type = "button"; btn.append(el("i"), el("span"));
     btn.onclick = () => { if (openPop("jobs", r)) paint(); };
     const more = el("button", "sh-lang"); more.type = "button"; more.innerHTML = DOTS; more.title = L("Language and look", "语言和外观"); more.setAttribute("aria-label", more.title);
@@ -148,7 +152,7 @@
   }
   /** Narrow windows: the side slides in over the page. */
   function drawer() {
-    const b = el("button", "sh-menu"); b.type = "button"; b.innerHTML = MENU; b.setAttribute("aria-label", L("Menu", "菜单")); b.setAttribute("aria-expanded", "false");
+    const b = el("button", "sh-menu"); b.type = "button"; b.innerHTML = MENU; b.dataset.guide = "menu"; b.setAttribute("aria-label", L("Menu", "菜单")); b.setAttribute("aria-expanded", "false");
     const set = (on) => { document.body.classList.toggle("side-open", on); b.setAttribute("aria-expanded", String(on)); };
     b.onclick = () => set(!document.body.classList.contains("side-open")); document.body.append(b);
     addEventListener("click", (e) => { if (document.body.classList.contains("side-open") && !e.target.closest(".sh-menu, .sh-pop") && (!e.target.closest(".side") || e.target.closest(".side a"))) set(false); });
@@ -158,8 +162,8 @@
   const english = !front && /^\/(deck|doc|doc\/workbook|app)\/$/.test(path);
   if (english && lang() === "zh") { const w = el("script"); w.src = "/static/zh.js"; document.head.append(w); }
   const css = el("link"); css.rel = "stylesheet"; css.href = "/static/shell.css"; document.head.append(css);
-  window.dsShell = { lang, L, nav, foot: row, refresh: poll, model: askModel };
-  mount(); drawer(); poll(); askModel();
+  window.dsShell = { lang, L, nav, foot: row, refresh: poll, model: askModel, steps: askSteps };
+  mount(); drawer(); poll(); askModel(); askSteps();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { ready = ""; poll(); } });
   setInterval(() => { if (rows.some((j) => j.status === "running")) paint(); }, 1000);
   addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });

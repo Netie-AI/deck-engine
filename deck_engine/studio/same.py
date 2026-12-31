@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import any_sample, crunch, deck_like, pace, provider, sheet_like
@@ -133,7 +133,8 @@ def _key(p: dict, skip=()) -> str:
 
 
 def add_file(store: Path, pid: str, name: str, path: Path) -> dict:
-    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already."""
+    """One upload: a paper, a picture, a table of any size, or a zip or mail with several of them. `path` is on this disk already.
+    No model is asked here: the page waits for this (project_space.read_new reads later, in the job that needs it)."""
     d = _dir(store, "projects", pid)
     if Path(name).suffix.lower() in crunch.TABLES and (path.stat().st_size > MAX_PAPER or crunch.big(path := _named(path, name))):
         parts, bad = [(name, None)], []

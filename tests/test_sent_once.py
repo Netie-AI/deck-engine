@@ -69,25 +69,41 @@ def test_a_paper_somebody_left_out_does_not_come_back_as_a_memory(tmp_path):
     assert "126" in str(SM.retrieve(tmp_path, "回归测试", pid))            # the search over the project still finds it
 
 
-def test_ten_uploads_are_read_together_once_and_only_when_an_answer_needs_it(asked, plaza, tmp_path):  # noqa: F811
+def test_uploads_ask_nothing_and_a_paper_is_read_once_by_the_work_that_needs_it(asked, plaza, tmp_path):  # noqa: F811
     pid = same.new_project(tmp_path, "x", "")["id"]
-    c = desk.new_chat(tmp_path, pid)
+    d, c = tmp_path / "same" / "projects" / pid, desk.new_chat(tmp_path, pid)
+    line = lambda i: f"回归测试第 {i} 轮跑完 {100 + i} 个用例，关了 {i} 个缺陷。"                   # noqa: E731
 
     def paper(i):
         t = tmp_path / "in"
-        t.write_text(f"第 {i} 份资料\n回归测试第 {i} 轮跑完 {100 + i} 个用例，关了 {i} 个缺陷。\n", "utf-8")
-        same.add_file(tmp_path, pid, f"p{i}.txt", t)
-    for i in range(4):
-        paper(i)
-    assert not asked
-    quote = "回归测试第 3 轮跑完 103 个用例，关了 3 个缺陷。"
-    plaza.canned = [{"has": "Return facts that a later answer", "say": {"facts": [{"text": quote, "kind": "finding", "unit": f"U{i}", "quote": quote} for i in range(1, 9)], "links": []}}]
-    read = lambda: sum("Return facts that a later answer" in q for q in asked)                  # noqa: E731
+        t.write_text(f"第 {i} 份资料\n{line(i)}\n", "utf-8")
+        return same.add_file(tmp_path, pid, f"p{i}.txt", t)["added"][0]["id"]
+    read = lambda: [q for q in asked if "Return facts that a later answer" in q]                 # noqa: E731
+    onto = lambda: json.loads((d / "ontology.json").read_text("utf-8"))                         # noqa: E731
+    say = lambda i, u: {"has": "Return facts that a later answer", "say": {"facts": [{"text": "不在资料里", "unit": u, "quote": "不在资料里"}, {"text": f"模型读到第 {i} 轮", "kind": "finding", "unit": u, "quote": line(i)}], "links": []}}      # noqa: E731
+    ids = [paper(i) for i in range(4)]
+    assert not asked and len(onto()["facts"]) >= 4 and onto()["by_model"] == []
+    plaza.canned = [say(3, "U8")]
     desk.answer(tmp_path, pid, c["cid"], "回归测试第 3 轮跑了多少用例？")
-    q = next(q for q in asked if "Return facts that a later answer" in q)
-    assert read() == 1 and all(q.count(f"跑完 {100 + i} 个用例") == 1 for i in range(4))
+    assert len(read()) == 1 and all(read()[0].count(line(i)) == 1 for i in range(4)) and set(onto()["by_model"]) == set(ids)
     desk.answer(tmp_path, pid, c["cid"], "回归测试第 3 轮关了几个缺陷？")
-    assert read() == 1
-    paper(9)
+    assert len(read()) == 1
+    new = paper(9)
+    assert len(read()) == 1 and "模型读到第 3 轮" in str(onto()["facts"])                      # an upload keeps what was read
+    plaza.canned = [say(9, "U10")]
     desk.answer(tmp_path, pid, c["cid"], "回归测试第 9 轮跑了多少用例？")
-    assert read() == 2
+    assert len(read()) == 2 and line(9) in read()[1] and not any(line(i) in read()[1] for i in range(4))
+    texts = [f["text"] for f in onto()["facts"]]
+    assert "模型读到第 3 轮" in texts and "模型读到第 9 轮" in texts and new in onto()["by_model"] and len({f["id"] for f in onto()["facts"]}) == len(texts)
+
+
+def test_papers_nobody_could_read_stay_to_be_read(plaza, tmp_path):  # noqa: F811
+    from deck_engine.project import ontology
+    files = [{"id": "a", "name": "a.txt", "rows": [{"loc": "p 1", "text": "上线时间是 1 月 15 日"}]}, {"id": "b", "name": "b.png", "rows": []}]
+
+    def nobody(*a):
+        raise RuntimeError("no answer")
+    was = ontology.build(files, ask=nobody)
+    assert was["by_model"] == ["b"] and was["facts"][0]["text"] == "上线时间是 1 月 15 日"
+    got = ontology.build(files, ask=lambda *a: {"facts": [{"text": "x", "unit": "U1", "quote": "nowhere"}]}, was=was)
+    assert set(got["by_model"]) == {"a", "b"} and got["facts"][0]["text"] == "上线时间是 1 月 15 日"        # read, nothing proved: the rules stand

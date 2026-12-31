@@ -32,8 +32,8 @@ the chat says why in one sentence and offers "Try again" (`/messages/<id>/again`
 `kb_fill.ask` asks for it again, up to three times. A question the server refuses (400, 413, 422) is not repeated.
 
 A paper goes out once in a question (tests/test_sent_once.py): the lines the project index copies out of papers are for the search, not for prompts
-(`memory.retrieve(index=False)`), and the index is made by rules at an upload; the model reads the papers of a project together, once, when an answer or
-the action map needs it (`project_space.read_once`).
+(`memory.retrieve(index=False)`), and an upload makes the index by rules, without a model. When an answer or the action map needs it, a model reads the papers
+it has not read yet, in one question inside that job (`project_space.read_new`); what it found in the others is kept.
 
 Not counted: the connection test and the model check of the Connect page (`connections.test`, `autoconnect`), apps written by Cursor's cloud agents
 (`app_studio/cursor.py`), the web search of DeepSeek or Gemini (`look_up.backed_hits`), the `claude` command and a local picture model of the KB

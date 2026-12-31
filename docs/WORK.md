@@ -88,6 +88,18 @@ In a deck made in the format of a sample the engine's drawings are copied in nat
 `studio/work/demos/<id>/`: `demo.json` (words to type, answers, what to say next) and `files/`, all invented. They are the tiles of the
 front page, the cases of the guide and the demo script (`python docs/guide/build.py`).
 
+## First steps (`static/guide.js`, `guide.json`, `work/guide.py`)
+
+Six levels on the real buttons: a light on one control, one line beside it, and the step ends when the thing has happened (`done`), never by a
+"next". The levels are data. A control is found by `data-guide` (one of many: `data-id`), so a new or moved button keeps its name; tests/test_guide.py
+looks up every name and every quoted word and plays all levels on a laptop, a phone and in English.
+
+- Offered once on an empty studio, then only as "First steps 2/6" in the foot of the side. Kept: level ids and dates in `STORE/guide.json`.
+- Four levels need no model (the finished example, changes by rules). The other two stop at the plan without one and are marked "later", not done.
+- Work that takes minutes is parked: he goes on with another level and is called back. A failed step goes back to where it can be tried again.
+- `#/first` lists the levels. The "?" beside Projects and My templates is the same thing in two sentences.
+- The papers of an example are indexed by rules (`same.add_file(think=False)`): a click on an example asks no model.
+
 ## Not covered
 
 MCP over stdio and OAuth sign-in; tables inside pictures; a sample that is a PDF. Documents have no native Word charts.

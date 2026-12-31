@@ -123,24 +123,35 @@ def prove(units: list[dict], facts: list[dict]) -> list[dict]:
     return out
 
 
-def build(files: list[dict], ask=None) -> dict:
+def build(files: list[dict], ask=None, was: dict | None = None) -> dict:
+    """Units, facts and links of the papers. By rules; with `ask` a model reads the papers it has not read yet. was: the index before this one:
+    what a model found in a paper that is still there is taken over, so no paper is sent a second time. `by_model`: the ids of the papers a model read."""
     units = units_from(files)
-    rules = facts_from(units)
-    links, by_model = links_from(rules), False
+    ids = {f["id"] for f in files}
+    done = [i for i in (was or {}).get("by_model") or [] if i in ids]
+    place = {(u["file"], u["loc"]): u for u in units}
+    facts = [{**f, "unit": place[f["file"], f["loc"]]["id"], "was": f["id"]} for f in (was or {}).get("facts") or [] if f["file"] in done and (f["file"], f["loc"]) in place]
+    said = [x for x in (was or {}).get("links") or [] if x.get("by") == "model"]
+    fresh = [u for u in units if u["file"] not in done][:400]
+    if ask and fresh:
+        shown = "\n".join(f"{u['id']} [{u['name']} | {u['loc']}] {u['quote']}" for u in fresh)
+        got = ask_json(ask, ENRICH, shown, "facts", SCHEMA, dict)
+        if "facts" in got:                      # {} when nobody gave a usable answer: these papers stay to be read
+            facts += [{**f, "was": f"new F{n}"} for n, x in enumerate(got["facts"], 1) if isinstance(x, dict) for f in prove(fresh, [x])]
+            said += [{**x, "a": f"new {x['a']}", "b": f"new {x['b']}"} for x in got.get("links") or [] if isinstance(x, dict) and x.get("a") and x.get("b") and x["a"] != x["b"]]
+            done += list(dict.fromkeys(u["file"] for u in fresh))
+    if ask:                                     # nothing to read in a picture or an empty file
+        done += [f["id"] for f in files if f["id"] not in done and not any(u["file"] == f["id"] for u in units)]
+    have = {f["file"] for f in facts}
+    order = {f["id"]: n for n, f in enumerate(files)}
+    facts = sorted([*facts, *({**f, "was": ""} for f in facts_from(units) if f["file"] not in have)], key=lambda f: order[f["file"]])
+    new = {}
+    for n, f in enumerate(facts, 1):
+        f["id"] = f"F{n}"
+        if w := f.pop("was"):
+            new[w] = f["id"]
+    links = [{"a": new[x["a"]], "b": new[x["b"]], "kind": str(x.get("kind") or "same")[:20], "why": str(x.get("why") or "")[:120], "by": "model"} for x in said if x["a"] in new and x["b"] in new]
+    there = {frozenset((x["a"], x["b"])) for x in links}
+    links += [x for x in links_from(facts) if frozenset((x["a"], x["b"])) not in there]
+    return {"units": units, "facts": facts, "links": links[:200], "by_model": done, "files": [{"id": f["id"], "name": f["name"]} for f in files]}
 
-    def fallback():
-        return {"facts": rules, "links": links}
-
-    if ask and units:
-        shown = "\n".join(f"{u['id']} [{u['name']} | {u['loc']}] {u['quote']}" for u in units[:400])
-        got = ask_json(ask, ENRICH, shown, "facts", SCHEMA, fallback)
-        proved = prove(units, got.get("facts") or [])
-        if proved:
-            rules, by_model = proved, True
-            extra = []
-            ids = {f["id"] for f in rules}
-            for x in got.get("links") or []:
-                if isinstance(x, dict) and x.get("a") in ids and x.get("b") in ids and x["a"] != x["b"]:
-                    extra.append({"a": x["a"], "b": x["b"], "kind": str(x.get("kind") or "same")[:20], "why": str(x.get("why") or "")[:120]})
-            links = extra or links_from(rules)
-    return {"units": units, "facts": rules, "links": links, "by_model": by_model, "files": [{"id": f["id"], "name": f["name"]} for f in files]}

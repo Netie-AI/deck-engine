@@ -330,6 +330,58 @@ def words(d: Hand, page, old, new):
     return f"「{old}」改成「{new}」" if d.lang == "zh" else f"\"{old}\" is now \"{new}\""
 
 
+@tool("Many lines of a page at once, for another language, shorter words or another tone. lines: [{old: a whole line as it stands there, new: what stands there after}]. Leave out what stays.", {"page": "int", "lines": "[{old, new}]"})
+def lines(d: Hand, page, lines):
+    by: dict[str, list] = {}
+    for _, _, body, _ in d.spots(page):
+        for p in _paras(body):
+            by.setdefault(_flat(_text(p)), []).append(p)
+    pairs = [(str(q.get("old") or ""), str(q.get("new") or "")) for q in lines if isinstance(q, dict)]
+    lost = [a for a, b in pairs if _flat(a) not in by or not b]
+    if lost or not pairs:
+        raise HandError("these are not whole lines of the page: " + "; ".join(q[:30] for q in lost[:6]))
+    for a, b in pairs:
+        for p in by[_flat(a)]:
+            _write(p, b)
+    return f"改了 {len(pairs)} 行文字" if d.lang == "zh" else f"{len(pairs)} lines have other words"
+
+
+SHADES = {"red": "C00000", "blue": "0070C0", "green": "2E7D32", "orange": "D9730D", "grey": "7F7F7F", "gray": "7F7F7F", "black": "1A1A1A", "white": "FFFFFF", "yellow": "FFF2CC", "light red": "FDECEA", "light blue": "E3F0FB",
+          "light green": "E6F4EA", "light grey": "F0F0F0", "main": "accent1", "light main": "accent1+80"}
+
+
+@tool("How something looks, its words stay: bold, colour, size, colour behind it. in: words that stand in it. part: line, box (a box or a cell), row or column of a table. color, fill: main or light main (colours of this deck), red, blue, green, orange, "
+      "grey, black, white, yellow, light red, light blue, light green, light grey, or #RRGGBB when the person names it. size: larger or smaller.", {"page": "int", "in": "str", "part": "str?", "bold": "bool?", "color": "str?", "fill": "str?", "size": "str?"})
+def look(d: Hand, page, part="line", bold=None, color="", fill="", size="", **k):
+    from .edit import EditError, slides_steps as S
+    where, shade = k["in"], lambda c: SHADES.get(str(c).strip().lower(), str(c).strip())
+    _, _, body, x = d.find(page, where)
+    tcs = []
+    if part in ("row", "column") and x.kind == "table":
+        rows = [r._tr.findall(A + "tc") for r in x.shape.table.rows]
+        i, j = next((i, j) for i, r in enumerate(rows) for j, tc in enumerate(r) if tc.find(A + "txBody") is body)
+        tcs = rows[i] if part == "row" else [r[j] for r in rows]
+    elif x.kind == "table" and part != "line":
+        tcs = [body.getparent()]
+    held = [tc.find(A + "txBody") for tc in tcs] or [body]
+    ps = [p for b in held for p in b.findall(A + "p")] if part != "line" else [p for p in _paras(body) if _flat(where) in _flat(_text(p))]
+    want = {q: v for q, v in (("b", bold), ("color", shade(color) if color else None), ("grow", {"larger": 2, "smaller": -1}.get(size))) if v is not None}
+    try:
+        for p in ps if want else []:
+            for r in S.each_run(p):
+                S.dress(r, want, 12)
+        if fill and tcs:
+            for tc in tcs:
+                S.put(S.tcpr(tc), S.fill_of(shade(fill)), S.TCPR, S.D.FILLS)
+        elif fill and x.kind == "text":
+            S.put(x.shape._element.spPr, S.fill_of(shade(fill)), S.SPPR, S.D.FILLS)
+    except EditError as e:
+        raise HandError(str(e).split(" | ")[-1]) from None
+    if not want and not fill:
+        raise HandError("say what changes: bold, color, fill or size")
+    return f"「{where}」换了样子" if d.lang == "zh" else f"\"{where}\" looks different"
+
+
 @tool("A line inside a box, a card or a cell. do: add | set | drop. in: words of that box or its name. at: the line it follows (add) or the line meant (set, drop). sub true: a smaller line that belongs under line `at`.",
       {"page": "int", "in": "str", "do": "str", "text": "str?", "at": "str?", "sub": "bool?"})
 def line(d: Hand, page, do, text="", at="", sub=False, **k):
@@ -869,7 +921,7 @@ NUM = re.compile(r"\d+(?:[.,]\d+)*")
 
 
 def _new_figures(d: Hand, args: dict) -> list[str]:
-    said = json.dumps({k: v for k, v in args.items() if k not in ("page", "at", "in", "old", "after", "take")}, ensure_ascii=False)
+    said = json.dumps({k: v for k, v in args.items() if k not in ("page", "at", "in", "old", "after", "take", "color", "fill", "size", "part")}, ensure_ascii=False)
     page = "\n".join(q[1] for n in range(1, len(d.s.pages) + 1) for q in d.spots(n))
     have = {x.replace(",", "").lstrip("0") for x in NUM.findall(d.known + "\n" + page)}
     return [x for x in dict.fromkeys(NUM.findall(said)) if x.replace(",", "").lstrip("0") not in have and x.strip("0")]
