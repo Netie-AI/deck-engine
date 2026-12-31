@@ -263,7 +263,6 @@ class Maker:
     def __init__(self, book, si: int, r: int, c: int, arr: bool = False):
         self.b, self.si, self.r, self.c, self.top = book, si, r, c, arr
         self.refs: list = []                               # (sheet, ends): what must be fresh first
-        self.volatile = self.moves = False
         self.depth = 0
         self.let: set = set()
 
@@ -344,7 +343,6 @@ class Maker:
             return self.name(n[1], arr)
         if k == "span":
             a, b = self.range(n[1], arr), self.range(n[2], arr)
-            self.moves = True
 
             def f(x):
                 p, r = a(x), b(x)
@@ -432,8 +430,6 @@ class Maker:
 
     def call(self, n, arr):
         _, name, args = n
-        if name in VOLATILE:
-            self.volatile = True
         if m := getattr(self, "f_" + name, None):
             return m(args, arr)
         if name not in F:
@@ -648,7 +644,6 @@ class Maker:
         return self._place(a, False, lambda x: x.c, lambda v: v.c)
 
     def f_OFFSET(self, a, arr):
-        self.moves = True
         base, more = self.range(a[0], arr), [self.value(y, False) for y in a[1:]]
 
         def g(x):
@@ -669,7 +664,6 @@ class Maker:
         return g
 
     def f_INDIRECT(self, a, arr):
-        self.moves = True
         p = self.value(a[0], False)
         if len(a) > 1:
             raise Unknown("INDIRECT with R1C1")
@@ -702,7 +696,6 @@ class Maker:
         return g
 
     def f_SUBTOTAL(self, a, arr):
-        self.moves = True
         kind, p = self.value(a[0], False), [self.range(y, False) for y in a[1:]]
         names = ["AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV", "STDEVP", "SUM", "VAR", "VARP"]
 
@@ -788,14 +781,25 @@ def _unx(s: str) -> str:
     return re.sub(r"_x([0-9A-Fa-f]{4})_", lambda m: chr(int(m[1], 16)), s or "")
 
 
+VOL = re.compile(r"(?i)\b(?:%s)\(" % "|".join(sorted(VOLATILE)))
+SUB = re.compile(r"(?i)\b(?:SUBTOTAL|AGGREGATE)\(")
+
+
 class Form:
     """A formula in a cell. dr, dc: how far it stands from the cell its text belongs to (shared formulas)."""
-    __slots__ = ("text", "dr", "dc", "fn", "refs", "arr", "area", "volatile", "moves", "dyn", "why", "sub")
+    __slots__ = ("text", "dr", "dc", "fn", "refs", "arr", "area", "dyn", "why")
 
     def __init__(self, text, dr=0, dc=0, arr=False, area=None, dyn=False):
         self.text, self.dr, self.dc, self.arr, self.area, self.dyn = text, dr, dc, arr, area, dyn
         self.fn = self.refs = self.why = None
-        self.volatile = self.moves = self.sub = False
+
+    @property
+    def sub(self) -> bool:
+        return SUB.search(self.text) is not None
+
+    @property
+    def volatile(self) -> bool:
+        return VOL.search(self.text) is not None
 
 
 class Engine:
@@ -814,6 +818,7 @@ class Engine:
         self._last: dict = {}
         self.hidden: dict = {}
         self.late: set = set()
+        self.linked = False
         self.scan()
 
     # ---------- what there is
@@ -854,8 +859,21 @@ class Engine:
 
     def add(self, k, f: Form):
         self.forms[k] = f
-        si, r, c = k
-        self._make(k, f)
+        if VOL.search(f.text):
+            self.vol.add(k)
+        if f.area and f.area[0:2] != f.area[2:4]:
+            self.spill.append((k[0], *f.area, k))
+        if self.linked:
+            self.link(k, f)
+
+    def links(self):
+        """Who reads what, made when something changes for the first time: looking at a file does not need it."""
+        if not self.linked:
+            self.linked = True
+            for k, f in self.forms.items():
+                self.link(k, f)
+
+    def link(self, k, f: Form):
         for s2, r1, c1, r2, c2 in self.places(k, f):
             if (r1, c1) == (r2, c2):
                 self.at.setdefault((s2, r1, c1), set()).add(k)
@@ -864,12 +882,10 @@ class Engine:
             else:
                 for j in range(c1, c2 + 1):
                     self.over.setdefault((s2, j), []).append((r1, r2, k))
-        if f.volatile:
-            self.vol.add(k)
-        if f.area and f.area[0:2] != f.area[2:4]:
-            self.spill.append((si, *f.area, k))
 
     def places(self, k, f: Form):
+        if f.refs is None:
+            self._make(k, f)
         for s2, ends in f.refs or ():
             (ac1, c1), (ar1, r1) = ends[0]
             (ac2, c2), (ar2, r2) = ends[-1]
@@ -881,7 +897,7 @@ class Engine:
         f = self.forms.pop(k, None)
         if not f:
             return
-        for s2, r1, c1, r2, c2 in self.places(k, f):
+        for s2, r1, c1, r2, c2 in self.places(k, f) if self.linked else ():
             if (r1, c1) == (r2, c2):
                 self.at.get((s2, r1, c1), set()).discard(k)
             elif c2 - c1 > 60:
@@ -913,11 +929,10 @@ class Engine:
                 fn, why = (lambda x, e=e: _raise(e)), None
             except RecursionError:
                 fn, why = None, "a very long formula"
-            got = (fn, m.refs, why, m.volatile, m.moves)
+            got = (fn, m.refs, why)
             if len(self.made) < 50000:
                 self.made[same] = got
-        f.fn, f.refs, f.why, f.volatile, f.moves = got
-        f.sub = "SUBTOTAL(" in f.text.upper() or "AGGREGATE(" in f.text.upper()
+        f.fn, f.refs, f.why = got
 
     # ---------- values
     def last(self, si) -> int:
@@ -1070,6 +1085,8 @@ class Engine:
                 self.busy.add(k)
                 f = self.forms.get(k)
                 more = []
+                if f and f.refs is None:
+                    self._make(k, f)
                 if f and f.fn:
                     for p in self.places(k, f):
                         more += [m for m in self._stale(*p) if m != k or p[1:3] == p[3:5]]
@@ -1187,6 +1204,9 @@ class Engine:
         self._spread_dirty(cells)
 
     def _spread_dirty(self, cells):
+        if not cells:
+            return
+        self.links()
         seen, wave = set(), set(cells)
         while wave:
             by: dict = {}
@@ -1245,7 +1265,8 @@ class Engine:
                 old.add(k)
         for k in old:
             self.soil(k)
-        self._spread_dirty(old)
+        if len(old) < len(self.forms):
+            self._spread_dirty(old)
 
     def assign(self, k, v, f: Form | None = None):
         """A cell has a new content."""

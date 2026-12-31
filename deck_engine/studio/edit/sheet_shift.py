@@ -218,6 +218,16 @@ def names(w: Work, fn):
         w.b.put_workbook(wb)
 
 
+def frozen_rows(sh) -> int:
+    p = next(sh.root().iter(q("pane")), None)
+    return int(float(p.get("ySplit") or 0)) if p is not None and (p.get("state") or "").startswith("frozen") else 0
+
+
+def heads(b, i: int, sh) -> list[A1]:
+    e = sh.root().find(q("autoFilter"))
+    return ([area(e.get("ref"))] if e is not None else []) + [(t["r1"], t["c1"], t["r2"], t["c2"]) for t in tables(b) if t["si"] == i and t["head"]]
+
+
 def lines(w: Work, i: int, sh, rows: bool, at: int, n: int):
     """n > 0: n empty rows (columns) before `at`; n < 0: -n rows (columns) from `at` go."""
     mr, mc = sh.size()
@@ -251,6 +261,7 @@ def lines(w: Work, i: int, sh, rows: bool, at: int, n: int):
     formulas(w, fn, frames=False)
     # formulas that only count rows or ask for their own row have the same text but another answer
     ask = [k for k, f in w.e.forms.items() if k[0] == i and re.search(r"(?i)\b(ROW|COLUMN|CELL|ADDRESS|OFFSET|INDIRECT)\(", f.text)]
+    ask += [k for k, f in w.e.forms.items() if any(p[0] == i and (p[3] >= MAX_R if rows else p[4] >= MAX_C) for p in w.e.places(k, f))]
     stay = {k for k in w.wild if isinstance(k, tuple)} | set(ask) | {(si, r, c) for (si, c), rs in w.e.dirty.items() for r in rs}
     w.e.dirty = {}
     kept = {}
@@ -260,8 +271,11 @@ def lines(w: Work, i: int, sh, rows: bool, at: int, n: int):
                 continue
             kept[r + n if r >= at else r] = sh.rows[r]
         if n > 0 and at > 1 and (at - 1) in sh.rows:           # new rows look like the row above
-            up = sh.rows[at - 1]
-            look = {c: make(b, x.s, None) for c, x in sh.cells(at - 1).items() if x.s}
+            src = at - 1                                       # below a head row the new row looks like the rows it joins
+            if at in sh.rows and (at - 1 == frozen_rows(sh) or any(a[0] == at - 1 for a in heads(b, i, sh))):
+                src = at
+            up = sh.rows[src]
+            look = {c: make(b, x.s, None) for c, x in sh.cells(src).items() if x.s}
             attrs = re.sub(rb' (hidden|spans|collapsed|outlineLevel)="[^"]*"', b"", up.attrs)
             for r in range(at, at + n):
                 if look or attrs:
