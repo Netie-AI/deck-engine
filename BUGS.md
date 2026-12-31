@@ -138,3 +138,4 @@ No security holes, keys or customer data here.
 - [open] 2026-12-31 deck_engine/studio/work/desk.py | echo-in-prompt | the material of a form holds the program's own files (index.sqlite, ontology.json, project.json) and every line of the paper a second time as remembered lines; a short transcript is sent twice in each question
 - [open] 2026-12-31 deck_engine/studio/kb_fill.py | retry-storm | a key at its limit gets about 12 questions for one: ask() tries three times and each try walks the whole chain again with a retry
 - [open] 2026-12-31 deck_engine/studio/static/work.css | chip-buttons-wrap | under a result the words Open and Remove on a long chip break into two lines and stand over the next chip
+- [open] 2026-12-31 deck_engine/studio/static/edit/edit.css | menu-over-back | on a phone the menu button of shell.js stands over the back button of the editors, and Download is pushed off the right edge

@@ -4,7 +4,6 @@ import base64
 import io
 import json
 import math
-import os
 import random
 import re
 import shutil
@@ -193,6 +192,8 @@ def test_a_shape_in_a_stretched_and_turned_group_lands_where_the_mouse_was(d):
     now, still = matrix(d.f, "in0"), matrix(d.f, "in1")
     assert now == pytest.approx((was[0] + 60, was[1] + 40), abs=.1), "the shape is under the mouse"
     assert still == pytest.approx(other, abs=.1), "the other one has not moved, though the group is larger now"
+    x, kids_ = d.shape(0, "group")._element.grpSpPr.find(A + "xfrm"), [d.shape(0, n) for n in ("in0", "in1")]
+    assert int(x.find(A + "chOff").get("x")) == min(k.left for k in kids_) and int(x.find(A + "chExt").get("cy")) == max(k.top + k.height for k in kids_) - min(k.top for k in kids_), "the group is as large as what is in it"
 
 
 def test_ungroup_and_group_move_nothing(d):
@@ -368,7 +369,7 @@ def test_pictures_are_served_and_nothing_else(web, tmp_path):
     n = next(q for q in zipfile.ZipFile(tmp_path / "a.pptx").namelist() if "media" in q)
     r = web.get(f"/api/edit/{i}/media", params={"n": n})
     assert r.status_code == 200 and r.headers["content-type"] == "image/png" and "sandbox" in r.headers["content-security-policy"]
-    for bad in ("ppt/slides/slide1.xml", "../meta.json", "docProps/app.xml", "ppt/media/none.png"):
+    for bad in ("ppt/slides/slide1.xml", "../meta.json", "docProps/app.xml", "docProps/thumbnail.jpeg", "ppt/media/none.png"):
         assert web.get(f"/api/edit/{i}/media", params={"n": bad}).status_code == 404
 
 
@@ -387,7 +388,7 @@ def test_a_wish_is_shown_first_and_kept_as_one_step(web, tmp_path, monkeypatch):
         said.append(prompt)
         if "answers" not in prompt and "哪" in prompt:
             return {"calls": [], "ask": {"question": "哪一个？", "choices": ["甲", "乙"]}}
-        return {"calls": [{"tool": "look", "args": {"page": 1, "in": "r2c1", "part": "row", "bold": True, "fill": "light red"}}, {"tool": "lines", "args": {"page": 1, "lines": [{"old": "r0c1", "new": "负责人"}]}}] if len(said) < 3 else [], "say": "好了", "done": True}
+        return {"calls": [{"tool": "look", "args": {"page": 1, "in": "r2c1", "part": "row", "bold": True, "fill": "light blue" if "再来" in prompt else "light red"}}, {"tool": "lines", "args": {"page": 1, "lines": [{"old": "r0c1", "new": "负责人"}]}}] if "What happened so far" not in prompt else [], "say": "好了", "done": True}
     monkeypatch.setattr(W, "ready", lambda: (True, "x"))
     monkeypatch.setattr(W, "ask", model)
 
@@ -415,6 +416,31 @@ def test_a_wish_is_shown_first_and_kept_as_one_step(web, tmp_path, monkeypatch):
     assert r.status_code == 422, "a wish about a slide that was changed since is not written over it"
 
 
+def test_smartart_is_drawn_and_stays(d):
+    """PowerPoint keeps a finished drawing beside the data of a SmartArt; that is what is shown. The parts are not touched."""
+    pk = Pack(d.f)
+    part = D.order(pk)[1][3]["part"]
+    ns = 'xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram"
+    shape = '<dsp:sp modelId="{1}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="95250" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="AA3300"/></a:solidFill></dsp:spPr>' \
+            '<dsp:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz="1200"/><a:t>第一步</a:t></a:r></a:p></dsp:txBody></dsp:sp>'
+    draw = pk.add("ppt/diagrams/drawing{n}.xml", f'<dsp:drawing xmlns:dsp="{dsp}" {ns}><dsp:spTree><dsp:nvGrpSpPr/><dsp:grpSpPr/>{shape}</dsp:spTree></dsp:drawing>'.encode(), "application/vnd.ms-office.drawingml.diagramDrawing+xml")
+    r2 = pk.relate(part, "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing", draw)
+    data = pk.add("ppt/diagrams/data{n}.xml", f'<dgm:dataModel {ns}><dgm:extLst><a:ext uri="x"><dsp:dataModelExt xmlns:dsp="{dsp}" relId="{r2}"/></a:ext></dgm:extLst></dgm:dataModel>'.encode(), "application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml")
+    r1 = pk.relate(part, "diagramData", data)
+    frame = etree.fromstring(f'<p:graphicFrame xmlns:p="{P[1:-1]}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" {ns}><p:nvGraphicFramePr><p:cNvPr id="77" name="art"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="1905000"/><a:ext cx="4762500" cy="952500"/></p:xfrm>'
+                             f'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds r:dm="{r1}"/></a:graphicData></a:graphic></p:graphicFrame>')
+    D.tree(pk, part, True).append(frame)
+    d.f.write_bytes(pk.save())
+    h = d.html(3)
+    assert 'data-t="smart"' in h and "第一步" in h and "#AA3300" in h
+    d.do(do="place", slide=d.ids[3], items=[{"k": "77", "x": 50, "y": 60}])
+    assert d.changed == {part}
+    d.do(do="slides", op="twin", ids=[d.ids[3]])
+    d.do(do="delete", slide=d.ids[3], ks=["77"])
+    assert draw in parts(d.f.read_bytes()), "the copied slide still needs it"
+
+
 def test_a_slide_taken_out_alone_has_no_other_slide_in_it(d):
     """A second slide1.xml in the file would come back in the place of the right one."""
     b = S.one_slide(d.f, d.ids[3])
@@ -422,6 +448,23 @@ def test_a_slide_taken_out_alone_has_no_other_slide_in_it(d):
     o = io.BytesIO()
     Presentation(io.BytesIO(b)).save(o)
     assert len([n for n in parts(o.getvalue()) if n.startswith("ppt/slides/s")]) == 1
+
+
+def test_a_wish_for_the_whole_deck_adds_a_page_in_its_look(web, tmp_path, monkeypatch):
+    i = _open(web, tmp_path / "a.pptx")
+    v = web.get(f"/api/edit/{i}/view").json()["slides"]
+    page = {"tool": "page", "args": {"page": 1, "do": "add", "title": "搬迁按时间看", "columns": [{"name": "准备"}, {"name": "搬迁"}], "rows": [{"name": "做什么", "cells": ["准备 3 台设备", "先说结论"]}]}}
+    monkeypatch.setattr(W, "ready", lambda: (True, "x"))
+    monkeypatch.setattr(W, "ask", lambda system, prompt, need: {"calls": [] if "What happened" in prompt else [page], "say": "加了一页", "done": True})
+    w = web.post(f"/api/edit/{i}/wish", json={"slide": v[0]["id"], "scope": "deck", "text": "加一页按时间看"}).json()["id"]
+    while (s := web.get(f"/api/edit/{i}/wish/{w}").json())["state"] == "running":
+        time.sleep(.05)
+    assert s["state"] == "done" and [q["n"] for q in s["result"]["slides"]] == [2] and "搬迁按时间看" in s["result"]["slides"][0]["html"], s
+    web.post(f"/api/edit/{i}/step", json={"step": {"do": "take", "wish": w}, "at": 0, "by": "model"})
+    got = Presentation(io.BytesIO(web.get(f"/api/edit/{i}/file").content))
+    assert [x.slide_id for x in got.slides][::2][:1] == [v[0]["id"]] and len(got.slides) == 5 and any(x.has_table for x in got.slides[1].shapes)
+    a, b = parts(web.get(f"/api/edit/{i}/file").content), parts((tmp_path / "a.pptx").read_bytes())
+    assert all(a[n] == b[n] for n in b if n.startswith("ppt/slides/")), "no other slide was written"
 
 
 def random_step(rng, f):
@@ -514,19 +557,8 @@ def test_sixty_slides_open_in_time(tmp_path):
 
 # ------------------------------------------------------------------ in a real browser
 
-def _chrome(p):
-    for c in ("chrome", "msedge", None):
-        try:
-            return p.chromium.launch(channel=c, args=["--no-sandbox"])
-        except Exception:                                   # the next one
-            continue
-    if os.environ.get("CI"):
-        pytest.fail("no browser on CI")
-    pytest.skip("no Chrome or Edge on this computer")
-
-
 @pytest.fixture
-def page(tmp_path):
+def page(tmp_path, needs_browser):
     import uvicorn
     from fastapi.staticfiles import StaticFiles
     from playwright.sync_api import sync_playwright
@@ -544,7 +576,7 @@ def page(tmp_path):
     eid = edit.open_file(tmp_path, "搬迁.pptx", deck(tmp_path / "v.pptx").read_bytes())["id"]
     try:
         with sync_playwright() as p:
-            b = _chrome(p)
+            b = next(x for c in ("chrome", "msedge", None) if (x := _start(p, c)))
             g = b.new_context(viewport={"width": 1366, "height": 768}, locale="zh-CN").new_page()
             g.wrong = []
             g.on("pageerror", lambda e: g.wrong.append(str(e)))
@@ -557,6 +589,13 @@ def page(tmp_path):
             b.close()
     finally:
         server.should_exit = True
+
+
+def _start(p, channel):
+    try:
+        return p.chromium.launch(channel=channel)
+    except Exception:
+        return None
 
 
 def spot_(g, x, y):
@@ -606,6 +645,12 @@ def test_in_the_browser_move_type_chinese_table_and_slides(page):
     g.keyboard.type("new")
     g.keyboard.press("Escape")
     assert runs(by_name(g.prs(), 0, "words")) == [("new", True, 16, "C00000", "30")]
+    # undo by the button while typing takes back the typing, not the step before
+    g.mouse.dblclick(*spot_(g, 120, 165))
+    g.wait_for_function("!!SX.typing")
+    g.keyboard.type("half")
+    g.locator("#top button[aria-label^='撤销']").click()
+    assert by_name(g.prs(), 0, "words").text_frame.text == "new" and g.evaluate("!SX.typing")
     # a cell, Tab, a row
     g.locator(".th").nth(1).click()
     g.idle()

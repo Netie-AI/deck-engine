@@ -2,6 +2,7 @@
 back what breaks the page. What comes out is shown before and after; only "keep" makes it a step of the file, and one undo takes it back."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -143,8 +144,16 @@ def stop(f: Path, wid: str) -> dict:
     return {"ok": True}
 
 
+def bare(root) -> bytes:
+    """A slide as it reads, without the empty run properties python-pptx leaves where it only looked."""
+    root = copy.deepcopy(root)
+    for e in [e for e in root.iter(A + "rPr") if not len(e) and not e.attrib]:
+        e.getparent().remove(e)
+    return etree.tostring(root, method="c14n")
+
+
 def same(a, b) -> bool:
-    return etree.tostring(a, method="c14n") == etree.tostring(b, method="c14n")
+    return bare(a) == bare(b)
 
 
 def changes(d: Deck, before: Pack, after: Pack, now: int) -> dict:

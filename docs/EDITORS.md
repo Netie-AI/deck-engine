@@ -21,3 +21,17 @@ version 0 and is never written to. Every step is one version on disk: undo, redo
 
 A step is plain JSON, so a click and a model's answer go the same way: an AI change is steps like any other and one undo takes it back.
 Errors are `EditError("中文 | English")`.
+
+## Slides (`.pptx`)
+
+| Part | Does |
+|---|---|
+| `slides_zip.py` | the file as its parts; a part nobody touched keeps its packed bytes; what a deleted slide or picture alone used goes with it |
+| `slides_draw.py`, `slides_geo.py`, `slides_chart.py` | one slide as HTML from its XML: theme, master, layout, placeholder, groups, tables, charts, SmartArt from its kept drawing. `data-k` names a shape, `data-o` a run |
+| `slides_steps.py`, `slides_more.py` | the steps: `place order group ungroup delete twin text fmt fit look table`, then `picture insert paste slides notes replace chart many` |
+| `slides_wish.py` | a sentence through the hands of `same_hand.py` on a copy; shown before and after, `take` makes it one step |
+| `static/edit/slides*.js` | the sheet, typing, the bar and panels, the show. Text that no longer fits is measured in the browser |
+
+The drawn slide is quick and nearly right. "看真实效果" asks PowerPoint or LibreOffice for the true picture of one slide (seconds). What cannot be drawn is
+a box with its name, filled from the true picture when there is one. Not changed here: SmartArt text, animations, transitions, layouts and masters (they stay
+in the file), bubble and stock chart numbers. Prove a change: `pytest tests/test_edit_slides.py -q`, then compare ten decks with LibreOffice's pictures and look.
