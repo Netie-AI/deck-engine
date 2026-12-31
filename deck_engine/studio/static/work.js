@@ -126,9 +126,18 @@ function composer(ctx, big) {
     btn.disabled = true;
     try {
       await chain;
-      for (let i = 0; i < 200 && document.querySelector(".viewer .busy, .vside .busy"); i++) await new Promise((k) => setTimeout(k, 300));
+      const working = () => document.querySelector(".viewer .busy, .vside .busy, .viewer .lv, .vside .lv, #prog") || (S.v && S.v.busy);
+      for (let i = 0; i < 400 && working(); i++) await new Promise((k) => setTimeout(k, 300));
       const c = await where(), name = { deck: "胶片", doc: "Word 文档", sheet: "Excel 表格", app: "数据应用", poster: "海报", film: "短片" }[d.make], text = d.text.trim();
-      const started = await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", { text: name && text && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" });
+      const payload = { text: name && text && !text.includes(name) ? `${text}${text ? "，" : ""}做成${name}` : text, files: d.files.flatMap((f) => f.ids || []), kind: d.kind || "" };
+      let started;
+      for (let n = 0; n < 8; n++) {
+        try { started = await W(`/projects/${c.pid}/chats/${c.cid}/say`, "POST", payload); break; }
+        catch (e) {
+          if (!/还在做|still running|409/.test(e.message || "") || n === 7) throw e;
+          for (let i = 0; i < 40 && working(); i++) await new Promise((k) => setTimeout(k, 300));
+        }
+      }
       S.draft = { text: "", make: "", files: [], kind: "" };
       if (started && started.job) {
         for (;;) {

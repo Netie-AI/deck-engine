@@ -160,9 +160,15 @@ def test_e2_slide_plus_doc_asks_when_the_link_is_unclear_then_rebuilds(web):
             "message": "去年收入 820 万元，装卸 1640 单。",
             "takeaway": "先看北泊位 41%。",
             "notes": "2025 年收入 820 万元。",
-            "blocks": [{"type": "kpis", "items": [{"label": "收入", "value": "820", "unit": "万元"}, {"label": "装卸", "value": "1640", "unit": "单"}]}],
+            "blocks": [
+                {"type": "kpis", "items": [{"label": "收入", "value": "820", "unit": "万元"}, {"label": "装卸", "value": "1640", "unit": "单"}]},
+                {"type": "cards", "title": "2025年泊位贡献占比", "items": [{"title": "北泊位", "text": "北泊位 41%，其余 59%，对照今年 38%"}]},
+            ],
         },
     )
+    planted = pages_of(web.store, pid, rid)
+    planted.setdefault("plan", {})["subtitle"] = "收入820万元"
+    (web.store / "same" / "projects" / pid / "runs" / rid / "pages.json").write_text(json.dumps(planted, ensure_ascii=False), "utf-8")
     n_before = len(pages_of(web.store, pid, rid).get("pages") or [])
     done = say(web, base, cid, pick)
     new = done.get("run") or rid
@@ -176,13 +182,26 @@ def test_e2_slide_plus_doc_asks_when_the_link_is_unclear_then_rebuilds(web):
     # old weekly figures must leave the cover, the other pages and the notes too
     for old in ("151", "160", "62", "48", "41", "820", "1640", "2025"):
         assert not _whole(old, shown) and not _whole(old, blob), (old, shown[:600])
-    _assert_gone(g, ("151", "160", "62", "48", "41", "820", "1640", "2025", "北泊位的41%是按什么口径计算的？", "青石港务2025年经营摘要"))
+    _assert_gone(g, ("151", "160", "62", "48", "41", "820", "1640", "2025", "北泊位的41%是按什么口径计算的？", "青石港务2025年经营摘要", "收入820万元", "59"))
+    cover = json.dumps(g.get("plan") or {}, ensure_ascii=False)
+    assert "820" not in cover and "收入820" not in (g.get("plan") or {}).get("subtitle", ""), cover[:400]
     assert "2026" in _saved(g) or "910" in blob
     if n_before and len(g.get("pages") or []) < n_before:
-        assert re.search(r"拿掉|去掉|删|不再保留|page", said, re.I), said
+        assert re.search(r"页.{0,12}拿掉|拿掉.{0,12}页|dropped .{0,20}page", said, re.I), said
+    else:
+        assert len(g.get("pages") or []) >= n_before
     kinds = [b.get("type") for p in (g.get("pages") or []) for b in p.get("blocks") or []]
     assert kinds != ["kpis"] and (len(kinds) > 1 or any(p.get("message") or p.get("takeaway") for p in g.get("pages") or [])), kinds
     assert "96.8" in blob or "完好" in blob, blob[:400]
+    assert "其余数字" not in blob and "文档里的说明" not in blob, blob[:400]
+    seen = []
+    for p in g.get("pages") or []:
+        for b in p.get("blocks") or []:
+            for it in b.get("items") or []:
+                val = str((it or {}).get("value") or "")
+                if val:
+                    assert val not in seen, (val, seen)
+                    seen.append(val)
     # the third offered figure keeps its own label, not a positional 收入/装卸
     if "38" in pick or "38%" in blob:
         assert not re.search(r"今年收入\s*38", blob), blob[:400]
@@ -262,16 +281,21 @@ def test_e4_brief_edit_is_small_reversible_and_named(web):
         for bad in papers.MADE_UP:
             assert bad not in page_text(after)
         assert not preview_fails(after), preview_fails(after)
-        before_s = json.dumps([{k: p.get(k) for k in ("title", "message", "takeaway")} for p in before.get("pages") or []], ensure_ascii=False)
-        after_s = json.dumps([{k: p.get(k) for k in ("title", "message", "takeaway")} for p in after.get("pages") or []], ensure_ascii=False)
+        before_s = json.dumps([{k: p.get(k) for k in ("title", "message", "takeaway", "blocks")} for p in before.get("pages") or []], ensure_ascii=False)
+        after_s = json.dumps([{k: p.get(k) for k in ("title", "message", "takeaway", "blocks")} for p in after.get("pages") or []], ensure_ascii=False)
         assert before_s != after_s, "brief edit left every title and takeaway as it was"
         changed_pages = sum(
-            (a.get("title"), a.get("message"), a.get("takeaway")) != (b.get("title"), b.get("message"), b.get("takeaway"))
+            (a.get("title"), a.get("message"), a.get("takeaway"), a.get("blocks")) != (b.get("title"), b.get("message"), b.get("takeaway"), b.get("blocks"))
             for a, b in zip(before.get("pages") or [], after.get("pages") or [])
         )
         assert changed_pages >= 1
         if len(before.get("pages") or []) >= 2:
             assert changed_pages >= 2, "brief edit changed only one page"
+        for old, newp in zip(before.get("pages") or [], after.get("pages") or []):
+            if old.get("takeaway"):
+                assert newp.get("takeaway") == old.get("takeaway"), (old.get("takeaway"), newp.get("takeaway"))
+            if old.get("takeaway") and old.get("takeaway") != old.get("message"):
+                assert old.get("takeaway") not in (newp.get("message") or ""), (old.get("takeaway"), newp.get("message"))
         assert "151" in page_text(after)
         kept_figs = figures_in(page_text(before)) & {"151", "160", "96.8", "62", "48", "41"}
         assert kept_figs <= figures_in(page_text(after)), (kept_figs, figures_in(page_text(after)))
@@ -485,7 +509,7 @@ def test_e7_editor_drag_chat_stays_usable(tmp_path, monkeypatch):
             dst = thumbs.nth(2) if thumbs.count() > 2 else thumbs.nth(0)
             src.drag_to(dst)
             wait_ms = 180000 if live() else 60000
-            pg.wait_for_function("() => !document.querySelector('.viewer .busy, .vside .busy')", timeout=wait_ms)
+            pg.wait_for_function("() => !document.querySelector('.viewer .busy, .vside .busy, .viewer .lv, .vside .lv, #prog')", timeout=wait_ms)
             # chat stays usable beside the viewer
             chat = pg.locator(".dock2 textarea")
             assert chat.count() >= 1, "bottom chat is gone while the editor is open"
@@ -510,7 +534,11 @@ def test_e7_editor_drag_chat_stays_usable(tmp_path, monkeypatch):
             assert "还在做" not in said_reply and "still running" not in said_reply.lower(), said_reply
             assert "文件没有改" in said_reply or "file was not changed" in said_reply, said_reply
             talk = pg.evaluate("() => document.body.innerText")
-            assert "现在第 2 页是哪一页" in talk or "文件没有改" in said_reply
+            assert "现在第 2 页是哪一页" in talk, talk[:500]
+            assert "还在做" not in talk and "still running" not in talk.lower()
+            chat_now = c.get(f"/api/work/projects/{pid}/chats/{cid}")
+            asked = chat_now.text if chat_now.status_code == 200 else ""
+            assert "现在第 2 页是哪一页" in asked, asked[:400]
             after_src = pg.locator(".viewer .vmain img").first.get_attribute("src")
             assert after_src, "viewer page image is missing after the question"
             pg.screenshot(path=str(SHOTS / "e7-viewer-after-drag.png"))
@@ -599,7 +627,9 @@ def test_e2_library_pick_keeps_each_figures_own_label(web):
         assert not _whole(old, shown), (old, shown[:500])
     _assert_gone(g, ("12400", "8100", "2025", "林示例", "陈示例", "河湾图书馆2025年运营概况"))
     if n_before and len(g.get("pages") or []) < n_before:
-        assert re.search(r"拿掉|去掉|删|不再保留|page", said, re.I), said
+        assert re.search(r"页.{0,12}拿掉|拿掉.{0,12}页|dropped .{0,20}page", said, re.I), said
+    else:
+        assert len(g.get("pages") or []) >= n_before
     kinds = [b.get("type") for p in (g.get("pages") or []) for b in p.get("blocks") or []]
     assert kinds != ["kpis"], kinds
     assert not re.search(r"今年收入\s*(27|15,?800|9,?200)", blob)
@@ -684,6 +714,11 @@ def test_e4_brief_wishes_differ_and_keep_full_titles(web):
     assert w != was, "改一下 left this deck as it was"
     assert l != was, "好看点 left this deck as it was"
     assert w != l, "改一下 and 好看点 made the same pages"
+    for old, newp in zip(before.get("pages") or [], wording.get("pages") or []):
+        if old.get("takeaway"):
+            assert newp.get("takeaway") == old.get("takeaway"), (old.get("takeaway"), newp.get("takeaway"))
+        if old.get("takeaway") and old.get("takeaway") != old.get("message"):
+            assert old.get("takeaway") not in (newp.get("message") or ""), (old.get("takeaway"), newp.get("message"))
     for g in (wording, look):
         blob = page_text(g)
         for p in before.get("pages") or []:
@@ -717,8 +752,59 @@ def test_brief_edit_keeps_each_page_conclusion(web):
         if t and m:
             assert t != m or len(set(takes)) == 1 and len(takes) == 1, (t, m, takes)
     for old, new in zip(before.get("pages") or [], after.get("pages") or []):
+        if old.get("takeaway"):
+            assert new.get("takeaway") == old.get("takeaway"), (old.get("takeaway"), new.get("takeaway"))
         if old.get("takeaway") and old.get("takeaway") != old.get("message"):
-            assert new.get("takeaway") == old.get("takeaway") or (new.get("takeaway") and new.get("takeaway") != new.get("message")), (old.get("takeaway"), new.get("takeaway"))
+            assert old.get("takeaway") not in (new.get("message") or ""), (old.get("takeaway"), new.get("message"))
+            assert new.get("takeaway") != new.get("message"), (new.get("takeaway"), new.get("message"))
+
+
+def test_document_update_drops_unsupported_staff_with_unseen_names(web):
+    """A name the fixture list never saw must leave when the new paper does not support it."""
+    pid, cid, rid, base = make_deck(web, papers.LAST_YEAR_NOTE)
+    slide = add_file(web, pid, "2025年报.pptx", invented_pptx())
+    doc = add_file(web, pid, "2026年报.md", papers.THIS_YEAR.encode())
+    say(web, base, cid, "把这页改成符合这个文档", files=[slide["id"], doc["id"]])
+    say(web, base, cid, "没有去年的报告")
+    ch = last_desk(web, base, cid).get("choices") or []
+    pick = ch[0] if ch else "年收入 910万元"
+    _plant_old(
+        web.store, pid, rid,
+        title="青石港务2025年经营摘要",
+        ask="王虚构这周值班怎么排？",
+        notes="王虚构周一值班，赵未见周二值班。",
+        extra_page={
+            "k": 1,
+            "title": "值班安排",
+            "message": "王虚构负责北泊位。",
+            "takeaway": "赵未见周二值班。",
+            "notes": "王虚构周一值班。",
+            "blocks": [{"type": "cards", "title": "值班", "items": [{"title": "王虚构", "text": "周一值班"}, {"title": "赵未见", "text": "周二值班"}]}],
+        },
+    )
+    say(web, base, cid, pick)
+    g = pages_of(web.store, pid, last_desk(web, base, cid).get("run") or rid)
+    _assert_gone(g, ("王虚构", "赵未见", "820", "2025"))
+    assert "910" in page_text(g) or "1812" in page_text(g).replace(",", "") or "38" in page_text(g)
+
+
+def test_a_page_data_question_answers_from_the_page(web):
+    pid, cid, rid, base = make_deck(web)
+    before = pages_of(web.store, pid, rid)
+    page = (before.get("pages") or [{}])[0]
+    say(web, base, cid, "现在第 2 页提到了哪些数据？只回答，不要修改。")
+    desk = last_desk(web, base, cid)
+    said = desk.get("text") or ""
+    chat = web.get(f"{base}/chats/{cid}").json()
+    last_run = next(m["run"] for m in reversed(chat["chat"]["messages"]) if m.get("run"))
+    assert last_run == rid, "a data question changed the deck"
+    assert "文件没有改" in said, said
+    title = page.get("title") or ""
+    off_title = [f for f in figures_in(json.dumps(page, ensure_ascii=False)) if f not in figures_in(title) and f not in {"1", "2", "3", "4"}]
+    assert off_title, page
+    assert any(f in said.replace(",", "") for f in off_title), (said, off_title)
+    assert "160" in said or "96.8" in said or "62" in said or "48" in said or "41" in said, said
+    assert page_text(pages_of(web.store, pid, rid)) == page_text(before)
 
 
 def test_a_no_edit_question_does_not_change_the_deck(web):

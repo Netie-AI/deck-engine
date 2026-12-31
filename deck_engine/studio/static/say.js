@@ -89,6 +89,7 @@ window.dsSay = [
 ["，只学了前 (\\d+) 页（共 (\\d+) 页）", ", only the first $1 of $2 pages were learned"],
 ["一季度和二季度还缺着，对照没有做。文件还是原样。", "Q1 and Q2 are still missing, so no comparison was made. The file is as it was."],
 ["第 (\\d+) 页是「(.+?)」。文件没有改。", "Page $1 is \"$2\". The file was not changed."],
+["第 (\\d+) 页写了：(.+?)。文件没有改。", "Page $1 says: $2. The file was not changed."],
 ["有 (\\d+) 页没有这份文档里的内容，已拿掉。", "$1 page(s) had nothing from this document and were removed."],
 ["画了 (\\d+) 页，挑最好的 (\\d+) 页", "drew $1 pages, keeping the best $2"],
 ["短片做好了：(\\d+) 个镜头，(\\d+) 秒", "The film is ready: $1 shots, $2 s"],

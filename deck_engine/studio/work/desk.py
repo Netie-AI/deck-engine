@@ -443,7 +443,23 @@ def _page_answer(store: Path, pid: str, cid: str, text: str) -> dict | None:
     i = n - first - 1
     if not 0 <= i < len(g["pages"]):
         return _say(store, pid, cid, role="desk", kind="text", text=f"没有第 {n} 页。文件没有改。")
-    title = g["pages"][i].get("title") or ""
+    page = g["pages"][i]
+    title = page.get("title") or ""
+    if re.search(r"数据|数字|哪些|提到|figures|data", text, re.I):
+        bits = []
+        for k in ("title", "message", "takeaway"):
+            if page.get(k):
+                bits.append(str(page[k]))
+        for b in page.get("blocks") or []:
+            for it in b.get("items") or []:
+                if isinstance(it, dict):
+                    bit = " ".join(str(it.get(k) or "") for k in ("label", "title", "value", "unit", "text") if it.get(k))
+                    if bit:
+                        bits.append(bit)
+            for row in b.get("rows") or []:
+                bits.append(" ".join(str(x) for x in row) if isinstance(row, (list, tuple)) else str(row))
+        said = "；".join(dict.fromkeys(bits)) or title
+        return _say(store, pid, cid, role="desk", kind="text", text=f"第 {n} 页写了：{said}。文件没有改。")
     return _say(store, pid, cid, role="desk", kind="text", text=f"第 {n} 页是「{title}」。文件没有改。")
 
 

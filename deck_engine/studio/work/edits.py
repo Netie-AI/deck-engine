@@ -380,17 +380,50 @@ def _olds(text: str) -> list[str]:
     return _figs(plain) + [y for y in _years(plain)]
 
 
+def _block_text(b: dict) -> str:
+    bits = []
+    for k in ("title", "text", "label", "body", "note", "caption"):
+        if isinstance(b.get(k), str):
+            bits.append(b[k])
+    for it in b.get("items") or []:
+        if isinstance(it, dict):
+            bits.extend(str(it.get(k) or "") for k in ("title", "text", "label", "value", "unit", "body"))
+        elif isinstance(it, str):
+            bits.append(it)
+    for row in b.get("rows") or []:
+        bits.append(" ".join(str(x) for x in row) if isinstance(row, (list, tuple)) else str(row))
+    if b.get("labels"):
+        bits.extend(str(x) for x in b.get("labels") or [])
+    if b.get("values"):
+        bits.extend(str(x) for x in b.get("values") or [])
+    if b.get("headers"):
+        bits.extend(str(x) for x in b.get("headers") or [])
+    return " ".join(x for x in bits if x)
+
+
+def _grams(text: str) -> list[str]:
+    chars = re.findall(r"[\u3400-\u9fff]", text or "")
+    return [chars[i] + chars[i + 1] for i in range(len(chars) - 1)]
+
+
+def _supported(text: str, doc: str) -> bool:
+    """A claim stays only when the new document carries its figures and its words."""
+    plain = _plain(text or "")
+    if any(not _in_doc(f, doc) for f in _olds(plain)):
+        return False
+    grams = _grams(plain)
+    if not grams:
+        bits = re.findall(r"[\u3400-\u9fff]|[A-Za-z]{2,}", plain)
+        return all(b in doc for b in bits) if bits else True
+    hits = sum(1 for g in grams if g in doc)
+    return hits * 2 >= len(grams)
+
+
 def _drop_uncovered(page: dict, doc: str) -> bool:
-    """Drop tables and cards the new paper does not cover. Returns True when something went."""
+    """Keep a block only when the new paper supports its claims. Returns True when something went."""
     kept, dropped = [], False
     for b in page.get("blocks") or []:
-        kind = b.get("type")
-        blob = _plain(json.dumps(b, ensure_ascii=False))
-        figs = _olds(blob)
-        if kind in ("table", "cards", "kpis", "chart", "bullets", "text", "callout") and figs and not any(_in_doc(f, doc) for f in figs):
-            dropped = True
-            continue
-        if kind in ("table", "cards", "bullets") and re.search(r"值班|排班|谁负责|本周", blob) and not re.search(r"值班|排班|谁负责|本周", doc):
+        if not _supported(_block_text(b), doc):
             dropped = True
             continue
         kept.append(b)
@@ -425,32 +458,90 @@ def _paper_lines(doc: str) -> list[str]:
     return out
 
 
-def _fill_from_paper(page: dict, pairs: list, doc: str) -> None:
-    """A rebuilt page keeps supporting lines from the paper, not three KPIs and white space."""
-    have = json.dumps(page, ensure_ascii=False).replace(",", "")
-    extra = [p for p in pairs if p["value"] not in have]
-    if extra:
-        page.setdefault("blocks", []).append({
-            "type": "cards",
-            "title": "其余数字",
-            "items": [{"title": p["label"], "text": f"{p['label']} {p['value']}{p['unit']}"} for p in extra[:4]],
-        })
-    unused = [ln for ln in _paper_lines(doc) if ln not in json.dumps(page, ensure_ascii=False)]
-    if unused:
-        page.setdefault("blocks", []).append({
-            "type": "cards",
-            "title": "文档里的说明",
-            "items": [{"title": "说明", "text": ln} for ln in unused[:3]],
-        })
-    line = _paper_line(doc)
-    if line and line not in json.dumps(page, ensure_ascii=False):
-        page["takeaway"] = page.get("takeaway") or line
-        page["message"] = page.get("message") or line
-    elif line:
-        page["takeaway"] = page.get("takeaway") or line
-    kinds = [b.get("type") for b in page.get("blocks") or []]
-    if kinds == ["kpis"] and line:
-        page["blocks"].append({"type": "cards", "title": "文档里的说明", "items": [{"title": "说明", "text": line}]})
+def _heading(doc: str) -> str:
+    for line in doc.splitlines():
+        t = line.strip().lstrip("#").strip()
+        t = re.sub(r"[（(]虚构[）)]|摘录", "", t).strip()
+        if t:
+            return t
+    return ""
+
+
+def _org(doc: str, old: str) -> str:
+    for src in (_heading(doc), old or ""):
+        m = re.match(r"([\u3400-\u9fffA-Za-z]{2,12})", src)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def _lead(pairs: list, n: int = 2) -> str:
+    return "，".join(f"{p['label']} {p['value']}{p['unit']}" for p in pairs[:n])
+
+
+def _fill_deck(pages: list, pairs: list, doc: str) -> None:
+    """Fill rebuilt pages from unused paper lines. Do not repeat a figure or a line."""
+    used_v, used_l = set(), set()
+    lines = _paper_lines(doc)
+    for p in pages:
+        blob = json.dumps(p.get("blocks") or [], ensure_ascii=False).replace(",", "")
+        for pair in pairs:
+            if pair["value"] in blob:
+                used_v.add(pair["value"])
+        for ln in lines:
+            if ln in json.dumps(p, ensure_ascii=False):
+                used_l.add(ln)
+    for p in pages:
+        blocks = p.setdefault("blocks", [])
+        unused_pairs = [x for x in pairs if x["value"] not in used_v]
+        unused_lines = [ln for ln in lines if ln not in used_l]
+        thin = (not blocks) or (len(blocks) == 1 and blocks[0].get("type") == "kpis")
+        if thin and unused_pairs and not any(b.get("type") == "kpis" for b in blocks):
+            take = unused_pairs[:3]
+            blocks.insert(0, {"type": "kpis", "items": [{"label": x["label"], "value": x["value"], "unit": x["unit"]} for x in take]})
+            for x in take:
+                used_v.add(x["value"])
+            unused_pairs = [x for x in pairs if x["value"] not in used_v]
+            if not p.get("title") or not _supported(str(p.get("title") or ""), doc):
+                p["title"] = _lead(take, 2) or p.get("title")
+        unused_pairs = [x for x in pairs if x["value"] not in used_v]
+        kpis = next((b for b in blocks if b.get("type") == "kpis"), None)
+        if unused_pairs and kpis and len(kpis.get("items") or []) < 3:
+            room = 3 - len(kpis.get("items") or [])
+            for x in unused_pairs[:room]:
+                kpis.setdefault("items", []).append({"label": x["label"], "value": x["value"], "unit": x["unit"]})
+                used_v.add(x["value"])
+        elif unused_pairs and not kpis:
+            take = unused_pairs[:3]
+            blocks.insert(0, {"type": "kpis", "items": [{"label": x["label"], "value": x["value"], "unit": x["unit"]} for x in take]})
+            for x in take:
+                used_v.add(x["value"])
+        here = json.dumps(blocks, ensure_ascii=False).replace(",", "")
+        fresh_lines = [ln for ln in unused_lines if any(pair["value"] in ln.replace(",", "") and pair["value"] not in used_v for pair in pairs) and not any(pair["value"] in ln.replace(",", "") and pair["value"] in here for pair in pairs)]
+        if fresh_lines and not any(b.get("type") == "kpis" for b in blocks):
+            take = fresh_lines[:1]
+            blocks.append({"type": "text", "text": take[0]})
+            used_l.add(take[0])
+            for pair in pairs:
+                if pair["value"] in take[0].replace(",", ""):
+                    used_v.add(pair["value"])
+        own = [x for x in pairs if x["value"] in json.dumps(blocks, ensure_ascii=False).replace(",", "")]
+        if own:
+            p["title"] = _lead(own, 2)
+        if p.get("subtitle") and re.fullmatch(r"[（(]?虚构[）)]?", str(p.get("subtitle")).strip()):
+            p["subtitle"] = ""
+        spare = next((ln for ln in lines if ln not in used_l and not any(pair["value"] in ln.replace(",", "") and pair["value"] in used_v for pair in pairs)), "")
+        if spare and not p.get("takeaway"):
+            p["takeaway"] = spare
+            used_l.add(spare)
+        if p.get("takeaway") and p.get("takeaway") == next((b.get("text") for b in blocks if b.get("type") == "text"), ""):
+            p["takeaway"] = ""
+        if not blocks:
+            head = _heading(doc) or _paper_line(doc)
+            blocks.append({"type": "text", "text": head})
+            p["title"] = p.get("title") if p.get("title") and not any(pair["value"] in str(p.get("title")).replace(",", "") for pair in pairs) else head
+        if len(blocks) <= 2:
+            p["text_scale"] = max(float(p.get("text_scale") or 1), 1.2)
 
 
 def _year_of(doc: str) -> str:
@@ -472,26 +563,24 @@ def _swap_years(text: str, doc: str) -> str:
 def _refresh_everywhere(pages: list, plan: dict, doc: str, pairs: list) -> bool:
     """Old figures and years leave the cover, every page, the notes and the saved plan."""
     dropped = False
-    lead = "，".join(f"{p['label']} {p['value']}{p['unit']}" for p in pairs[:2]) or _paper_line(doc)
-    for k in ("title", "subtitle"):
-        if not plan.get(k):
-            continue
-        now = _swap_years(str(plan[k]), doc)
-        if _stale_figs(now, doc) or (re.search(r"年报|年度", doc) and re.search(r"本周|周报", now)):
-            # keep the organisation name; only the stale figures and the weekly wording go
-            org = re.match(r"[\u3400-\u9fffA-Za-z0-9]{2,12}", now)
-            year = _year_of(doc)
-            now = f"{org.group(0) if org else ''}{year + '年' if year else ''}{lead}".strip() or now
-            dropped = True
-        if now != plan.get(k):
-            plan[k] = now
-            dropped = True
+    lead = _lead(pairs) or _paper_line(doc)
+    head = _heading(doc)
+    year = _year_of(doc)
+    org = _org(doc, str(plan.get("title") or ""))
+    rebuilt_title = head or f"{org}{year + '年' if year else ''}".strip() or lead
+    rebuilt_sub = lead or _paper_line(doc)
+    if plan.get("title") != rebuilt_title:
+        plan["title"] = rebuilt_title
+        dropped = True
+    if rebuilt_sub and plan.get("subtitle") != rebuilt_sub:
+        plan["subtitle"] = rebuilt_sub
+        dropped = True
     meta = []
     for m in plan.get("meta") or []:
         if not isinstance(m, dict):
             continue
         item = {kk: _swap_years(str(vv), doc) if isinstance(vv, str) else vv for kk, vv in m.items()}
-        if _stale_figs(json.dumps(item, ensure_ascii=False), doc):
+        if not _supported(json.dumps(item, ensure_ascii=False), doc):
             dropped = True
             continue
         meta.append(item)
@@ -500,7 +589,7 @@ def _refresh_everywhere(pages: list, plan: dict, doc: str, pairs: list) -> bool:
     asks = []
     for a in plan.get("asks") or []:
         s = a if isinstance(a, str) else json.dumps(a, ensure_ascii=False)
-        if _stale_figs(s, doc) or (re.search(r"值班|林示例|陈示例|周示例|吴示例", s) and not re.search(r"值班|林示例|陈示例|周示例|吴示例", doc)):
+        if not _supported(s, doc):
             dropped = True
             continue
         asks.append(a)
@@ -511,14 +600,12 @@ def _refresh_everywhere(pages: list, plan: dict, doc: str, pairs: list) -> bool:
         if not isinstance(item, dict):
             continue
         blob = json.dumps(item, ensure_ascii=False)
-        if _olds(blob) and all(not _in_doc(f, doc) for f in _olds(blob)):
+        if not _supported(blob, doc):
             item = {**item, "title": lead, "point": _paper_line(doc)}
             dropped = True
         for k in ("title", "point"):
-            if item.get(k) and _stale_figs(str(item[k]), doc):
-                item[k] = _swap_years(str(item[k]), doc)
-                if _stale_figs(str(item[k]), doc):
-                    item[k] = lead if k == "title" else _paper_line(doc)
+            if item.get(k) and not _supported(str(item[k]), doc):
+                item[k] = lead if k == "title" else _paper_line(doc)
                 dropped = True
         fresh.append(item)
     if plan.get("pages") is not None:
@@ -527,15 +614,11 @@ def _refresh_everywhere(pages: list, plan: dict, doc: str, pairs: list) -> bool:
         for k in ("title", "subtitle", "message", "takeaway", "notes"):
             if p.get(k):
                 p[k] = _swap_years(str(p[k]), doc)
-            stale_words = bool(p.get(k) and re.search(r"值班|林示例|陈示例|周示例|吴示例|本周", str(p[k])) and not re.search(r"值班|林示例|陈示例|周示例|吴示例|本周", doc))
-            if p.get(k) and (_stale_figs(str(p[k]), doc) or stale_words):
-                p[k] = lead if k == "title" else (_paper_line(doc) if k in ("notes", "takeaway", "message") else "")
+            if p.get(k) and (not _supported(str(p[k]), doc) or re.fullmatch(r"[（(]?虚构[）)]?", str(p[k]).strip())):
+                p[k] = lead if k == "title" else (_heading(doc) if k == "notes" else (_paper_line(doc) if k in ("takeaway", "message") else ""))
                 dropped = True
         dropped = _drop_uncovered(p, doc) or dropped
         if not p.get("blocks"):
-            if pairs:
-                p["blocks"] = [{"type": "kpis", "items": [{"label": x["label"], "value": x["value"], "unit": x["unit"]} for x in pairs[:3]]}]
-            _fill_from_paper(p, pairs, doc)
             p["title"] = p.get("title") or lead
             dropped = True
     return dropped
@@ -551,7 +634,9 @@ def _rebuild_year(store, pid, cid, rid, g, r, doc, pick, log, render, kept) -> d
         pairs = [*want, *rest]
     lead = pairs[:3]
     page = pages[0]
-    items = [{"label": p["label"], "value": p["value"], "unit": p["unit"]} for p in lead]
+    # leave later pages a figure of their own when the paper has more than three
+    first_n = 3 if len(pages) < 2 or len(pairs) <= 3 else 2
+    items = [{"label": p["label"], "value": p["value"], "unit": p["unit"]} for p in lead[:first_n]]
     kpis = next((b for b in page["blocks"] if b.get("type") == "kpis"), None)
     if kpis and items:
         kpis["items"] = items
@@ -569,8 +654,9 @@ def _rebuild_year(store, pid, cid, rid, g, r, doc, pick, log, render, kept) -> d
         if annual or pick:
             dropped = _drop_uncovered(p, doc) or dropped
     dropped = _refresh_everywhere(pages, plan, doc, pairs) or dropped
-    for p in pages:
-        _fill_from_paper(p, pairs, doc)
+    _fill_deck(pages, pairs, doc)
+    if re.search(r"周报|weekly", str(g.get("source") or ""), re.I) and re.search(r"年报|年度", doc):
+        g["source"] = _heading(doc) or g.get("source")
     before_n = len(g.get("pages") or [])
     say = "按文档里的数字重做了每一页，版式没有换。数字都来自这份文档。"
     if dropped:
@@ -696,10 +782,8 @@ def _brief(store, pid, cid, rid, g, r, text, log, render, kept) -> dict:
                 page["takeaway"] = bit or page.get("title") or own or msg
             own = page.get("takeaway") or ""
             msg = page.get("message") or ""
-            if own and own not in msg:
-                page["message"] = f"{msg} {own}".strip() if msg else own
-            elif page.get("title") and own and own not in (page.get("title") or ""):
-                page["message"] = msg or own
+            if own and own in msg and own != msg:
+                page["message"] = msg.replace(own, "").strip() or page.get("title") or msg
             blocks = page.get("blocks") or []
             if len(blocks) >= 2:
                 page["blocks"] = [blocks[-1], *blocks[:-1]]
@@ -716,8 +800,11 @@ def _brief(store, pid, cid, rid, g, r, text, log, render, kept) -> dict:
             if not page.get("takeaway") or page.get("takeaway") == page.get("message"):
                 page["takeaway"] = page.get("title") or page.get("message") or ""
             own, msg = page.get("takeaway") or "", page.get("message") or ""
-            if own and own not in msg:
-                page["message"] = f"{msg} {own}".strip() if msg else own
+            if own and own in msg and own != msg:
+                page["message"] = msg.replace(own, "").strip() or page.get("title") or msg
+            blocks = page.get("blocks") or []
+            if len(blocks) >= 2:
+                page["blocks"] = [blocks[-1], *blocks[:-1]]
     got = _commit(store, pid, cid, rid, pages, g, r, text, say, log, render, kept, list(range(g["first"] + 1, g["first"] + 1 + len(pages))))
     if got:
         return got
