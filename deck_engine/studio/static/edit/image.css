@@ -106,7 +106,7 @@
   .im-rail{grid-row:4;grid-column:1;display:flex;overflow-x:auto;overflow-y:hidden;border-right:0;border-top:1px solid var(--line);padding:4px 6px calc(4px + env(safe-area-inset-bottom));scrollbar-width:none}
   .im-t{flex:none;min-width:62px;height:54px;padding:4px 6px;white-space:nowrap}
   .im-t.ai{order:-1;margin:0 4px 0 0;grid-auto-flow:row;gap:4px;font-size:12px;height:54px}
-  .im-opt{padding:4px 8px;min-height:52px;scrollbar-width:none}
+  .im-opt{padding:4px 8px;min-height:52px;scrollbar-width:none}.im-opt .go{order:-2}.im-opt .no{order:-1}
   .im-opt .im-b{min-width:42px;height:42px}.im-opt select{height:42px;font-size:16px}.im-seg button{height:40px;padding:0 13px}
   .im-foot{padding:0 8px;min-height:44px}.im-foot .im-b{padding:0 5px}.im-foot .im-b{min-width:40px;height:40px}.im-foot .im-cmp{margin-left:0}
   .im-pop button.it{min-height:44px}
