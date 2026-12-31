@@ -563,7 +563,7 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
             try:
                 slide, _bad = formbank.write(f, notes, write_ask, brief=str(p.get("title") or ""), lang=tongue, find=find, got=got, seed=seed + i)
             except Exception as e:
-                log(f"版式 {f['id']} 没有填上：{type(e).__name__}")
+                log(f"版式库这一页没有填上：{f['id']} {type(e).__name__}")
                 slide = None
             if slide:
                 from ...schema import validate

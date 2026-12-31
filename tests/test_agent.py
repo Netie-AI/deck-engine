@@ -190,7 +190,7 @@ def test_blue_shelf_holds_when_the_weekly_report_was_fitted_to_fold(web, tmp_pat
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
     real = random.randrange
     monkeypatch.setattr(random, "randrange", lambda n, *a, **k: 0 if n == 1000 and not a and not k else real(n, *a, **k))
-    pid, cid, rid, _ = make(c, PAPER, "变更周报.md")
+    pid, cid, rid, _ = make(c, PAPER, "变更周报.md", change={"seed": 0})
     g = json.loads((tmp_path / "same" / "projects" / pid / "runs" / rid / "pages.json").read_text("utf-8"))
     assert g["seed"] == 0 and g["style"].get("pack") == "huawei-review" and g["style"].get("stage") == "fold"
 
