@@ -430,8 +430,15 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
                     order.append(extra)
         polished = [t for t in avail if t.get("polished") or str(t.get("ref") or "").startswith("kb+/")]
         if polished and os.environ.get("DECK_STUDIO_KB_FIRST", "1") != "0":
-            ranked = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, polished, shelf, "", prev)
-            order = (ranked or polished)[:3]
+            # Catalog picks stay when they are already a polished design. Otherwise rank the polished pages that carry rank fields.
+            polished_refs = {t["ref"] for t in polished}
+            kb_picks = [t for t in order if t.get("ref") in polished_refs]
+            if kb_picks:
+                order = kb_picks[:3]
+            else:
+                rankable = [t for t in polished if isinstance(t.get("slots"), dict) and all(k in t for k in ("what", "path", "skeleton", "quality", "fidelity"))]
+                ranked = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, rankable, shelf, "", prev) if rankable else []
+                order = (ranked or polished)[:3]
         elif not order:
             order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, avail, shelf, "", prev)
             order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]
