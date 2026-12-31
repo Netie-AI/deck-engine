@@ -1,7 +1,7 @@
 """Slides: open a .pptx, see it, change it (docs/EDITORS.md). A slide is drawn from its XML (slides_draw), a step changes the XML in
 place (slides_steps, slides_more), a model's wish goes through the hands of same_hand and comes back as a step (slides_wish).
 
-    view  {}                       size, slides, layouts, colours, fonts
+    view  {}                       size, slides, layouts, colours, fonts; with cur: that slide drawn too
           {s: "256,257"}           the drawn slides, with notes
           {find: words}            where they stand
           {chart: key, slide: id}  the numbers of a chart
@@ -64,8 +64,11 @@ def view(f: Path, q: dict) -> dict:
     if q.get("s"):
         want = q["s"].split(",")[:60]
         return {"slides": {str(s["id"]): {"h": marks[s["id"]], "html": drawn(pack, s["part"], main, n + first, marks[s["id"]]), "notes": M.notes_text(pack, s["part"])} for n, s in enumerate(slides) if str(s["id"]) in want}}
+    if q.get("cur"):                                        # after a step: what changed, and the slide in front at once
+        n = next((n for n, s in enumerate(slides) if str(s["id"]) == q["cur"]), 0)
     sheet = D.Sheet(pack, slides[0]["part"], main) if slides else None
-    return {"w": w, "h": h, "slides": [{"id": s["id"], "h": marks[s["id"]], "hidden": pack.xml(s["part"]).get("show") in ("0", "false")} for s in slides],
+    front = {"cur": {"id": slides[n]["id"], "html": drawn(pack, slides[n]["part"], main, n + first, marks[slides[n]["id"]]), "notes": M.notes_text(pack, slides[n]["part"])}} if q.get("cur") and slides else {}
+    return {**front, "w": w, "h": h, "slides": [{"id": s["id"], "h": marks[s["id"]], "hidden": pack.xml(s["part"]).get("show") in ("0", "false")} for s in slides],
             "layouts": M.layouts(Deck(pack)), "colors": {k: "#" + sheet.theme.scheme(k) for k in ("bg1", "tx1", "bg2", "tx2", *(f"accent{i}" for i in range(1, 7)))} if sheet else {},
             "fonts": fonts_of(pack, slides), "theme": [sheet.theme.font("+mn-ea"), sheet.theme.font("+mn-lt")] if sheet else [], "office": W.can_see()}
 

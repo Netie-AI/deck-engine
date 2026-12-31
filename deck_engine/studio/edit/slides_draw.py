@@ -805,7 +805,8 @@ def text_box(sheet: Sheet, el, w: float, h: float, inset: tuple, page: int | Non
     if not has and sheet.role(el) and "slides/" in part and sheet.role(el) not in ("dt", "ftr", "sldNum"):
         hint = f' data-hint="{HINT.get(sheet.role(el), "body")}"'
     auto = {"normAutofit": "norm", "spAutoFit": "shape"}.get(fit.tag.rsplit("}", 1)[-1], "") if fit is not None else ""
-    return f'<div class="t {how}" data-fit="{auto}"{hint} style="{";".join(st)}"><div class="tx"{inner}>{paragraphs(t, body, page, less)}</div></div>'
+    fs = f' data-fs="{scale:.4g}"' if scale != 1 else ""
+    return f'<div class="t {how}" data-fit="{auto}"{fs}{hint} style="{";".join(st)}"><div class="tx"{inner}>{paragraphs(t, body, page, less)}</div></div>'
 
 
 # ------------------------------------------------------------------ shapes
@@ -1022,7 +1023,7 @@ def table(sheet: Sheet, part: str, tbl, w: float, h: float, page: int | None) ->
     st = _table_style(sheet, (sid.text or "").strip() if sid is not None else None)
     cols = [int(g.get("w") or 0) / PX for g in tbl.iterfind(f"{A}tblGrid/{A}gridCol")]
     trs = tbl.findall(A + "tr")
-    out = [f'<table class="tb" style="width:{f(sum(cols))}px"><colgroup>' + "".join(f'<col style="width:{f(c)}px">' for c in cols) + "</colgroup><tbody>"]
+    out = [f'<table class="tbl" style="width:{f(sum(cols))}px"><colgroup>' + "".join(f'<col style="width:{f(c)}px">' for c in cols) + "</colgroup><tbody>"]
     R_, K = len(trs), len(cols)
     for i, tr in enumerate(trs):
         out.append(f'<tr style="height:{f(int(tr.get("h") or 0) / PX)}px">')
