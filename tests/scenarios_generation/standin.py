@@ -48,12 +48,26 @@ def _pad(text: str, n: int, extra: str = "") -> str:
         pool = "按资料推进"
     while len(t) < n:
         t += pool
-    return t[:n]
+    return _clip_zh(t, n)
 
 
 def _clip_zh(text: str, n: int) -> str:
     t = re.sub(r"\s+", "", text or "")
-    return t[:n] if t else "按资料推进"
+    if not t:
+        return "按资料推进"
+    if n >= len(t):
+        return t
+    cut = t[:n]
+    for mark in "。；;，,":
+        i = cut.rfind(mark)
+        if i >= max(4, n // 3):
+            return cut[:i]
+    if t[n - 1].isdigit() and n < len(t) and (t[n].isdigit() or t[n] in ".%"):
+        i = n
+        while i > 0 and (t[i - 1].isdigit() or t[i - 1] in ".%"):
+            i -= 1
+        return t[:i] if i >= 2 else t[:n]
+    return cut
 
 
 class Writer:
@@ -143,6 +157,8 @@ class Writer:
                     out[k] = "target"
                 elif k in ("value",) or (isinstance(v, (int, float)) and not isinstance(v, bool)):
                     out[k] = num(fig) if not isinstance(v, str) else str(num(fig))
+                elif k in ("unit", "delta", "foot"):
+                    out[k] = "" if k != "foot" else _clip_zh(text, 16)
                 elif isinstance(v, str):
                     out[k] = str(num(fig)) if k == "value" else _clip_zh(text, room_of(v, 18))
                 elif isinstance(v, list) and k == "points":
@@ -196,14 +212,14 @@ class Writer:
                     fmt = (c.get("format") if isinstance(c, dict) else "") or ""
                     one = figs_here[i % len(figs_here)] if i else fig
                     if i == 0 and fmt not in num_fmt:
-                        cells.append(_clip_zh(text, 10))
+                        cells.append(_clip_zh(text, 18))
                     elif fmt in ("spark", "sparkline"):
                         seq = [num(x) for x in (figs_here + figs)[:4]]
                         cells.append(seq if len(seq) >= 2 else [num(fig), num(fig)])
                     elif fmt in num_fmt or i > 0:
-                        cells.append(num(one) if fmt in num_fmt or fmt == "" else _clip_zh(text, 10))
+                        cells.append(num(one) if fmt in num_fmt or fmt == "" else _clip_zh(text, 18))
                     else:
-                        cells.append(_clip_zh(text, 10))
+                        cells.append(_clip_zh(text, 18))
                 out["rows"].append(cells)
             if block.get("title"):
                 out["title"] = _clip_zh(texts[0], 16)
@@ -328,7 +344,7 @@ class Writer:
         elif shows in ("compare", "target"):
             main = {"type": "table", "title": "对照", "src": src,
                     "columns": [{"key": "a", "label": "事项"}, {"key": "b", "label": "数字"}],
-                    "rows": [{"a": _clip_zh(texts[i % len(texts)], 10), "b": figs[i % len(figs)]} for i in range(min(4, len(texts)))]}
+                    "rows": [{"a": _clip_zh(texts[i % len(texts)], 18), "b": figs[i % len(figs)]} for i in range(min(4, len(texts)))]}
         else:
             main = {"type": "cards", "title": "要点", "src": src, "items": [
                 {"title": _clip_zh(texts[i % len(texts)], 8), "text": _pad(texts[i % len(texts)], body_n // 3, "".join(texts))}
@@ -363,15 +379,19 @@ class Writer:
         texts = [t for _, t in facts] or ["按资料推进"]
         figs = FIG.findall(" ".join(texts)) or ["1"]
         lines = re.findall(r"\bL\d+\b", prompt or "") or ["L1"]
-        mark = f"=={figs[0]}==" if "==" in (system or "") else figs[0]
+        head = _clip_zh(texts[0], 28)
+        in_head = FIG.findall(head)
+        mark = ""
+        if "==" in (system or "") and in_head:
+            head = head.replace(in_head[0], f"=={in_head[0]}==", 1)
         cards = []
         for i, t in enumerate(texts[:4]):
-            cards.append({"line": lines[i % len(lines)], "title": _clip_zh(t, 10), "m": "",
+            cards.append({"line": lines[i % len(lines)], "title": _clip_zh(t, 16), "m": "",
                           "value": (FIG.findall(t) or figs)[0], "label": "指标",
                           "text": _pad(t, 72, "".join(texts)), "points": [_pad(t, 28, "".join(texts)), _pad(t, 28, "".join(texts)), _pad(t, 28, "".join(texts))],
                           "foot": "", "icon": "target", "tone": ""})
-        return {"title": f"{_clip_zh(texts[0], 18)}{mark}", "subtitle": "虚构示例",
-                "message": _pad(texts[0], 28, "".join(texts)), "source": "虚构示例",
+        return {"title": head, "subtitle": "虚构示例",
+                "message": _clip_zh(texts[0], 36), "source": "虚构示例",
                 "kpis": [{"m": f"M{i}", "label": _clip_zh(texts[i % len(texts)], 8), "foot": "本期", "icon": "gauge"}
                          for i in range(1, 5)],
                 "exhibits": [], "cards": cards,

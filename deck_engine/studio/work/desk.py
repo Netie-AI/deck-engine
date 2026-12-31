@@ -895,6 +895,7 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], B.page_count(b.get("pages")), seed, log)
         from . import front as FR
         r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
+        r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
         r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
         r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
         unused, notes_pic = picture_notes(d, p, r)
@@ -954,6 +955,7 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         r["report"]["asks"] = [*asks, *(r["report"].get("asks") or [])]
         r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
         r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
+        r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
         r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
         r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
         unused, notes_pic = picture_notes(d, p, r)

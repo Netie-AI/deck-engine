@@ -512,7 +512,7 @@ def _fmt_cell(col, v, st, colmax):
     if f == "delta":
         good = (v >= 0) if col.get("higher_is_better", True) else (v <= 0)
         cls = "pos" if good else "neg"
-        return f'<span data-ct class="{cls}">{esc(fmt_num(v, col.get("decimals"), col.get("unit", "%"), sign=True, usual=1))}</span>', ""
+        return f'<span data-ct class="{cls}">{esc(fmt_num(v, col.get("decimals"), col.get("unit", ""), sign=True, usual=1))}</span>', ""
     if f == "bar":
         frac = max(0.0, min(1.0, (v or 0) / (colmax or 1)))
         vw = col.get("_vw")     # the column's widest value: the number keeps that width, the bar takes the rest
@@ -591,7 +591,7 @@ def _floor_widths(cols, rows, weights, w, fs, st):
         f = c.get("format")
         if f in ("num", "pct", "delta", "heat", "bar") and isinstance(v, (int, float)):
             return fmt_num(v, c.get("decimals"),
-                           {"pct": "%", "delta": c.get("unit", "%")}.get(f, c.get("unit", "")), sign=f == "delta", usual=1 if f in ("pct", "delta") else None)
+                           {"pct": "%", "delta": c.get("unit", "")}.get(f, c.get("unit", "")), sign=f == "delta", usual=1 if f in ("pct", "delta") else None)
         return None
 
     def floors(px):
@@ -709,7 +709,13 @@ def _table(b, w, h, st, ctx):
         fs, weights = round(plan[0], 1), plan[1]
     elif getattr(st, "variety", False):   # new decks plan by estimate; in every deck the browser gives a column that really cuts its text room (FIT_JS)
         weights, fs, cols = _floor_widths(cols, rows + ([total] if total else []), weights, w, fs, st)
-    tw = sum(weights)
+    tw = sum(weights) or 1
+    if cols and rows and not plan:
+        # A wrapped Chinese label needs a taller row. A one-line row clips the second line, often mid-number.
+        fw = w * (weights[0] / tw)
+        lines = max((est_lines(plain(str(r.get(cols[0]["key"]) or "")), fs, max(fw - 20, 40), True) for r in rows), default=1)
+        if lines > 1:
+            row_h = max(row_h, min(cap, lines * fs * 1.4 + 12))
     colmax = {c["key"]: max((abs(r.get(c["key"]) or 0) for r in rows if isinstance(r.get(c["key"]), (int, float))), default=1) for c in cols}
     heat = {c["key"]: _heat_range(c, rows) for c in cols if c.get("format") == "heat"}
     hs = f"font-size:{max(16, fs * .8):.0f}px;" if plan else ""

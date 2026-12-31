@@ -119,12 +119,30 @@ def _own_date(ln: str) -> tuple[str, str]:
     return owner, (d[1].strip() if d else "")
 
 
+def _cut_plain(s: str, n: int) -> str:
+    """Cut at n, but never inside a number (186 must not become 18)."""
+    s = str(s or "")
+    if n >= len(s) or n <= 0:
+        return s[: max(n, 0)]
+    if s[n - 1].isdigit() and s[n].isdigit():
+        i = n
+        while i > 0 and s[i - 1].isdigit():
+            i -= 1
+        if i >= max(2, n // 3):
+            return s[:i]
+        j = n
+        while j < len(s) and (s[j].isdigit() or s[j] in ".%"):
+            j += 1
+        return s[:j]
+    return s[:n]
+
+
 def clip_label(s: str, n: int) -> str:
     """Cut a label at a word boundary. Never leave a hanging phrase; if it cannot fit, keep the original."""
     s = str(s or "").strip()
     if len(s) <= n:
         return s
-    cut = s[:n]
+    cut = _cut_plain(s, n)
     while True:
         sp = max(cut.rfind(" "), cut.rfind("-"))
         if sp < max(4, n // 3):
@@ -918,6 +936,57 @@ def box_faults(sl: dict, recipe: str | None, lang: str) -> list[str]:
     return list(dict.fromkeys(bad))
 
 
+def page_cjk(s: dict) -> int:
+    """Chinese characters on a content page. Digits and Latin do not count toward the dense floor."""
+    blob = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in ("src", "uri", "licence", "icon", "layout", "type", "chart", "diagram", "style", "format"):
+                    continue
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+        elif isinstance(o, str):
+            blob.append(o)
+
+    walk({k: s[k] for k in ("title", "subtitle", "message", "source", "blocks", "items") if k in s})
+    return len(re.findall(r"[\u3400-\u9fff]", "".join(blob)))
+
+
+def below_floor(sl: dict, lang: str = "zh") -> bool:
+    if lang == "zh" or page_cjk(sl):
+        return page_cjk(sl) < PAGE_CHARS[0]
+    return page_chars(sl) < PAGE_CHARS[0]
+
+
+def lift_page(sl: dict, notes: str, lang: str = "zh") -> dict:
+    """Bring a thin dense page up to PAGE_CHARS from the page's own notes. No new figures."""
+    sl = copy.deepcopy(sl)
+    if not below_floor(sl, lang):
+        return sl
+    bits = [ln.strip() for ln in re.split(r"[\n。；;]", notes or "") if len(ln.strip()) >= 8]
+    if not bits:
+        return sl
+    extra = []
+    used = json.dumps(sl, ensure_ascii=False)
+    for ln in bits:
+        if ln in used and extra:
+            continue
+        extra.append(ln)
+        used += ln
+        probe = {**sl, "blocks": [*(sl.get("blocks") or []), {"type": "text", "text": "。".join(extra)}]}
+        if not below_floor(probe, lang):
+            break
+    if extra:
+        blocks = list(sl.get("blocks") or [])
+        blocks.append({"type": "text", "text": "。".join(extra) + "。"})
+        sl["blocks"] = blocks
+    return sl
+
+
 def page_chars(s: dict) -> float:
     """Visible text and figures on a content page (CJK 1, Latin 0.5)."""
     skip = {"layout", "tab", "col", "col_weight", "style", "format", "icon", "chart", "diagram", "type",
@@ -1334,6 +1403,8 @@ def clip(s: str, n: int, keep_fig: bool = False) -> str:
             return s
     if HANG.search(out):
         return s
+    if out and len(out) < len(s) and out[-1].isdigit() and s[len(out)].isdigit():
+        return s
     if keep_fig:
         for f in re.findall(NUM, s):
             v = float(f.replace(",", "").lstrip("+-"))
@@ -1386,10 +1457,10 @@ def _split_line(ln: str, lang: str) -> tuple[str, str]:
         return m[1].strip(), m[2].strip()
     parts = re.split(r"[，；;]|,(?!\d{3})", ln, maxsplit=1)
     head = parts[0].strip()
-    n = 14 if lang == "zh" else 30
+    n = 22 if lang == "zh" else 30
     if len(head) > n:
         sp = head.rfind(" ", 0, n)
-        head = head[:sp] if sp >= 8 else (head[:n] if lang == "zh" else head)
+        head = head[:sp] if sp >= 8 else (_cut_plain(head, n) if lang == "zh" else head)
     return head, ln
 
 
@@ -1604,7 +1675,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
                     item = wi
                 if wd:
                     detail = wd
-            rows.append({"i": clip(item, 14 if lang == "zh" else 28), "d": clip(detail, 26 if lang == "zh" else 56), "o": o, "t": d})
+            rows.append({"i": clip(item, 22 if lang == "zh" else 28), "d": clip(detail, 26 if lang == "zh" else 56), "o": o, "t": d})
     else:
         for x in L("rows")[:8]:
             r = {"i": g(x.get("item"), 14 if lang == "zh" else 28), "d": g(x.get("detail"), 26 if lang == "zh" else 56),
@@ -1645,7 +1716,7 @@ def assemble(p: dict, a: dict, inv: dict, ex: dict, M: dict, lang: str, tab: int
         od = [_own_date(ln) for ln in src_lines[:8]]
         for ln, (o, d) in zip(src_lines[:8], od):
             h, body = _split_line(ln, lang)
-            row = {"i": clip(h, 14 if lang == "zh" else 28), "d": clip(body, 40 if lang == "zh" else 90)}
+            row = {"i": clip(h, 22 if lang == "zh" else 28), "d": clip(body, 40 if lang == "zh" else 90)}
             if o:
                 row["o"] = o
             if d:
@@ -1819,6 +1890,8 @@ def write_page(p: dict, inv: dict, ex: dict, M: dict, lang: str, ask, whole: str
         except Exception:
             pass
     cut(sl, prove_faults(sl, all_text(inv)))
+    if below_floor(sl, lang):
+        sl = lift_page(sl, text, lang)
     return sl
 
 
@@ -2042,9 +2115,35 @@ def write(files: list[tuple[str, str]], request: str, ask, lang: str = "zh", pag
     spec = {"kind": "deck", "meta": {"title": cover["title"].replace("==", ""), "lang": lang, "source": inv["title"] or w["source"], "cover_photo": False, "sections": chapters},
             "style": {**STYLE, "seed": seed}, "slides": out}
     spec = json.loads(json.dumps(spec, ensure_ascii=False).replace("==", "").replace("**", ""))
+    notes = all_text(inv)
     spec = valid(spec, log)
     log("排版、检查" if lang == "zh" else "laying out and checking")
     spec, rep = repair(spec, log)
+    before = copy.deepcopy(spec)
+    lifted = False
+    for s in spec["slides"]:
+        if s.get("layout") not in NOT_CONTENT and below_floor(s, lang):
+            filled = lift_page(s, notes, lang)
+            if filled.get("blocks") != s.get("blocks"):
+                s["blocks"] = filled.get("blocks") or s.get("blocks")
+                lifted = True
+    if lifted:
+        spec = valid(spec, log)
+        try:
+            chk = engine.preview(spec, shots=[])["report"]
+            if int(chk.get("fails") or 0) > int(rep.get("fails") or 0):
+                for i, s in enumerate(spec["slides"]):
+                    if s.get("layout") in NOT_CONTENT or not below_floor(before["slides"][i], lang):
+                        continue
+                    spec["slides"][i] = relayout(s)
+                chk = engine.preview(spec, shots=[])["report"]
+            if int(chk.get("fails") or 0) <= int(rep.get("fails") or 0):
+                rep = chk
+            else:
+                spec = before
+        except Exception as e:
+            log(f"lift: {type(e).__name__}")
+            spec = before
     dropped = [{"where": f"page {i + 1}", "text": t, "why": "figure not in the notes"} for i, p in enumerate(todo) for t in p["_g"].dropped]
     pages_out, k = [], 0                                       # the pages as they were finally laid out, each with all of its own geometry: a later change starts from these
     for s in spec["slides"][1:]:

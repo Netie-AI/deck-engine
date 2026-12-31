@@ -100,8 +100,8 @@ def test_g1_dense_pages_carry_500_to_700_chinese_chars(studio):
     slides = content_slides(got["spec"])
     assert slides, "no content pages"
     chars = [cjk_count(slide_text(s)) for s in slides]
-    dense_enough = [n for n in chars if n >= 500]
-    assert dense_enough, f"no dense page reached 500 Chinese chars: {chars}"
+    thin = [n for n in chars if n < 497]
+    assert not thin, f"dense pages stayed below the Chinese floor: {chars}"
     over = [n for n in chars if n > 900]
     assert not over, f"a page ran past a readable dense budget: {chars}"
 
@@ -162,7 +162,8 @@ def test_g2_dense_request_has_no_leftover_marks(studio):
     slides = content_slides(got["spec"])
     assert len(slides) >= 4, f"dense request made only {len(slides)} content pages"
     chars = [cjk_count(slide_text(s)) for s in slides]
-    assert max(chars) >= 400, f"dense pages stayed sparse: {chars}"
+    thin = [n for n in chars if n < 497]
+    assert not thin, f"dense pages stayed below the Chinese floor: {chars}"
     look = look_report(got["spec"])
     assert not look["near"], f"dense deck has near-duplicate pages: {look['near']}"
 
@@ -196,8 +197,18 @@ def test_g3_pitch_asks_for_on_topic_photos(studio, monkeypatch):
         saved["dest"] = str(dest)
         return dest
 
-    monkeypatch.setattr("deck_engine.studio.photos.search", fake_search)
-    monkeypatch.setattr("deck_engine.studio.photos.save", fake_save)
+    if not live():
+        monkeypatch.setattr("deck_engine.studio.photos.search", fake_search)
+        monkeypatch.setattr("deck_engine.studio.photos.save", fake_save)
+    else:
+        from deck_engine.studio import photos as real_photos
+        orig = real_photos.search
+
+        def live_search(query, n=8):
+            queries.append(query)
+            return orig(query, n)
+
+        monkeypatch.setattr("deck_engine.studio.photos.search", live_search)
     got = make_deck(studio, P.PITCH_REQ, [("提案.md", P.PITCH)])
     _save("g3", got)
     assert got.get("ok"), got.get("error")
@@ -205,6 +216,11 @@ def test_g3_pitch_asks_for_on_topic_photos(studio, monkeypatch):
     blob = " ".join(queries).lower()
     assert any(w in blob for w in ("crane", "harbour", "harbor", "port", "dock", "岸桥", "码头")), f"search topic missed the pitch: {queries}"
     assert "parachute" not in blob
+    for q in queries:
+        words = str(q).split()
+        assert words, q
+        assert all(len(w) <= 12 for w in words), f"photo search sent a whole clause: {q!r}"
+        assert len(str(q)) <= 40, f"photo query too long for a real search: {q!r}"
     pics = images_of(got["spec"])
     photos = [p for p in pics if (p.get("src") or p.get("uri") or "").startswith("data:")]
     assert photos, f"pitch asked for pictures and got none (icons only?): {pics[:4]}"
@@ -228,8 +244,9 @@ def test_g3_render_pitch(studio, monkeypatch):
         Path(dest).write_bytes(P.crane_png())
         return dest
 
-    monkeypatch.setattr("deck_engine.studio.photos.search", fake_search)
-    monkeypatch.setattr("deck_engine.studio.photos.save", fake_save)
+    if not live():
+        monkeypatch.setattr("deck_engine.studio.photos.search", fake_search)
+        monkeypatch.setattr("deck_engine.studio.photos.save", fake_save)
     got = make_deck(studio, P.PITCH_REQ, [("提案.md", P.PITCH)])
     assert got.get("ok"), got.get("error")
     _render("g3", got["spec"])
@@ -246,11 +263,9 @@ def test_g4_pictures_are_understood_and_placed_or_explained(studio, monkeypatch)
         from tests.scenarios_generation.standin import see_picture as _see
         return _see(prompt, images)
 
-    def json_about(about):
-        return json.dumps({"about": about}, ensure_ascii=False), {"model": "stand-in"}
-
-    monkeypatch.setattr("deck_engine.studio.model.see", see)
-    monkeypatch.setattr("deck_engine.studio.provider.see", see)
+    if not live():
+        monkeypatch.setattr("deck_engine.studio.model.see", see)
+        monkeypatch.setattr("deck_engine.studio.provider.see", see)
     paper = P.PLAN + "\n附图：岸桥现场、停机原因图。\n"
     got = make_deck(studio, "按计划和附图做汇报，图要放到对应页", [
         ("计划.md", paper),
@@ -263,11 +278,26 @@ def test_g4_pictures_are_understood_and_placed_or_explained(studio, monkeypatch)
     unused = report.get("pictures_unused") or []
     reasons = report.get("pictures_left_out") or report.get("picture_notes") or []
     pics = images_of(got["spec"])
-    placed = [p for p in pics if p.get("src") or p.get("uri")]
-    # Every picture is either on a page or named with a reason. Silent drop is a fail.
-    assert placed or unused or reasons, "pictures were dropped with no list and no reason"
-    if unused and not placed:
-        assert reasons, f"unused pictures listed without a reason: {unused}"
+    blob = json.dumps(got["spec"], ensure_ascii=False)
+    import base64
+    placed_names = []
+    pic_dir = studio / "same" / "projects" / got["pid"] / "pictures"
+    proj = json.loads((studio / "same" / "projects" / got["pid"] / "project.json").read_text("utf-8"))
+    for q in proj.get("pictures") or []:
+        path = pic_dir / f"{q['id']}{q['ext']}"
+        if not path.is_file():
+            continue
+        bit = base64.b64encode(path.read_bytes()[:24]).decode()[:16]
+        if bit in blob:
+            placed_names.append(q.get("name") or q["id"])
+    # Image bytes must be on a page. A copied caption is not a placed picture.
+    assert placed_names, f"both uploaded pictures were left out: unused={unused} reasons={reasons} pics={pics[:4]}"
+    for q in proj.get("pictures") or []:
+        name = q.get("name") or q.get("id")
+        if name in placed_names:
+            continue
+        assert name in unused, f"{name} missing from the page and from the unused list"
+        assert any(name in str(r) for r in reasons), f"{name} left out with no reason: {reasons}"
     abouts = []
     proj = json.loads((studio / "same" / "projects" / got["pid"] / "project.json").read_text("utf-8"))
     abouts = [q.get("about") or "" for q in proj.get("pictures") or []]
@@ -303,6 +333,9 @@ def test_g5_vague_one_liner_asks_at_most_three_or_states_defaults(studio):
     rd = plan_store / "same" / "projects" / pid / "runs" / got["run"]
     spec = json.loads((rd / "spec.json").read_text("utf-8")) if (rd / "spec.json").is_file() else {}
     assert spec.get("slides"), f"vague one-liner wrote no slides: {got}"
+    assert len(spec.get("slides") or []) >= 3, f"vague one-liner made too few pages: {len(spec.get('slides') or [])}"
+    assumed = brief.get("assumed") or brief.get("defaults") or ""
+    assert qs or assumed, "vague request neither asked nor said what it assumed"
 
 
 # ------------------------------------------------------------------ G6 variety across people

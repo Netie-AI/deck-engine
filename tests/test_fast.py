@@ -332,7 +332,7 @@ def test_a_small_figure_reads_as_itself_wherever_the_spec_names_no_places():
     assert fmt_num(0.0042, 1) == "0.0"                                       # the spec's own choice stands
     assert fmt_num(0.1 + 0.2 - 0.3) == "0.00"                                # the rest of a sum is no figure
     st = resolve({"pack": "consult", "density": "standard"})
-    for f, shown in (("num", "0.0004"), ("pct", "0.0004%"), ("delta", "+0.0004%"), ("bar", "0.0004"), ("heat", "0.0004")):
+    for f, shown in (("num", "0.0004"), ("pct", "0.0004%"), ("delta", "+0.0004"), ("bar", "0.0004"), ("heat", "0.0004")):
         col = {"key": "v", "label": "V", "format": f}
         assert f">{shown}<" in _fmt_cell(col, 0.0004, st, 1)[0], f
         assert docs._cell_text(col, 0.0004) == shown

@@ -245,6 +245,7 @@
        "key": "g",
        "label": "增幅",
        "format": "delta",
+       "unit": "%",
        "decimals": 0
       }
      ],

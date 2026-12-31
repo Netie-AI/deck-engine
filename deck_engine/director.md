@@ -355,7 +355,7 @@ XXX, 待补 or lorem ipsum; the engine fails the render.
       "takeaway": "what to see in this chart"},
      {"type": "kpis", "items": [{"label": "...", "value": "8.1", "unit": "%", "delta": "+0.4 pts"}]},
      {"type": "bullets", "style": "numbered", "items": [{"title": "...", "text": "...", "value": "+1.2"}]},
-     {"type": "table", "columns": [{"key": "m", "label": "Market"}, {"key": "g", "label": "Growth", "format": "delta"}], "rows": [{"m": "SG", "g": 4.2}]},
+     {"type": "table", "columns": [{"key": "m", "label": "Market"}, {"key": "g", "label": "Growth", "format": "delta", "unit": "%"}], "rows": [{"m": "SG", "g": 4.2}]},
      {"type": "diagram", "diagram": "house", "rows": [{"label": "Goal", "items": [{"title": "...", "text": "..."}]}]},
      {"type": "callout", "label": "So what", "text": "..."}
    ]},

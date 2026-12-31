@@ -467,6 +467,10 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         raise deck_like.DeckLikeError("add your own papers first: reports, a spreadsheet, notes")
     facts = facts or deck_like.collect(lines, request, ask, log)
     if not facts:
+        # A short request still has the person's own lines. Use those rather than refuse the deck.
+        facts = [{"id": f"H{i}", "type": "info", "text": t.strip(), "when": "", "src": [k]}
+                 for i, (k, t) in enumerate(lines.items(), 1) if len((t or "").strip()) >= 4]
+    if not facts:
         raise deck_like.DeckLikeError("nothing in these papers fits the request: say in one line what the deck is for")
     from .learnkit.variety import is_expressive
     dense_write = bool(re.search(r"密排|详细|工作计划|工作汇报|\bdense\b|\bdetailed\b", request or "", re.I)) and not is_expressive(request)
