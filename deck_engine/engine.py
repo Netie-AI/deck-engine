@@ -189,7 +189,23 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
         info["unloaded_faces"] = FONTS.missing_on_page(page, info.get("declared_faces") or ())
         budget_check("fit")
         fits = BR.fit(page)
-        report = critic.review(info, BR.measure(page), fits, eff_spec)
+        measured = BR.measure(page)
+        pngs: list[bytes] = []
+        if info.get("ink_free_max") is not None or info.get("craft"):
+            from . import aesthetic as AE
+            for i in range(len(eff_spec["slides"])):
+                budget_check(f"slide {i + 1} preview png", i + 1, len(eff_spec["slides"]))
+                p = _png_1x(BR.slide_png(page, i))
+                pngs.append(p)
+                er = AE.empty_report(p)
+                measured[i]["metrics"]["empty_report"] = er
+                measured[i]["metrics"]["ink_free_share"] = er["ink_free_share"]
+                measured[i]["metrics"]["largest_empty_rect"] = er["largest_empty_rect"]
+        craft_doms = None
+        if info.get("craft"):
+            from . import craft_critic as CC
+            craft_doms = CC.measure_page(page, len(eff_spec["slides"]), declared_faces=info.get("declared_faces") or ())
+        report = critic.review(info, measured, fits, eff_spec, craft_doms=craft_doms, pngs=pngs or None)
         report["style"] = info["style"]
         if info.get("auto_icons_enabled") or info.get("auto_icons"):
             report["auto_icons"] = info.get("auto_icons", [])

@@ -20,9 +20,7 @@
     "zukai-diagram"
   ],
   "zh-only-skill": [],
-  "preview-skips-craft": [
-    "deck_engine/engine.py"
-  ],
+  "preview-skips-craft": [],
   "photos-not-front": false,
   "lessons-not-front": true,
   "library-not-front": true,

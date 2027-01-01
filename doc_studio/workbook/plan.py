@@ -255,7 +255,7 @@ def floor(u: dict, onto: dict, con) -> dict:
     if dims:
         d = dims[0]
         kpis.append({"label": L(f"Largest {d}", f"最大的{d}"), "sql": f"SELECT {q(d)} FROM base WHERE {now} GROUP BY 1 ORDER BY SUM(v) DESC LIMIT 1", "fmt": "text",
-                     "sub": f"SELECT printf('%.0f%%', 100.0 * SUM(v) / NULLIF((SELECT SUM(v) FROM base WHERE {now}), 0)) FROM base WHERE {now} GROUP BY {q(d)} ORDER BY SUM(v) DESC LIMIT 1"})
+                     "sub": f"SELECT CAST(ROUND(100.0 * SUM(v) / NULLIF((SELECT SUM(v) FROM base WHERE {now}), 0)) AS INT) || '%' FROM base WHERE {now} GROUP BY {q(d)} ORDER BY SUM(v) DESC LIMIT 1"})
     front = [{"type": "kpis", "items": kpis}]
     if dims:
         front.append({"type": "findings", "title": L("What stands out", "看出了什么"), "sql": _findings(u, L, now, was, comp, dims[0] in pd, show, src(dims[0]), dfmt)})
@@ -322,12 +322,12 @@ def _findings(u, L, now, was, comp, plan, show, src, dfmt) -> str:
         say(lv(not up, "> :red"), L(" grew the most", " 涨得最多"), span, L("Ask what is new and whether it stays.", "问清楚多出来的是什么、会不会一直有。") if not up else L("Find out what worked and where else it fits.", "弄清楚什么起了作用，别处能不能照做。"), 1 if not up else 2, "(SELECT * FROM g WHERE now > was ORDER BY now - was DESC LIMIT 1) g")
         say(lv(up, "< :low"), L(" fell the most", " 降得最多"), span, L("First make sure it is not late data, then ask why.", "先确认不是数据没补齐，再问原因。"), 2 if not up else 1, "(SELECT * FROM g WHERE now < was ORDER BY now - was LIMIT 1) g")
     if plan:
-        t = f"{show('g.now')} || {lit(L(' against ', '，计划 '))} || {show('g.pl')} || ', ' || printf('%.0f%%', 100.0 * g.now / g.pl)"
+        t = f"{show('g.now')} || {lit(L(' against ', '，计划 '))} || {show('g.pl')} || ', ' || CAST(ROUND(100.0 * g.now / g.pl) AS INT) || '%'"
         if up:
             say("'bad'", L(" is furthest under plan", " 离计划最远"), t, L("Agree what closes the gap, or change the plan.", "说好怎么补上，或者改计划。"), 0, "(SELECT * FROM g WHERE pl > 0 AND now < pl * 0.9 ORDER BY now - pl LIMIT 1) g")
         else:
             say("'bad'" if u["better"] else "'warn'", L(" is furthest over plan", " 超计划最多"), t, L("Decide: raise the plan or bring it down.", "要么加计划，要么降下来，定一个。"), 0, "(SELECT * FROM g WHERE pl > 0 AND now > pl * 1.1 ORDER BY now - pl DESC LIMIT 1) g")
-    say("'info'", L(" is the largest", " 占得最多"), f"printf('%.0f%%', 100.0 * g.now / s.now) || {lit(L(' of the total, ', '，'))} || {show('g.now')}", "", 3, "(SELECT * FROM g ORDER BY now DESC LIMIT 1) g, s WHERE s.now > 0")
+    say("'info'", L(" is the largest", " 占得最多"), f"CAST(ROUND(100.0 * g.now / s.now) AS INT) || '%' || {lit(L(' of the total, ', '，'))} || {show('g.now')}", "", 3, "(SELECT * FROM g ORDER BY now DESC LIMIT 1) g, s WHERE s.now > 0")
     return head + f"SELECT level, title, text, act, who FROM ({' UNION ALL '.join(parts)}) ORDER BY o"
 
 

@@ -125,7 +125,8 @@ def test_a_figure_from_a_scaled_column_needs_its_unit():
                                    {"type": "kpis", "items": [{"label": "十月骑行", "value": "371", "unit": "万次"}]}]}]}
     found = trace.units(bare, zh)
     assert [(u["path"], u["figure"], u["write"]) for u in found] == [
-        ("title", "371", "371万"), ("title", "76", "76万"), ("blocks[0].items[0].text", "295", "295万")]
+        ("title", "371", "371万"), ("title", "76", "76万"), ("blocks[0].items[0].text", "295", "295万"),
+        ("blocks[1].values[0]", "295", "295万"), ("blocks[1].values[1]", "371", "371万")]
     # the guard passes all of them (they are in the data); only the unit is missing
     assert trace.check(bare, zh) == []
     # with the unit, a unit named in the sentence, a share, a figure another column gives, the brief's own number
@@ -137,6 +138,27 @@ def test_a_figure_from_a_scaled_column_needs_its_unit():
     en = {"g": [{"month": "2026-06", "burn_k_usd": 310}, {"month": "2026-11", "burn_k_usd": 276}]}
     assert [u["write"] for u in trace.units({"slides": [{"message": "Burn fell from 310 to 276 a month"}]}, en)] == ["310k", "276k"]
     assert trace.units({"slides": [{"message": "Burn fell from 310k to 276k a month"}]}, en) == []
+    # KPI and chart carry the unit in their own field: a proved 371 with unit 次 is still the wrong unit
+    wrong = {"slides": [{"blocks": [
+        {"type": "kpis", "items": [{"label": "十月骑行", "value": "371", "unit": "次"}]},
+        {"type": "chart", "chart": "column", "values": [295, 371], "unit": "次"}]}]}
+    got = {(u["path"], u["figure"], u["write"]) for u in trace.units(wrong, zh)}
+    assert ("blocks[0].items[0].value", "371", "371万") in got
+    assert ("blocks[1].values[1]", "371", "371万") in got
+    right = {"slides": [{"blocks": [
+        {"type": "kpis", "items": [{"label": "十月骑行", "value": "371", "unit": "万次"}]},
+        {"type": "chart", "chart": "column", "values": [295, 371], "unit": "万次"}]}]}
+    assert trace.units(right, zh) == []
+    # a letter inside another word is not the scale: "week" and "ok" do not name burn_k
+    trap = {"slides": [{"blocks": [
+        {"type": "kpis", "items": [{"label": "Burn this week", "value": "310", "unit": "ok"}]},
+        {"type": "chart", "chart": "column", "values": [310, 276], "unit": "k"}]}]}
+    trapped = {(u["path"], u["figure"]) for u in trace.units(trap, en)}
+    assert ("blocks[0].items[0].value", "310") in trapped
+    assert ("blocks[1].values[0]", "310") not in trapped
+    # a text block already flagged in prose is not reported twice
+    twice = trace.units({"slides": [{"blocks": [{"type": "text", "text": "十月骑行371", "unit": "次"}]}]}, zh)
+    assert [(u["path"], u["figure"]) for u in twice] == [("blocks[0].text", "371")]
 
 
 def test_a_slide_far_over_gets_a_plan_not_only_word_trims():

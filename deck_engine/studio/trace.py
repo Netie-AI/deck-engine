@@ -13,7 +13,8 @@ different number, so it is a `unit` fail: it must carry the scale ("371万", "31
 sentence names the unit.
 
 The deck is checked after binding, so a chart bound to a dataset is in the pool by construction; what
-the guard catches is a figure the model typed itself.
+the guard catches is a figure the model typed itself. A KPI value, a chart series and a text block
+that carry a scaled amount must also name that scale in their unit (or in the value itself).
 """
 from __future__ import annotations
 
@@ -345,6 +346,103 @@ def units(spec: dict, sets: dict[str, list[dict]], brief: str = "") -> list[dict
                     fig = _show(v, dec, 1.0)
                     out.append({"slide": i, "path": path, "figure": fig, "column": col, "scale": word,
                                 "write": fig + SUFFIX.get(word.lower(), word)})
+        seen = {(u["path"], u["figure"]) for u in out if u["slide"] == i}
+        for miss in _block_units(i, s, amounts, amount_list, plain_pool, free):
+            if (miss["path"], miss["figure"]) not in seen:
+                out.append(miss)
+                seen.add((miss["path"], miss["figure"]))
+    return out
+
+
+def _names_scale(text: str, word: str) -> bool:
+    """True when `text` names this column's own scale as a token, not a letter inside another word."""
+    t = plain(text)
+    if not t or not word:
+        return False
+    w = word.lower()
+    mark = SUFFIX.get(w, word)
+    if w in ("万", "亿", "千") or mark in ("万", "亿", "千"):
+        return word in t or mark in t
+    token = "|".join(re.escape(x) for x in {word, mark} if x)
+    return bool(re.search(rf"(?<![A-Za-z])(?:{token})(?![A-Za-z])", t, re.I))
+
+
+def _bare_number(raw) -> tuple[float, int] | None:
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        v = float(raw)
+        return v, 0 if float(v).is_integer() else _decimals(v)
+    s = str(raw).strip().replace(",", "")
+    m = TOKEN.fullmatch(s) or TOKEN.search(s)
+    if not m:
+        try:
+            v = float(s)
+        except ValueError:
+            return None
+        return v, 0 if v.is_integer() else _decimals(v)
+    if m.group(2) or m.group(3):
+        return None
+    v = float(m.group(1).replace(",", ""))
+    dec = len(m.group(1).split(".")[1]) if "." in m.group(1) else 0
+    return v, dec
+
+
+def _unit_miss(slide: int, path: str, raw, unit: str, amounts, amount_list, plain_pool, free) -> dict | None:
+    got = _bare_number(raw)
+    if not got:
+        return None
+    v, dec = got
+    ax = abs(v)
+    if ax <= FREE_INT or 1900 <= ax <= 2100 or round(ax, 6) in free:
+        return None
+    if not (matches(v, dec, 1.0, amount_list) and not matches(v, dec, 1.0, plain_pool)):
+        return None
+    col = min(amounts.items(), key=lambda kv: abs(kv[0] - ax))[1]
+    word = _scale_word(col) or ""
+    shown = f"{unit} {raw}"
+    if _names_scale(shown, word):
+        return None
+    fig = _show(v, dec, 1.0)
+    return {"slide": slide, "path": path, "figure": fig, "column": col, "scale": word,
+            "write": fig + SUFFIX.get(word.lower(), word)}
+
+
+def _block_units(slide: int, spec: dict, amounts, amount_list, plain_pool, free) -> list[dict]:
+    """KPI values, chart values and a text block whose unit field does not carry the column scale."""
+    out = []
+    for j, b in enumerate(spec.get("blocks") or []):
+        kind = b.get("type")
+        unit = str(b.get("unit") or "")
+        if kind == "kpis":
+            for k, it in enumerate(b.get("items") or []):
+                miss = _unit_miss(slide, f"blocks[{j}].items[{k}].value", it.get("value"),
+                                  f"{it.get('unit') or ''} {it.get('label') or ''}",
+                                  amounts, amount_list, plain_pool, free)
+                if miss:
+                    out.append(miss)
+        elif kind == "chart":
+            for s in b.get("series") or []:
+                miss_u = str(s.get("unit") or unit)
+                for n, raw in enumerate(s.get("values") or []):
+                    miss = _unit_miss(slide, f"blocks[{j}].series.values[{n}]", raw, miss_u,
+                                      amounts, amount_list, plain_pool, free)
+                    if miss:
+                        out.append(miss)
+            for n, raw in enumerate(b.get("values") or []):
+                miss = _unit_miss(slide, f"blocks[{j}].values[{n}]", raw, unit,
+                                  amounts, amount_list, plain_pool, free)
+                if miss:
+                    out.append(miss)
+        elif kind in ("text", "callout") and b.get("text"):
+            # prose path already covered when the key is text; keep a wrong unit field from passing
+            if unit and not UNIT_NAMED.search(plain(str(b.get("text")))):
+                for v, dec, after in _bare(str(b.get("text"))):
+                    miss = _unit_miss(slide, f"blocks[{j}].text", v, unit,
+                                      amounts, amount_list, plain_pool, free)
+                    if miss:
+                        out.append(miss)
+                        break
     return out
 
 
