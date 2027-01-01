@@ -30,7 +30,7 @@ def _facts(prompt: str) -> list[tuple[str, str]]:
     body = (prompt or "").split("Facts:", 1)[-1] if "Facts:" in (prompt or "") else (prompt or "")
     lines = [re.sub(r"^(?:[-*#]+\s*|\d+[.)]\s+)", "", ln).strip() for ln in body.splitlines()]
     skip = re.compile(r'^(JSON|Rules|Language|Must show|Facts found|Not known|The finished|keep the|if a block|icons:)|"pair_names"|"points"|"drivers"|"ask"|at most \d', re.I)
-    lines = [ln for ln in lines if len(ln) >= 8 and not ln.startswith("{") and not skip.search(ln)]
+    lines = [ln for ln in lines if len(ln) >= 8 and not ln.startswith("{") and '"blocks"' not in ln and not skip.search(ln)]
     return [(f"F{i}", ln) for i, ln in enumerate(lines[:40], 1)]
 
 
@@ -44,12 +44,22 @@ def _chars_target(system: str) -> tuple[int, int]:
 def _pad(text: str, n: int, extra: str = "") -> str:
     """Fill a box from the paper's own words. Never invent a figure that is not already there."""
     t = re.sub(r"\s+", "", text or "")
-    pool = t + re.sub(r"\s+", "", extra or "")
-    if not pool:
-        pool = "按资料推进"
-    while len(t) < n:
-        t += pool
-    return _clip_zh(t, n)
+    bits = [t] if t else []
+    for bit in re.split(r"[。；;\n]", extra or ""):
+        bit = re.sub(r"\s+", "", bit)
+        if bit and bit not in bits and bit not in t:
+            bits.append(bit)
+    if not bits:
+        bits = ["按资料推进"]
+    i = 0
+    while len(t) < n and i < 24:
+        nxt = bits[i % len(bits)]
+        if nxt and nxt not in t:
+            t += nxt
+        elif i >= len(bits):
+            break
+        i += 1
+    return _clip_zh(t, n) if len(t) > n else (t or "按资料推进")
 
 
 def _metric_figs(blob: str) -> list[str]:
@@ -99,14 +109,42 @@ def _fig_near(text: str, label: str = "") -> str:
 
 def _subject(text: str, n: int) -> str:
     """A short whole phrase: the words before the first figure, else the first clause."""
-    t = str(text or "").strip()
+    t = re.sub(r"^(?:19|20)\d{2}年", "", str(text or "").strip())
     head = re.split(r"\d", t, 1)[0].strip(" ，,。；;：:从")
     if len(re.sub(r"\s+", "", head)) >= 2 and head not in ("提到", "降到", "到", "从"):
         return _clip_zh(head, n)
     span = re.search(r"\d+(?:\.\d+)?%?[\u3400-\u9fff]{0,2}(?:提到|降到|到)\d+(?:\.\d+)?%?", t.replace(",", ""))
     if span:
+        said = re.sub(r"\d+(?:\.\d+)?%?", "", t.split("。")[0])
+        said = re.sub(r"\s+", "", said).strip(" ，,。；;：:从")
+        if len(said) >= 2:
+            return _clip_zh(said, n)
         return _clip_zh(span.group(0), n)
-    return _clip_zh(t.split("。")[0].split("，")[0], n)
+    said = re.sub(r"\d+(?:\.\d+)?%?", "", t.split("。")[0].split("，")[0])
+    return _clip_zh(said or t.split("。")[0], n)
+
+
+def _deck_title(prompt: str, facts: list[tuple[str, str]]) -> str:
+    """The cover title comes from the request or the paper heading, not a fixed 工作汇报."""
+    req = ""
+    hit = re.search(r"Request:\s*(.+)", prompt or "")
+    if hit:
+        req = hit.group(1).split("\n", 1)[0].strip()
+    heading = ""
+    for _, text in facts:
+        line = re.sub(r"^#+\s*", "", text).strip()
+        if re.search(r"建议书|提案|计划|方案|pitch|proposal|plan", line, re.I):
+            heading = line.split("（")[0].split("(")[0].strip()
+            break
+    if not heading:
+        head = re.search(r"^#\s+(.+)$", prompt or "", re.M)
+        if head:
+            heading = head.group(1).split("（")[0].split("(")[0].strip()
+    if heading and not re.fullmatch(r"工作汇报|汇报", heading):
+        return _clip_zh(heading, 30 if re.search(r"[\u3400-\u9fff]", heading) else 72)
+    if req and not re.search(r"工作汇报|工作计划", req):
+        return _clip_zh(req, 30 if re.search(r"[\u3400-\u9fff]", req) else 72)
+    return _clip_zh(heading or req or "工作汇报", 30)
 
 
 def _clip_zh(text: str, n: int) -> str:
@@ -229,16 +267,22 @@ class Writer:
                 return 1
 
         used_rows: set[int] = set()
+        used_subj: set[str] = set()
 
         def take():
             if len(used_rows) >= len(rows):
                 used_rows.clear()
             for j in range(len(rows)):
                 k = (n[0] + j) % len(rows)
-                if k not in used_rows:
-                    used_rows.add(k)
-                    n[0] = k + 1
-                    return rows[k]
+                if k in used_rows:
+                    continue
+                sub = _subject(rows[k][0], 16)
+                if sub in used_subj and len(used_subj) < len({_subject(t, 16) for t, _ in rows}):
+                    continue
+                used_rows.add(k)
+                used_subj.add(sub)
+                n[0] = k + 1
+                return rows[k]
             row = rows[n[0] % len(rows)]
             n[0] += 1
             return row
@@ -322,19 +366,25 @@ class Writer:
                 subj = _subject(text, 16)
                 if not subj or subj[0] in "%，,。;；":
                     subj = _clip_zh(text.split("。")[0], 16)
+                unused = [f for f in figs_here if f.rstrip("%") != str(dest).rstrip("%")] or list(figs_here)
                 for i, c in enumerate(cols):
                     fmt = (c.get("format") if isinstance(c, dict) else "") or ""
                     if i == 0 and fmt not in num_fmt:
-                        cells.append(subj if len(subj) >= 2 else _clip_zh(text, 18))
+                        cells.append(_clip_zh(text.split("。")[0], 16) if text else subj)
                     elif fmt in ("spark", "sparkline"):
                         seq = [num(x) for x in (figs_here + figs)[:4]]
                         cells.append(seq if len(seq) >= 2 else [num(fig), num(dest)])
                     elif i == 1 or fmt in num_fmt:
-                        cells.append(num(dest if i <= 1 else (figs_here[0] if figs_here else dest)))
-                    elif i == 2 and len(figs_here) >= 2:
-                        cells.append(num(figs_here[0]))
+                        pick = dest if i <= 1 else (unused.pop(0) if unused else dest)
+                        cells.append(num(pick))
+                    elif i == 2:
+                        pick = unused.pop(0) if unused else (figs_here[0] if figs_here else dest)
+                        cells.append(num(pick) if re.fullmatch(r"\d+(?:\.\d+)?%?", str(pick)) else pick)
+                    elif i == 3:
+                        span = re.search(r"从\d+(?:\.\d+)?%?(?:提到|降到|到)\d+(?:\.\d+)?%?", text.replace(",", ""))
+                        cells.append(_clip_zh(span.group(0) if span else _subject(text, 12), 12))
                     else:
-                        cells.append(_clip_zh(text.split("。")[0], 12))
+                        cells.append("")
                 out["rows"].append(cells)
             if block.get("title"):
                 out["title"] = _clip_zh(title_want or texts[0], 24)
@@ -425,10 +475,25 @@ class Writer:
             for i, s in enumerate(secs):
                 pages.append({"chapter": ["结论", "目标", "做法", "风险", "下一步"][i % 5],
                               "title": f"{s}按资料推进", "secs": [s], "lines": [], "exhibits": [], "form": "evidence"})
-            return {"title": "工作汇报", "subtitle": "虚构示例", "kicker": "汇报",
+            return {"title": _deck_title(prompt, []), "subtitle": "虚构示例", "kicker": "汇报",
                     "meta": [{"label": "单位", "value": "示例"}], "pages": pages}
         facts = _facts(prompt)
         ids = [h for h, _ in facts] or ["H1"]
+        if "Sample pages:" in (prompt or ""):
+            sample = []
+            try:
+                raw = (prompt or "").split("Sample pages:\n", 1)[1].split("\n\n", 1)[0]
+                sample = json.loads(raw)
+            except (ValueError, IndexError):
+                sample = []
+            pages = []
+            for i, sp in enumerate(sample or [{"page": 1}]):
+                title_src = next((t for h, t in facts if h == ids[i % len(ids)]), "按计划推进")
+                pages.append({"like": int(sp.get("page") or i + 1), "new": False,
+                              "title": _clip_zh(title_src.split("。")[0], 30),
+                              "point": _clip_zh(title_src.split("。")[0], 40),
+                              "facts": [ids[i % len(ids)]], "pics": []})
+            return {"story": _deck_title(prompt, facts), "pages": pages, "asks": []}
         shows_cycle = ["figures", "process", "target", "cause", "roles", "schedule", "points", "compare"]
         pages = []
         chunks = [ids[i:i + 2] or ids[:1] for i in range(0, min(len(ids), 16), 2)]
@@ -445,7 +510,7 @@ class Writer:
                 "shows": [shows_cycle[i % len(shows_cycle)]],
                 "pics": [pics[i]] if i < len(pics) else [],
             })
-        return {"title": "工作汇报", "subtitle": "虚构示例", "meta": [{"label": "单位", "value": "示例"}],
+        return {"title": _deck_title(prompt, facts), "subtitle": "虚构示例", "meta": [{"label": "单位", "value": "示例"}],
                 "pages": pages, "asks": []}
 
     def _blocks(self, system, prompt, images):
@@ -460,9 +525,12 @@ class Writer:
             shows = m.group(1).strip(",")
         title = _clip_zh(texts[0], 28)
         figs = _metric_figs(" ".join(texts))[:4]
+        n_kpi = min(3, max(2, len(figs) or 2))
         kpis = {"type": "kpis", "src": src, "items": [
-            {"label": _subject(texts[i % len(texts)], 12), "value": _dest_fig(texts[i % len(texts)]) or figs[i % len(figs)], "unit": ""}
-            for i in range(min(3, max(2, len(figs))))
+            {"label": _subject(texts[i % len(texts)], 12),
+             "value": _dest_fig(texts[i % len(texts)]) or (figs[i % len(figs)] if figs else ""),
+             "unit": ""}
+            for i in range(n_kpi)
         ]}
         body_n = max(40, want // 3)
         if shows in ("process", "schedule"):
@@ -479,7 +547,9 @@ class Writer:
         elif shows in ("compare", "target"):
             main = {"type": "table", "title": "对照", "src": src,
                     "columns": [{"key": "a", "label": "事项"}, {"key": "b", "label": "数字"}],
-                    "rows": [{"a": _clip_zh(texts[i % len(texts)], 18), "b": figs[i % len(figs)]} for i in range(min(4, len(texts)))]}
+                    "rows": [{"a": _clip_zh(texts[i % len(texts)], 18),
+                              "b": (figs[i % len(figs)] if figs else _dest_fig(texts[i % len(texts)]) or "")}
+                             for i in range(min(4, len(texts)))]}
         else:
             main = {"type": "cards", "title": "要点", "src": src, "items": [
                 {"title": _clip_zh(texts[i % len(texts)], 8), "text": _pad(texts[i % len(texts)], body_n // 3, "".join(texts))}
@@ -497,6 +567,60 @@ class Writer:
             title = f"{_clip_zh(title, 20)}=={figs[0]}=="
         return {"title": title, "subtitle": "虚构示例", "message": _pad(texts[0], 24, "".join(texts)),
                 "takeaway": _pad(texts[-1], 24, "".join(texts)), "notes": "", "blocks": blocks}
+
+    def _slots(self, system, prompt, images):
+        facts = _facts(prompt)
+        texts = [t for _, t in facts] or ["按资料推进"]
+        ids = [h for h, _ in facts] or ["H1"]
+        slots = {}
+        block = (prompt or "").split("Slots:\n", 1)[-1].split("\n\nFacts:", 1)[0]
+        n = [0]
+
+        used_slots: set[int] = set()
+
+        def take():
+            if len(used_slots) >= len(texts):
+                used_slots.clear()
+            for j in range(len(texts)):
+                k = (n[0] + j) % len(texts)
+                if k not in used_slots:
+                    used_slots.add(k)
+                    n[0] = k + 1
+                    return ids[k % len(ids)], texts[k]
+            i = n[0] % len(texts)
+            n[0] += 1
+            return ids[i % len(ids)], texts[i]
+
+        for line in block.splitlines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                slot = json.loads(line)
+            except ValueError:
+                continue
+            sid, kind = slot.get("id"), slot.get("kind")
+            if not sid:
+                continue
+            hid, text = take()
+            cap = int(slot.get("max_chars") or 36)
+            if kind == "text":
+                said = _clip_zh(text.split("。")[0], max(8, min(cap, 36)))
+                slots[sid] = [{"text": said, "src": [hid]}]
+            elif kind == "table":
+                rows = []
+                for j in range(3):
+                    h2, t2 = take()
+                    fig = _dest_fig(t2) or (_metric_figs(t2) or [""])[0]
+                    rows.append({"c": [_subject(t2, 10), str(fig)], "src": [h2], "like": 1})
+                slots[sid] = rows
+            elif kind in ("chart", "photo", "wall", "diagram"):
+                slots[sid] = {"draw": {"type": "cards", "items": [
+                    {"title": _subject(text, 10), "text": _clip_zh(text.split("。")[0], 24)}
+                ]}, "src": [hid]}
+            else:
+                slots[sid] = [{"text": _clip_zh(text, 24), "src": [hid]}]
+        return {"slots": slots, "add": [], "notes": ""}
 
     def _metrics(self, system, prompt, images):
         facts = _facts(prompt)
@@ -568,7 +692,17 @@ class Writer:
         texts = [t for _, t in facts] or [P_FALLBACK]
         n = [0]
 
+        used_text: set[int] = set()
+
         def take():
+            if len(used_text) >= len(texts):
+                used_text.clear()
+            for j in range(len(texts)):
+                k = (n[0] + j) % len(texts)
+                if k not in used_text:
+                    used_text.add(k)
+                    n[0] = k + 1
+                    return texts[k]
             t = texts[n[0] % len(texts)]
             n[0] += 1
             return t
@@ -609,7 +743,8 @@ class Writer:
                 row = [_subject(line, 12)]
                 figs = _metric_figs(line)
                 while len(row) < cols:
-                    row.append(str(figs[min(len(row) - 1, len(figs) - 1)]).rstrip("%") if figs else _clip_zh(line, 8))
+                    idx = len(row) - 1
+                    row.append(str(figs[idx]).rstrip("%") if idx < len(figs) else (str(figs[-1]).rstrip("%") if figs else _clip_zh(line, 8)))
                 rows.append(row[:cols])
             tables[m.group(1)] = rows
         charts = {}
@@ -634,7 +769,8 @@ class Writer:
             if lines and ("must come from" in lines[0] or lines[0].strip().endswith(":")):
                 lines = lines[1:]
             mats = [re.sub(r"^[-*;:\s]+", "", ln).strip() for ln in lines]
-            mats = [ln for ln in mats if len(ln) >= 6 and "must come from" not in ln and not ln.lower().startswith("not known")]
+            mats = [ln for ln in mats if len(ln) >= 6 and "must come from" not in ln and not ln.lower().startswith("not known")
+                    and not ln.startswith("{") and '"blocks"' not in ln and '"type"' not in ln]
             # Drop padded page-body scraps when the same fact is already a full paper line.
             kept = []
             compact = [re.sub(r"\s+", "", ln) for ln in mats]
@@ -664,6 +800,14 @@ class Writer:
             filled = self._fill_form(system, f"Page title: {title_line or texts[0]}\n\nForm:\n{json.dumps(native, ensure_ascii=False)}\n\nFacts:\n" + "\n".join(texts))
             if isinstance(filled, dict):
                 filled["layout"] = native.get("layout") or filled.get("layout") or "auto"
+                blob = json.dumps(filled, ensure_ascii=False)
+                if len(re.findall(r"[\u3400-\u9fff]", blob)) < 180:
+                    extra = [t for t in texts if t and t not in blob][:3]
+                    if extra:
+                        filled.setdefault("blocks", []).append({
+                            "type": "cards",
+                            "items": [{"title": _subject(t, 12), "text": _clip_zh(t.split("。")[0], 36)} for t in extra],
+                        })
                 return {"slide": filled}
         figs = _metric_figs(" ".join(texts))
         return {"slide": {"layout": "auto", "title": _clip_zh(texts[0].split("。")[0], 24),

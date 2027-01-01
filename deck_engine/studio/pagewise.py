@@ -523,7 +523,7 @@ def _pages_from_facts(facts: list[dict], request: str, lang: str) -> list[dict]:
 
 
 def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", facts: list[dict] | None = None, known: str = "", guide: str = "", pages: int | None = None,
-          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2) -> dict:
+          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2, dense: bool = False) -> dict:
     """{"spec", "pages", "plan", "report"}. known: what is remembered about the person and the project. guide: the skill for this kind of deck.
     like: a deck made before ({"pages", "plan"}): the same pages in the same order with the same visuals, for new papers."""
     from doc_studio.like import number
@@ -548,7 +548,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     if not facts:
         raise deck_like.DeckLikeError("nothing in these papers fits the request: say in one line what the deck is for")
     from .learnkit.variety import is_expressive
-    dense_write = bool(re.search(r"密排|详细|工作计划|工作汇报|\bdense\b|\bdetailed\b", request or "", re.I)) and not is_expressive(request)
+    dense_write = (bool(dense) or bool(re.search(r"密排|详细|\bdense\b|\bdetailed\b", request or "", re.I))) and not is_expressive(request)
     write_sys = WRITE
     if dense_write:
         write_sys = WRITE.replace("2 to 4 blocks", "3 to 6 blocks").replace(

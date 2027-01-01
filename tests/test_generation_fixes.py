@@ -405,3 +405,72 @@ def test_stage_decorations_do_not_cross_the_key_message():
           return out;
         }""")
     assert not hits, f"stage decoration crossed the key message: {hits}"
+
+
+def test_written_plan_does_not_turn_dense_on_by_default(tmp_path, monkeypatch):
+    from tests.scenarios_generation.harness import brief_of, make_deck, new_store, patch_model
+    from tests.scenarios_generation import papers as P
+
+    store = new_store(tmp_path, monkeypatch)
+    patch_model(monkeypatch)
+    for req in ("做一份工作汇报胶片", "做一份工作计划胶片"):
+        b = brief_of(req, [{"id": "1", "name": "计划.md"}], store)
+        assert not b.get("dense"), f"{req} turned dense on: {b}"
+    got = make_deck(store, "做一份工作汇报胶片", [("计划.md", P.PLAN)], seed=7)
+    assert got.get("ok"), got.get("error")
+    assert not (got.get("brief") or {}).get("dense")
+    assert not (got.get("report") or {}).get("dense")
+    desk = (front.__file__.replace("front.py", "desk.py"))
+    text = open(desk, encoding="utf-8").read()
+    assert "dense_mode.write" not in text
+
+
+def test_canvas_cover_wraps_the_title_for_a_topic_photo(tmp_path, monkeypatch):
+    title = "蓝湾港机岸桥巡检服务建议书要写清窗口"
+    spec = {
+        "kind": "deck",
+        "meta": {"title": title, "lang": "zh", "cover_photo": True},
+        "style": {"pack": "huawei-red", "seed": 7},
+        "slides": [{
+            "layout": "canvas",
+            "title": title,
+            "boxes": [
+                {"id": "t", "role": "title", "x": 0.06, "y": 0.12, "w": 0.88, "h": 0.18,
+                 "text": title, "size": 64, "wrap": False},
+            ],
+        }],
+    }
+    from tests.scenarios_generation.papers import crane_png
+    import base64
+    photo = {"src": "data:image/png;base64," + base64.b64encode(crane_png()).decode(),
+             "licence": "CC0", "credit": "stand-in", "title": "harbour crane"}
+    monkeypatch.setattr(front, "wants_pictures", lambda *_a, **_k: True)
+    monkeypatch.setattr(front, "topic_query", lambda *_a, **_k: "岸桥 码头")
+    monkeypatch.setattr(front, "find_topic_photo", lambda *_a, **_k: photo)
+    got = front.place_photos(spec, "封面要有岸桥照片", tmp_path)
+    cover = got["slides"][0]
+    box = next(b for b in cover["boxes"] if b.get("role") == "title")
+    pic = next(b for b in cover["boxes"] if (b.get("image") or {}).get("src"))
+    assert box["text"] == title, "cover title was cut"
+    assert box.get("wrap") in (True, "normal")
+    assert float(box["w"]) <= 0.54
+    assert float(box.get("size") or 64) >= 28
+    assert float(pic["x"]) >= 0.56
+    from deck_engine import engine
+    fails = [x["msg"] for s in engine.preview(got, shots=[])["report"].get("slides") or []
+             for x in s.get("issues") or [] if x.get("severity") == "fail" and x.get("rule") in ("overflow", "off_slide", "out_of_bounds")]
+    assert not fails, fails
+
+
+def test_missing_kb_note_is_said_once(tmp_path, monkeypatch):
+    from deck_engine.studio.work import desk
+
+    store = tmp_path / "store"
+    store.mkdir()
+    monkeypatch.setenv("DECK_STUDIO_STORE", str(store))
+    logs = []
+    desk._kb_first(store, {"report": {}}, "zh", {}, 7, "", [], logs.append, None)
+    desk._kb_first(store, {"report": {}}, "zh", {}, 7, "", [], logs.append, None)
+    said = [x for x in logs if "还没有资料库" in x]
+    assert len(said) == 1, logs
+    assert (store / "work" / "kb-missing-said").is_file()

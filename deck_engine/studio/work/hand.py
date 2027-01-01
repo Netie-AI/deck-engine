@@ -434,15 +434,17 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
             polished_refs = {t["ref"] for t in polished}
             kb_picks = [t for t in order if t.get("ref") in polished_refs]
             if kb_picks:
-                order = kb_picks[:3]
+                rest = [t for t in polished if t["ref"] not in {x["ref"] for x in kb_picks}]
+                order = [*kb_picks, *rest][:4]
             else:
                 rankable = [t for t in polished if isinstance(t.get("slots"), dict) and all(k in t for k in ("what", "path", "skeleton", "quality", "fidelity"))]
                 ranked = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, rankable, shelf, "", prev) if rankable else []
-                order = (ranked or polished)[:3]
+                order = (ranked or polished)[:4]
         elif not order:
             order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, avail, shelf, "", prev)
             order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]
-        taken |= {t["ref"] for t in order}
+        if order:
+            taken.add(order[0]["ref"])
         prev = (prev + order[:1])[-3:]
         plan.append((i, base, order))
     n = [0]
@@ -493,6 +495,6 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
     skipped = set(todo)
     LK.note_feedback(store, [pages[i] for i in range(len(pages)) if i not in skipped], "keep",
                      parent=rid, child=out)
-    say = f"{len(done)} 页换上了新版式" + (f"，其中 {kb} 页来自你的资料库" if kb else "，来自自带的版式库（这台机器上还没有资料库）" if not any(t.get("polished") for t in designs(store)) else "") + "。"
+    say = f"{len(done)} 页换上了新版式" + (f"，其中 {kb} 页来自你的资料库" if kb else "，来自自带的版式库" if not any(t.get("polished") for t in designs(store)) else "") + "。"
     ask_keep = desk._ask_keep(store, pid, "old layout", "knowledge-base layout", "pages use a knowledge-base layout")
     return desk._tell(store, pid, cid, out, say + (f"第 {'、'.join(map(str, kept))} 页没有合适的，保持原样。" if kept else ""), pages=done, ask_keep=ask_keep)

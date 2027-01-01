@@ -164,8 +164,7 @@ top; a slide keeps its own colours. `tests/test_app_switcher.py` holds all of th
   measured and taken back when it breaks a page, and every figure is proved. What a person types under a deck goes here first (`desk._hands`), and a
   new deck gets one look at its weakest pages (`desk._better`). Other agents use the same tools: `python -m deck_engine.studio.agent mcp RUN_FOLDER`.
   A new ability is a `@tool` with a rule in it and a test that the rule holds; never a rule only in the prompt.
-- `studio/dense_mode.py` (密排 on the plan card): every section and table of the papers gets a page. Its style says `variety: false`: such pages are packed to the edge, so a
-  design gives them colour, cover and depth only (`suite.packed`), and each page keeps all of its own geometry for later changes.
+- 密排 / 详细 on the plan card uses the same template pool as a normal deck (KB designs and formbank). Density is a fill setting on the chosen form: pages are lifted to the Chinese floor after the form is filled. A user-picked sample or recipe still wins.
 - `studio/learnkit/`: what this laptop learned (catalog, glossary, answers, feedback); `hook.py` is its one door. The plan card asks three questions at most.
 - Tests: tests/test_suite.py, tests/test_agent.py. After a change draw two examples in three designs and look.
 

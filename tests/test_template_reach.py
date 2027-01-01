@@ -243,3 +243,90 @@ def test_two_users_change_content_designs(tmp_path, monkeypatch):
     assert "图书馆" not in blob_a
     for s in content_slides(a["spec"]):
         assert "图书馆" not in slide_text(s)
+
+
+def _form_ids(got: dict) -> list[str]:
+    report = got.get("report") or {}
+    fills = list(report.get("fills") or report.get("forms") or [])
+    pages = (got.get("pages") or {}).get("pages") or []
+    refs = [str(p.get("ref") or (p.get("front") or {}).get("id") or "") for p in pages]
+    return fills or [r for r in refs if r]
+
+
+def test_two_seeds_of_a_dense_request_use_different_template_forms(tmp_path, monkeypatch):
+    (tmp_path / "d7").mkdir(exist_ok=True)
+    store_a = new_store(tmp_path / "d7", monkeypatch)
+    patch_model(monkeypatch)
+    a = make_deck(store_a, P.DENSE_REQ, [("计划.md", P.PLAN)], seed=7)
+    (tmp_path / "d19").mkdir(exist_ok=True)
+    store_b = new_store(tmp_path / "d19", monkeypatch)
+    patch_model(monkeypatch)
+    b = make_deck(store_b, P.DENSE_REQ, [("计划.md", P.PLAN)], seed=19)
+    assert a.get("ok") and b.get("ok"), (a.get("error"), b.get("error"))
+    assert (a.get("brief") or {}).get("dense") and (b.get("brief") or {}).get("dense")
+    assert "dense_mode" not in (a.get("report") or {})
+    fa, fb = _form_ids(a), _form_ids(b)
+    assert fa and fb, f"dense decks used no template forms: {fa} {fb}"
+    assert fa != fb, f"two dense seeds kept the same forms: {fa}"
+
+
+def test_dense_request_honours_a_user_picked_sample(tmp_path, monkeypatch):
+    from deck_engine import engine
+    from tests.plan_pack_fixture import template_pptx
+
+    store = new_store(tmp_path, monkeypatch)
+    patch_model(monkeypatch)
+    sample = template_pptx()
+    got = make_deck(store, "照着这个样例做一份密排汇报", [("样例.pptx", sample), ("计划.md", P.PLAN)], seed=7)
+    brief = got.get("brief") or {}
+    assert brief.get("way") == "same" or brief.get("sample"), brief
+    assert brief.get("dense")
+    assert "dense_mode" not in (got.get("report") or {})
+    run_dir = Path(got.get("dir") or "")
+    pptx = run_dir / "out.pptx" if run_dir else Path()
+    assert pptx.is_file(), f"sample deck wrote no pptx: {got.get('error')} {got.get('report')}"
+    from pptx import Presentation
+    slides = list(Presentation(str(pptx)).slides)
+    assert slides, "sample deck wrote no slides"
+    # The sample has 2 pages: cards, then a plan table.
+    assert len(slides) == 2, f"sample page count was not kept: {len(slides)}"
+    assert slides[1].shapes, "sample table page is empty"
+    assert any(getattr(sh, "has_table", False) for sh in slides[1].shapes), "sample table was not kept"
+    del engine
+
+
+def test_invented_kb_pack_fills_more_than_two_pages(tmp_path, monkeypatch):
+    import sqlite3
+    from deck_engine.studio.learnkit import pack
+
+    store = new_store(tmp_path, monkeypatch)
+    patch_model(monkeypatch)
+    monkeypatch.setattr(pack, "data_dir", lambda: tmp_path / "engine-home")
+    monkeypatch.setattr(pack, "program_dir", lambda: tmp_path / "prog")
+    (tmp_path / "engine-home").mkdir()
+    (tmp_path / "prog").mkdir()
+    tpl = store / "kb-pack" / "cases" / "templates"
+    tpl.mkdir(parents=True)
+    slides = [
+        ("demo/p1", "stack", [{"type": "cards", "items": [{"title": "点检", "text": "按周做完。"}, {"title": "液压", "text": "泄漏要降。"}]}]),
+        ("demo/p2", "auto", [{"type": "kpis", "items": [{"label": "停机", "value": "1"}, {"label": "到货", "value": "1"}]},
+                             {"type": "cards", "items": [{"title": "目标", "text": "小时下降。"}, {"title": "库存", "text": "备件到位。"}]}]),
+        ("demo/p3", "split", [{"type": "table", "columns": [{"key": "a", "label": "事项"}, {"key": "b", "label": "数字"}],
+                               "rows": [["点检", "1"], ["投诉", "1"]]}]),
+        ("demo/p4", "stack", [{"type": "bullets", "items": [{"text": "夜班加人。"}, {"text": "值班表执行。"}, {"text": "清单归档。"}]}]),
+    ]
+    db = sqlite3.connect(tpl / "templates.sqlite")
+    db.execute("CREATE TABLE polished(ref TEXT PRIMARY KEY, status TEXT, slide TEXT, moment TEXT, "
+               "doc_types TEXT, when_to_use TEXT, relation TEXT, needs TEXT, pattern TEXT, keywords TEXT)")
+    for ref, layout, blocks in slides:
+        slide = {"layout": layout, "title": "虚构页", "blocks": blocks}
+        db.execute("INSERT INTO polished VALUES (?,?,?,?,?,?,?,?,?,?)",
+                   (ref, "done", json.dumps(slide), "kpi_dashboard", "[]", "when showing a plan",
+                    "plan", "[]", layout, "plan"))
+    db.commit()
+    db.close()
+    got = make_deck(store, "做一份工作汇报胶片", [("计划.md", P.PLAN)], seed=7)
+    assert got.get("ok"), got.get("error")
+    pages = (got.get("pages") or {}).get("pages") or []
+    kb = [p for p in pages if str(p.get("ref") or "").startswith("kb+/")]
+    assert len(kb) >= 3, f"invented KB fill stayed thin: {[p.get('ref') for p in pages]}"

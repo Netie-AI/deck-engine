@@ -175,6 +175,7 @@ window.dsSay = [
 ["模型没有看懂这张图", "The model did not understand this picture"],
 ["这个风格画不出来：", "this design cannot be drawn: "],
 ["另有 Excel。", "Excel is included. "],
+["，来自自带的版式库", ", from the built-in designs"],
 ["广场回的不是答案", "the plaza did not send an answer"],
 ["模型太久没有回答", "the model took too long"],
 ["不是左右分栏页：", "not a page with two columns: "],

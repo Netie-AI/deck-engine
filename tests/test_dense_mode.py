@@ -357,7 +357,7 @@ def test_front_page_has_a_dense_option():
     js = (ROOT / "deck_engine" / "studio" / "static" / "work.js").read_text("utf-8")
     assert "密排" in js and "b.dense" in js
     desk = (ROOT / "deck_engine" / "studio" / "work" / "desk.py").read_text("utf-8")
-    assert '"dense"' in desk and "dense_mode" in desk
+    assert '"dense"' in desk and "dense_mode.write" not in desk
 
 
 def test_writer_is_told_the_dense_budget_and_writer_fields():

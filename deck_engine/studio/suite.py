@@ -50,7 +50,7 @@ def scenes(text: str) -> set[str]:
     return {k for k, p in SCENES if re.search(p, text or "", re.I)} or {"report"}
 
 
-def make(colour: str, ground: str, pack: str, cover: str, zh: str = "", en: str = "", rng: random.Random | None = None, scene: str = "") -> dict:
+def make(colour: str, ground: str, pack: str, cover: str, zh: str = "", en: str = "", rng: random.Random | None = None, scene: str = "", seed: int | None = None) -> dict:
     """A suite from its parts. colour: a name of COLOURS or #RRGGBB."""
     named = COLOURS.get(colour)
     hx = named[2] if named else colour
@@ -59,9 +59,17 @@ def make(colour: str, ground: str, pack: str, cover: str, zh: str = "", en: str 
     r = rng or random.Random(f"{hx}{ground}{pack}")
     p = load_pack(pack)                           # a pack says what goes with it: a card style of another pack has labels nobody can read
     may = lambda key, floor: [v for v in p.get(key) or floor if v in floor] or list(floor)
-    style = {"pack": pack, "stage": ground, "cover": cover, "title_style": r.choice(may("title_styles", ("bar", "rule", "kicker"))),
+    titles = may("title_styles", ("bar", "rule", "kicker"))
+    tones = may("bg_tones", ("white", "warm", "cool"))
+    if seed is None:
+        title_style, bg_tone = r.choice(titles), r.choice(tones)
+    else:
+        pairs = [(t, tone) for t in titles for tone in tones]
+        alt = [p for p in pairs if p != ("bar", "white")] or pairs
+        title_style, bg_tone = alt[int(seed) % len(alt)]
+    style = {"pack": pack, "stage": ground, "cover": cover, "title_style": title_style,
              "card": r.choice(may("cards", CARDS)), "msg_style": r.choice(may("msg_styles", ("bar", "rail", "line"))),
-             "bg_tone": r.choice(may("bg_tones", ("white", "warm", "cool"))), "callout_style": r.choice(may("callout_styles", ("", "note", "soft"))),
+             "bg_tone": bg_tone, "callout_style": r.choice(may("callout_styles", ("", "note", "soft"))),
              "chart_style": r.choice(may("chart_styles", ("", "focus", "labels")))}
     if pack == "hw-vivid":
         style["palette"] = "vivid"
@@ -86,7 +94,7 @@ def draw(n: int = 4, seed: int = 0, request: str = "", avoid: tuple = (), taste:
     out = []
     for i in range(n * 3):
         colour = "red" if i % 2 == 0 else others[(i // 2) % len(others)]
-        x = make(colour, grounds[i % len(grounds)], packs[i % len(packs)], covers[i % len(covers)], rng=rng)
+        x = make(colour, grounds[i % len(grounds)], packs[i % len(packs)], covers[i % len(covers)], rng=rng, seed=seed + i)
         if x["id"] not in avoid:
             out.append(x)
         if len(out) == n:

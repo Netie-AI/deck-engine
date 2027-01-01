@@ -890,68 +890,6 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
     record, t0 = [], time.time()
     if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
         return _form(store, pid, form, b, want, known, meta, record, t0, log, render, how)
-    if b["make"] == "deck" and b["way"] != "same" and not b.get("recipe") and (b.get("dense") or os.environ.get("DECK_STUDIO_DENSE") == "1"):
-        from .. import dense_mode                           # the long way: every section and every table of the papers gets a page, packed like the house examples
-        p, seed = _held(store, pid, b), _seed({**b, "project": b.get("project") or pid}, pid)
-        describe_pictures(store, pid, log)
-        p = _held(store, pid, b)
-        look = dense_mode.style_for(seed, want)
-        r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], B.page_count(b.get("pages")), seed, log, look)
-        from . import front as FR
-        r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
-        r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
-        notes = "\n".join(t for _, t in same._texts(d, p))
-
-        r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
-        packed = json.loads(json.dumps(r["spec"]["slides"], default=str))
-        r["pages"] = _pages_from_spec(r["spec"], r.get("pages") or [])
-        originals = [dict(p0) for p0 in r.get("pages") or []]
-        content_idx = [i for i, pg in enumerate(r["pages"]) if (pg.get("own") or {}).get("layout") not in ("cover", "agenda", "section", "closing", "statement", "quote")]
-        if content_idx:
-            find = FR._finder(d) if FR.wants_pictures(want) else None
-            subset = [r["pages"][i] for i in content_idx]
-            filled, dressed = FR.dress_written(subset, notes, _ask(record), seed, b["lang"], find, log, look)
-            pages = list(r["pages"])
-            for i, pg in zip(content_idx, filled):
-                pages[i] = pg
-            r["pages"] = pages
-            slides = [r["spec"]["slides"][0]]
-            for pg in pages:
-                own = dict(pg.get("own") or {})
-                slides.append({**own, "title": pg.get("title") or "", "subtitle": pg.get("subtitle") or "",
-                               "message": pg.get("message") or "", "blocks": pg.get("blocks") or []})
-            r["spec"] = FR.settle_spec({**r["spec"], "style": {**(r["spec"].get("style") or {}), **look}, "slides": slides}, originals)
-            r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
-            r["report"] = {**r["report"], "how": dressed.get("how") or "formbank",
-                           "forms": dressed.get("forms") or [], "fills": dressed.get("fills") or [],
-                           "fallbacks": dressed.get("fallbacks") or []}
-        # Dense pages keep their packed geometry. KB designs are tried, then the dense spec is kept if finish would unpack them.
-        before_kb = r
-        r = _kb_first(store, r, b["lang"], {}, seed, r["spec"]["meta"].get("source") or "", record, log, render)
-        if r is not before_kb and (r.get("report") or {}).get("kb", {}).get("pages"):
-            r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
-        r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
-        r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
-        r["spec"] = FR.spread_layouts(r["spec"], seed)
-        r["spec"] = FR.settle_spec(r["spec"], originals)
-        r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
-        from .. import dense_mode as DM
-        slides = [dict(s) for s in r["spec"]["slides"]]
-        for i, s in enumerate(slides):
-            if i and i < len(packed) and s.get("layout") not in DM.NOT_CONTENT and DM.page_cjk(s) < DM.PAGE_CHARS[0] and DM.page_cjk(packed[i]) >= DM.PAGE_CHARS[0]:
-                slides[i] = packed[i]
-                log(f"密排这一页填完后字数不够，保持原来的密排页：{i}")
-        r["spec"] = {**r["spec"], "slides": slides}
-        r["pages"] = _pages_from_spec(r["spec"], r.get("pages") or [])
-        r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
-        r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
-        unused, notes_pic = picture_notes(d, p, r)
-        r["report"]["pictures_unused"] = unused
-        r["report"]["pictures_left_out"] = notes_pic
-        r["report"]["picture_notes"] = notes_pic
-        rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(look), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
-        suites(store, pid, rid, log, render, ask=_ask(record))
-        return rid
     if b["make"] != "doc" or not how:
         try:
             facts, lines = _facts(store, pid, log, record, skip=skip_f)
@@ -987,7 +925,8 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
             look = {**look, "pack": "editorial", "expressive": True, "density": look.get("density") or "airy"}
         elif re.search(r"hw-report|华为汇报|按华为汇报|红头汇报", want, re.I):
             look = {**look, "pack": "hw-report"}
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), look, seed, log, like)
+        run_look = {**look, "density": "dense"} if b.get("dense") else look
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), run_look, seed, log, like, dense=bool(b.get("dense")))
         r["cover"] = look.get("cover")
         originals = [dict(p0) for p0 in r.get("pages") or []]
         if not like and r.get("pages"):
@@ -1002,11 +941,11 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
             idx = [i for i, pg in enumerate(pages) if not str(pg.get("ref") or "").startswith("kb+/")]
             dressed = {"how": "kb" if kb_done and not idx else "formbank", "forms": [], "fills": [], "fallbacks": []}
             if idx:
-                filled, dressed = FR.dress_written([pages[i] for i in idx], notes, _ask(record), seed, b["lang"], find, log, look)
+                filled, dressed = FR.dress_written([pages[i] for i in idx], notes, _ask(record), seed, b["lang"], find, log, run_look)
                 for i, pg in zip(idx, filled):
                     pages[i] = pg
             r["pages"] = pages
-            rebuilt = pagewise.finish(pages, r["plan"], b["lang"], look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
+            rebuilt = pagewise.finish(pages, r["plan"], b["lang"], run_look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
             kb_pages = sum(1 for pg in pages if str(pg.get("ref") or "").startswith("kb+/"))
             r = {**r, **rebuilt, "report": {**r["report"], **rebuilt["report"], "how": dressed.get("how") or "formbank",
                                           "forms": dressed.get("forms") or [], "fills": dressed.get("fills") or [],
@@ -1023,6 +962,10 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
         r["spec"] = FR.spread_layouts(r["spec"], seed)
         r["spec"] = FR.settle_spec(r["spec"], originals)
+        if b.get("dense"):
+            notes = "\n".join(t for _, t in same._texts(d, p))
+            r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
+            r["report"] = {**(r.get("report") or {}), "dense": True}
         r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
         r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
         unused, notes_pic = picture_notes(d, p, r)
@@ -1031,7 +974,7 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         r["report"]["picture_notes"] = notes_pic
         from ..learnkit import hook as LK
         r = LK.after_kb_first(store, r, seed, b["lang"])
-        rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(look), "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
+        rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(run_look), "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
         if not like:
             rid = _better(store, pid, rid, facts, lines, _ask(record), record, log, render)
             suites(store, pid, rid, log, render, ask=_ask(record))
@@ -1194,6 +1137,16 @@ def edit_deck(store: Path, spec: dict, instruction: str, *, lang: str = "en",
     return {"ok": True, **rec}
 
 
+def _kb_missing_once(store: Path, log) -> None:
+    """Say once that this machine has no local pack. Later decks stay quiet."""
+    flag = Path(store) / "work" / "kb-missing-said"
+    if flag.is_file():
+        return
+    log("这台机器上还没有资料库，用了自带版式")
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    flag.write_text("1", encoding="utf-8")
+
+
 def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render) -> dict:
     """The pages of a new deck on designs of the knowledge base, before anything is drawn. A page no design carries keeps its own layout,
     and when something goes wrong the deck stays as it was written."""
@@ -1201,7 +1154,7 @@ def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: s
     try:
         if not hand.kb_first(store):
             r.setdefault("report", {})["kb"] = {"pages": 0, "of": 0, "why": "这台机器上还没有资料库，用了自带版式"}
-            log("这台机器上还没有资料库，用了自带版式")
+            _kb_missing_once(store, log)
             return r
         log("套用资料库版式")
         pages = json.loads(json.dumps(r["pages"], default=str))
@@ -1250,10 +1203,39 @@ def pptx(rd: Path, render=None) -> Path:
     return f
 
 
+def _fitted_pages(pages: list[dict], spec: dict) -> list[dict]:
+    """Keep the pages that were drawn. A later design rebuilds from pages.json, so an unfit table must not come back."""
+    slides = list((spec or {}).get("slides") or [])
+    start = 1 if slides else 0
+    if len(slides) > 1 and slides[1].get("layout") == "agenda":
+        start = 2
+    body = slides[start:]
+    if not pages or len(body) != len(pages):
+        return pages
+    skip = {"title", "subtitle", "message", "blocks", "source", "notes"}
+    out = []
+    for p, s in zip(pages, body):
+        if (p.get("blocks") or []) == (s.get("blocks") or []):
+            out.append(p)
+            continue
+        own = {**(p.get("own") or {}), **{k: copy.deepcopy(v) for k, v in s.items() if k not in skip}}
+        blocks = copy.deepcopy(s.get("blocks") or p.get("blocks") or [])
+        old = p.get("blocks") or []
+        for i, b in enumerate(blocks):
+            if i < len(old) and old[i].get("facts") and not b.get("facts"):
+                b["facts"] = copy.deepcopy(old[i]["facts"])
+        out.append({**p, "title": s.get("title") or p.get("title") or "", "subtitle": s.get("subtitle") or p.get("subtitle") or "",
+                    "message": s.get("message") or p.get("message") or "",
+                    "blocks": blocks, "own": own})
+    return out
+
+
 def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, record: list, t0: float, log, render, only: list[int] | None = None) -> str:
     """Draws the pages and keeps everything needed to change them later without reading the papers again.
     only: the pages (from 1) that differ from the parent; the pictures of the others are taken over and the file follows."""
     log("画出来")
+    if r.get("pages") and r.get("spec"):
+        r["pages"] = _fitted_pages(r["pages"], r["spec"])
     n, was = len(r["spec"]["slides"]), _dir(store, "projects", pid) / "runs" / (meta.get("parent") or "-")
     keep = [i for i in range(1, n + 1) if only and i not in only and (was / f"p{i:02d}.jpg").is_file()]
     with render or contextlib.nullcontext():

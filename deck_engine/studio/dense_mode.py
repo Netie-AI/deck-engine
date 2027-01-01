@@ -1033,7 +1033,11 @@ def lift_page(sl: dict, notes: str, lang: str = "zh") -> dict:
                     extra = extra[1:]
                 break
         if extra:
-            blocks.append({"type": "text", "text": "。".join(extra) + "。"})
+            items = [{"title": (re.split(r"\d", ln, 1)[0].strip(" ，,。；;：:") or ln)[:16],
+                      "text": ln} for ln in extra]
+            blocks.append({"type": "cards", "items": items})
+            if below_floor({**sl, "blocks": blocks}, lang):
+                blocks.append({"type": "text", "text": "。".join(extra) + "。"})
         sl["blocks"] = blocks
     return sl
 

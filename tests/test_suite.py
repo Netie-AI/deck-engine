@@ -182,17 +182,19 @@ def test_nothing_unknown_gets_in_or_out(tmp_path):
 
 
 def test_dense_from_the_chat_wears_the_deck_designs_too(web, tmp_path, monkeypatch):  # noqa: F811
-    """The plan card's 密排: every section of the paper has a page, no figure is new, and another whole-deck design keeps every figure."""
-    from test_dense_mode import COLD, _stub
+    """The plan card's 密排: template forms are filled, no figure is new, and another whole-deck design keeps every figure."""
+    from test_dense_mode import COLD
 
-    from deck_engine.studio import dense_mode, deck_like
-    c, ask = web, _stub()[0]
+    from deck_engine.studio import deck_like
+    from tests.scenarios_generation.standin import Writer
+    c = web
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
-    real = dense_mode.write
-    monkeypatch.setattr(dense_mode, "write", lambda files, want, _ask, *a: real(files, want, ask, *a))
-    pid, cid, rid, _ = make(c, COLD, "冷链季报.md", change={"dense": True, "make": "deck", "pages": 6})
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", Writer())
+    pid, cid, rid, _ = make(c, COLD, "冷链季报.md", text="做一份密排汇报", change={"dense": True, "make": "deck", "pages": 6})
     r = run_of(c, pid, cid, rid)
-    assert r["report"]["dense_mode"]["sections"] >= 3 and len(r["report"]["suites"]) >= 2
+    assert r["report"].get("dense") and "dense_mode" not in r["report"]
+    fills = r["report"].get("fills") or r["report"].get("forms") or []
+    assert fills, f"dense chat used no template forms: {r['report']}"
     held = deck_like._figs(COLD)
     kept = lambda x: {f for f in deck_like._figs(" ".join(words_of(c, pid, x))) if f in held and len(f) > 2}
     new = done(c, c.post(f"/api/work/projects/{pid}/runs/{rid}/restyle", json={"i": 1, "chat": cid}))["run"]

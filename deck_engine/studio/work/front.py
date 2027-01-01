@@ -627,6 +627,33 @@ def find_topic_photo(d: Path, query: str) -> dict | None:
             "title": hit.get("title") or query, "alt": hit.get("title") or query}
 
 
+def _fit_cover_title(boxes: list[dict], title: str) -> None:
+    """Shrink and wrap the cover title so a topic photo can sit on the right. The words stay whole."""
+    said = re.sub(r"\s+", "", title or "")
+    for b in boxes:
+        if float(b.get("x") or 0) >= 0.56:
+            continue
+        if b.get("role") not in ("title", "text", "kicker") and not b.get("text"):
+            continue
+        right = float(b.get("x") or 0) + float(b.get("w") or 0)
+        if right > 0.54:
+            b["w"] = max(0.28, 0.54 - float(b.get("x") or 0))
+        if b.get("role") != "title":
+            continue
+        b["wrap"] = True
+        words = str(b.get("text") or title or "")
+        b["text"] = words
+        size = float(b.get("size") or 56)
+        room = float(b.get("w") or 0.5) * 1920
+        # Keep the title readable: shrink until the whole phrase wraps in the left column.
+        while size > 28 and said and (len(said) * size * 0.92) > room * 2.4:
+            size -= 2
+        b["size"] = size
+        lines = max(1, int((len(said) * size * 0.92) / max(room, 1) + 0.99))
+        need = min(0.42, max(float(b.get("h") or 0.12), lines * size * 1.25 / 1080))
+        b["h"] = need
+
+
 def place_photos(spec: dict, request: str, d: Path) -> dict:
     """Put an on-topic photo on the cover and one content page when the request asks for pictures."""
     if not wants_pictures(request) and not wants_pictures(str((spec.get("meta") or {}).get("title") or "")):
@@ -650,13 +677,11 @@ def place_photos(spec: dict, request: str, d: Path) -> dict:
             if pic:
                 kept = {k: v for k, v in (pic.get("image") or {}).items() if k not in ("art", "src", "uri")}
                 pic["image"] = {**kept, "fit": "cover", **photo}
+                if float(pic.get("w") or 1) > 0.5:
+                    pic.update(x=0.58, y=0.16, w=0.36, h=0.68)
+                _fit_cover_title(boxes, str(cover.get("title") or ""))
             else:
-                for b in boxes:
-                    if b.get("role") == "title":
-                        b["w"] = min(float(b.get("w") or 0.5), 0.50)
-                        b["wrap"] = "normal"
-                        if b.get("size"):
-                            b["size"] = min(float(b["size"]), 64)
+                _fit_cover_title(boxes, str(cover.get("title") or ""))
                 boxes.append({"id": "topic-photo", "role": "picture", "x": 0.58, "y": 0.16, "w": 0.36, "h": 0.68,
                               "image": {"fit": "cover", **photo}})
             cover["boxes"] = boxes
@@ -1261,6 +1286,44 @@ def table_as_cards(block: dict) -> dict:
     return {"type": "cards", "items": items[:4] or [{"title": "事项", "text": "按资料推进"}]}
 
 
+def _grow_dense(slide: dict, notes: str, style: dict, lang: str) -> dict:
+    """Add paper sentences until the dense floor, keeping only what still fits."""
+    from .. import dense_mode
+    s = dict(slide)
+    if not dense_mode.below_floor(s, lang):
+        return s
+    bits = dense_mode._plain_notes(notes)
+    keys = dense_mode._page_keys(s)
+    bits = sorted(bits, key=lambda ln: -sum(1 for k in keys if k in ln))
+    used = json.dumps(s, ensure_ascii=False)
+    extra: list[str] = []
+    best = s
+    for ln in bits:
+        if ln in used:
+            continue
+        trial_extra = [*extra, ln]
+        trial = {**s, "blocks": [*(s.get("blocks") or []), {"type": "text", "text": "。".join(trial_extra) + "。"}]}
+        if _page_overflows(trial, style):
+            break
+        extra = trial_extra
+        used += ln
+        best = trial
+        if not dense_mode.below_floor(best, lang):
+            return best
+    return best
+
+
+def _fit_dense_page(slide: dict, notes: str, style: dict, lang: str) -> dict:
+    """Grow a thin dense page. If the form leaves no room, drop the last block and grow again."""
+    from .. import dense_mode
+    body = [b for b in slide.get("blocks") or [] if b.get("type") != "text"] or list(slide.get("blocks") or [])
+    grown = _grow_dense({**slide, "blocks": body}, notes, style, lang)
+    while dense_mode.below_floor(grown, lang) and len(body) > 1:
+        body = body[:-1]
+        grown = _grow_dense({**slide, "blocks": body}, notes, style, lang)
+    return grown if not _page_overflows(grown, style) else slide
+
+
 def fit_dense(spec: dict, notes: str, lang: str = "zh") -> dict:
     """Dense pages must fit and still carry the Chinese floor. A table that cannot fit becomes cards."""
     from .. import dense_mode
@@ -1277,19 +1340,7 @@ def fit_dense(spec: dict, notes: str, lang: str = "zh") -> dict:
                 blocks.append(table_as_cards(b) if b.get("type") == "table" else b)
             s = {**s, "blocks": blocks}
         if dense_mode.below_floor(s, lang):
-            lifted = dense_mode.lift_page(s, notes, lang)
-            trial = {**s, "blocks": lifted.get("blocks") or s.get("blocks")}
-            if not _page_overflows(trial, style):
-                s = trial
-            else:
-                blocks = [table_as_cards(b) if b.get("type") == "table" else b for b in s.get("blocks") or []]
-                if len(blocks) > 2:
-                    blocks = blocks[:-1]
-                s = {**s, "blocks": blocks}
-                lifted = dense_mode.lift_page(s, notes, lang)
-                trial = {**s, "blocks": lifted.get("blocks") or s.get("blocks")}
-                if not _page_overflows(trial, style):
-                    s = trial
+            s = _fit_dense_page(s, notes, style, lang)
         slides[i] = s
     spec = {**spec, "slides": slides}
     spec = settle_spec(spec)
@@ -1299,14 +1350,9 @@ def fit_dense(spec: dict, notes: str, lang: str = "zh") -> dict:
             continue
         if any(b.get("type") == "table" for b in s.get("blocks") or []):
             s = {**s, "blocks": [table_as_cards(b) if b.get("type") == "table" else b for b in s.get("blocks") or []]}
-        lifted = dense_mode.lift_page(s, notes, lang)
-        trial = {**s, "blocks": lifted.get("blocks") or s.get("blocks")}
-        if _page_overflows(trial, style) and len(s.get("blocks") or []) > 2:
-            s = {**s, "blocks": list(s.get("blocks") or [])[:-1]}
-            lifted = dense_mode.lift_page(s, notes, lang)
-            trial = {**s, "blocks": lifted.get("blocks") or s.get("blocks")}
-        if not _page_overflows(trial, style) and not dense_mode.below_floor(trial, lang):
-            slides[i] = trial
+        grown = _fit_dense_page(s, notes, style, lang)
+        if not _page_overflows(grown, style) and not dense_mode.below_floor(grown, lang):
+            slides[i] = grown
         elif not _page_overflows(s, style):
             slides[i] = s
     return settle_spec({**spec, "slides": slides})
