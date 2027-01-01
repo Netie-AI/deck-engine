@@ -368,7 +368,12 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
         b["questions"] = b["questions"][:3]
     from ..learnkit import hook as LK
     LK.after_brief(store, b, d)
-    if b["make"] == "poster":           # the words are the poster: nothing has to be read, asked or put into a project first
+    _poster_only = (
+        b.get("make") == "deck"
+        and bool(re.search(r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|\b(?:poster|flyer)\b", str(b.get("said") or b.get("request") or ""), re.I))
+        and not re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b|presentation|keynote|\d+\s*页", str(b.get("said") or b.get("request") or ""), re.I)
+    )
+    if b["make"] == "poster" or _poster_only:           # the words are the poster: nothing has to be read, asked or put into a project first
         b.update(way="new", questions=[], kind="", kind_name="", wants_project=bool(b["here"]), said=lanes.poster_words(text), title=b["title"] if ready() and not b.get("no_model") else lanes.poster_title(text) or b["title"])
         b["title"] = b["title"] if b["said"] else B.MAKES["poster"]
     elif b["make"] == "film":
@@ -882,7 +887,12 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         return rid
     if b["make"] == "app":
         return _app(store, pid, b, want, meta, log)
-    if b["make"] == "poster":
+    _poster_only_made = (
+        b.get("make") == "deck"
+        and bool(re.search(r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|\b(?:poster|flyer)\b", want, re.I))
+        and not re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b|presentation|keynote|\d+\s*页", want, re.I)
+    )
+    if b["make"] == "poster" or _poster_only_made:
         t0, rd = time.time(), _new_run(store, pid)
         try:
             r = lanes.poster(store, rd, _words(b), b["lang"], log, pic=lanes.photo(d, p, [f["id"] for f in same._papers(p) if f["kind"] == "picture"]))
@@ -967,7 +977,7 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
             look = SU.draw(1, seed, want, taste=FR.load_taste().get("suites"))[0]["style"]
         from ..learnkit.variety import is_expressive
         if is_expressive(want):
-            look = {**look, "pack": "editorial", "expressive": True, "density": look.get("density") or "airy"}
+            look = {**look, "pack": "editorial", "expressive": True, "density": "airy", "cover": "page:poster"}
         elif re.search(r"hw-report|华为汇报|按华为汇报|红头汇报", want, re.I):
             look = {**look, "pack": "hw-report"}
         run_look = {**look, "density": "dense"} if b.get("dense") else look

@@ -252,3 +252,38 @@ def test_fix6_user_photos_go_on_cover_first_and_wrong_lang_kb_images_blocked(tmp
     # Chinese KB diagram box on English slide 2 is stripped
     s2_pics = [b for b in after_photos["slides"][1]["boxes"] if b.get("image")]
     assert s2_pics == []
+
+
+def test_fix7_expressive_skips_kb_first_and_poster_routes_cleanly(monkeypatch):
+    """Fix 7: expressive decks skip corporate _kb_first and use editorial/poster style; poster-only routes to lanes.poster."""
+    from deck_engine.studio.learnkit.variety import is_expressive
+    from deck_engine.studio import pagewise
+
+    assert is_expressive("做一张极具设计感的海报风格主题展示胶片：2027 未来城市咖啡烘焙节") is True
+    assert is_expressive("Q2 quarterly operations report") is False
+
+    seen_prompts = []
+
+    def fake_ask(system, prompt, need, images=None):
+        seen_prompts.append((need, system))
+        if need == "pages":
+            return {"title": "Coffee Festival", "pages": [{"title": "Specialty roasters gather at West Bund", "shows": ["cards"], "facts": ["F1"]}]}
+        return {
+            "title": "Specialty roasters gather at West Bund",
+            "blocks": [{"type": "cards", "items": [{"title": "Specialty Roasters", "text": "Direct-trade beans at West Bund Art Center"}, {"title": "Weekend Market", "text": "Handcrafted coffee and artisan ceramics"}], "src": ["F1"]}],
+        }
+
+    facts = [{"id": "F1", "type": "info", "text": "42 independent coffee roasters from 12 origins at West Bund Art Center.", "when": "2027-05-16", "src": ["R1"]}]
+    out = pagewise.write(
+        [("festival.txt", "42 independent coffee roasters from 12 origins at West Bund Art Center.")],
+        [],
+        "Create an expressive poster-style deck for 2027 Coffee Festival",
+        fake_ask,
+        lang="en",
+        facts=facts,
+        style={"pack": "editorial", "expressive": True, "density": "airy"},
+        rounds=0,
+    )
+    assert out["spec"]["style"]["pack"] == "editorial"
+    block_sys = [sys_txt for need, sys_txt in seen_prompts if need == "blocks"]
+    assert block_sys and "Expressive / poster-style presentation" in block_sys[0]

@@ -548,8 +548,11 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     if not facts:
         raise deck_like.DeckLikeError("nothing in these papers fits the request: say in one line what the deck is for")
     from .learnkit.variety import is_expressive
-    dense_write = (bool(dense) or bool(re.search(r"密排|详细|\bdense\b|\bdetailed\b", request or "", re.I))) and not is_expressive(request)
+    expressive_write = bool((style or {}).get("expressive")) or is_expressive(request)
+    dense_write = (bool(dense) or bool(re.search(r"密排|详细|\bdense\b|\bdetailed\b", request or "", re.I))) and not expressive_write
     write_sys = WRITE
+    if expressive_write:
+        write_sys = WRITE + "\n\nExpressive / poster-style presentation: keep text punchy and visual, use cards, highlights, and key event details rather than corporate bar/tornado charts or dense data tables."
     if dense_write:
         write_sys = WRITE.replace("2 to 4 blocks", "3 to 6 blocks").replace(
             "Together 250 to 450 Chinese characters (or 130 to 230 English words)",
