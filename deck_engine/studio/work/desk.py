@@ -449,15 +449,13 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, witho
 
 def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
     out = {f["id"] for f in p["files"] if f.get("role") == "sample"}
-    return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
+    return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(),
+             " ".join(x for x in (q.get("about"), q.get("seen_about")) if x))
+            for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
 
 
 def _may_see() -> bool:
-    """Restricted pictures go only to Ascend. Tests patch model.see, so a patched see may run."""
-    from .. import model
-    see = getattr(model, "see", None)
-    if see is not None and getattr(see, "__module__", "") != "deck_engine.studio.model":
-        return True
+    """Restricted pictures go only to Ascend. A patched or wrapped see does not open this gate."""
     try:
         from intake.reach import check
         ok, _ = check()
@@ -480,13 +478,21 @@ def describe_pictures(store: Path, pid: str, log=lambda t: None) -> None:
     import base64
     changed = False
     for q in pics:
+        if not q.get("use"):
+            continue
+        if q.get("seen") and q.get("seen_about"):
+            continue
         path = d / "pictures" / f"{q['id']}{q['ext']}"
         if not path.is_file():
             continue
         blob = path.read_bytes()
         mime = "image/png" if blob[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
         uri = f"data:{mime};base64," + base64.b64encode(blob).decode()
-        prompt = f"What does this picture show? Name the subject in one short line. File name is not the answer. Nearby: {q.get('about') or ''}"
+        near = q.get("about") or ""
+        if re.search(r"[\u3400-\u9fff]", near + str(q.get("name") or "")):
+            prompt = f"这张图里是什么？用一句短话写出主体。不要用文件名当答案。旁边的字：{near}"
+        else:
+            prompt = f"What does this picture show? Name the subject in one short line. File name is not the answer. Nearby: {near}"
         try:
             text, _ = model.see(prompt, [uri], max_tokens=400)
             about = ""
@@ -496,7 +502,7 @@ def describe_pictures(store: Path, pid: str, log=lambda t: None) -> None:
                 about = str(text or "").strip()
             about = re.sub(r"\s+", " ", about)[:160]
             if about and about not in (q.get("name"), Path(q.get("name") or "").stem):
-                q["about"] = about
+                q["seen_about"] = about
                 q["seen"] = True
                 changed = True
         except Exception as e:
@@ -530,7 +536,7 @@ def picture_notes(d: Path, p: dict, r: dict) -> tuple[list[str], list[str]]:
         elif not _may_see() and not q.get("seen"):
             notes.append(f"{name}: 受限图片只在昇腾上看，这台没有看图，所以没有放上页")
         else:
-            notes.append(f"{name}: 看过了（{q.get('about') or '没有说明'}），这一页没有合适的位置")
+            notes.append(f"{name}: 看过了（{q.get('seen_about') or q.get('about') or '没有说明'}），这一页没有合适的位置")
     return unused, notes
 
 
@@ -928,7 +934,6 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         run_look = {**look, "density": "dense"} if b.get("dense") else look
         r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), run_look, seed, log, like, dense=bool(b.get("dense")))
         r["cover"] = look.get("cover")
-        originals = [dict(p0) for p0 in r.get("pages") or []]
         if not like and r.get("pages"):
             notes = "\n".join(t for _, t in same._texts(d, p))
             find = FR._finder(d) if FR.wants_pictures(want) else None
@@ -951,8 +956,10 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
                                           "forms": dressed.get("forms") or [], "fills": dressed.get("fills") or [],
                                           "fallbacks": dressed.get("fallbacks") or [],
                                           "kb": (r.get("report") or {}).get("kb") or {"pages": kb_pages, "of": len(pages)}}}
+            originals = [dict(s) for s in (r.get("spec") or {}).get("slides") or []]
             r["spec"] = FR.settle_spec(r["spec"], originals)
         elif not like and r.get("spec"):
+            originals = [dict(s) for s in r["spec"].get("slides") or []]
             r["spec"] = FR.settle_spec(r["spec"], originals)
         if not p.get("look"):
             change_project(store, pid, look=SU.only(look))
@@ -961,6 +968,7 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
         r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
         r["spec"] = FR.spread_layouts(r["spec"], seed)
+        originals = [dict(s) for s in (r.get("spec") or {}).get("slides") or []]
         r["spec"] = FR.settle_spec(r["spec"], originals)
         if b.get("dense"):
             notes = "\n".join(t for _, t in same._texts(d, p))

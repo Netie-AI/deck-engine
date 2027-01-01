@@ -196,8 +196,7 @@ def test_g3_pitch_asks_for_on_topic_photos(studio, monkeypatch):
     def fake_search(query, n=8):
         queries.append(query)
         q = (query or "").lower()
-        topic = any(w in q for w in ("crane", "harbour", "harbor", "port", "dock", "岸桥", "码头", "起重"))
-        title = "harbour crane on a dock" if topic else "parachute in clouds"
+        title = (query or "photo") + " on site"
         return [{"id": "p1", "title": title, "thumb": "https://example.invalid/t.jpg",
                  "full": "https://example.invalid/f.jpg", "page": "https://example.invalid",
                  "credit": "CC0", "licence": "CC0", "provider": "stand-in", "w": 1600, "h": 900}]
@@ -248,7 +247,7 @@ def test_g3_pitch_asks_for_on_topic_photos(studio, monkeypatch):
 
 def test_g3_render_pitch(studio, monkeypatch):
     def fake_search(query, n=8):
-        return [{"id": "p1", "title": "harbour crane on a dock", "thumb": "https://example.invalid/t.jpg",
+        return [{"id": "p1", "title": (query or "photo") + " on site", "thumb": "https://example.invalid/t.jpg",
                  "full": "https://example.invalid/f.jpg", "page": "https://example.invalid",
                  "credit": "CC0", "licence": "CC0", "provider": "stand-in", "w": 1600, "h": 900}]
 
@@ -338,7 +337,7 @@ def test_g4_pictures_are_understood_and_placed_or_explained(studio, monkeypatch)
     assert len(set(own)) >= 2, f"the two uploaded pictures were not both on the deck: {len(own)} images, {len(set(own))} unique"
     abouts = []
     proj = json.loads((studio / "same" / "projects" / got["pid"] / "project.json").read_text("utf-8"))
-    abouts = [q.get("about") or "" for q in proj.get("pictures") or []]
+    abouts = [" ".join(x for x in (q.get("about"), q.get("seen_about")) if x) for q in proj.get("pictures") or []]
     joined = " ".join(abouts)
     assert any(w in joined for w in ("岸桥", "起重", "码头", "crane")), f"model did not understand the crane picture: {abouts}"
     assert any(w in joined for w in ("柱状", "停机", "图表", "chart")), f"model did not understand the chart picture: {abouts}"

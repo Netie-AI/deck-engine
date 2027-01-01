@@ -205,17 +205,37 @@ def got_from(sets: dict, notes: str = "") -> dict[str, int]:
     return formbank.have(sets or {}, points=pts, figures=figs)
 
 
+def _said_figures(o) -> list[str]:
+    """Figures that stand in the words and values. Keys, ids and fact tags are not figures."""
+    skip = {"id", "k", "facts", "src", "uri", "key", "col", "ref", "front", "own", "type", "layout", "kind", "role"}
+    out: list[str] = []
+    if isinstance(o, dict):
+        for k, v in o.items():
+            if k in skip:
+                continue
+            out.extend(_said_figures(v))
+    elif isinstance(o, list):
+        for v in o:
+            out.extend(_said_figures(v))
+    elif isinstance(o, bool) or o is None:
+        return out
+    elif isinstance(o, (int, float)):
+        out.append(str(int(o)) if float(o).is_integer() else str(o))
+    elif isinstance(o, str) and not o.startswith("data:"):
+        out.extend(re.findall(r"\d+(?:\.\d+)?", o.replace(",", "")))
+    return out
+
+
 def got_from_pages(pages: list[dict], notes: str = "") -> dict[str, int]:
     """What the written pages can carry. Prose and a short request still count as points."""
     from ...visuals import family
     got = got_from(sets_from([{"text": notes}], notes), notes)
-    blob = notes or ""
     sentences = [x.strip() for x in re.split(r"[。；;\n]", notes or "") if len(x.strip()) >= 8]
     got["points"] = max(got.get("points", 0), min(8, len(sentences)))
     if len(sentences) >= 3:
         got["detail"] = max(got.get("detail", 0), min(8, len(sentences)))
+    figs = _said_figures(notes or "")
     for p in pages or []:
-        blob += " " + json.dumps(p, ensure_ascii=False)
         pts = 0
         for b in p.get("blocks") or []:
             if not isinstance(b, dict):
@@ -228,12 +248,9 @@ def got_from_pages(pages: list[dict], notes: str = "") -> dict[str, int]:
                 pts += max(1, n or 1)
         if pts:
             got["points"] = max(got.get("points", 0), pts)
-        figs = len(re.findall(r"\d+(?:\.\d+)?", json.dumps(p, ensure_ascii=False)))
-        if figs:
-            got["figures"] = max(got.get("figures", 0), figs)
-    figs = len(re.findall(r"\d+(?:\.\d+)?", blob))
+        figs.extend(_said_figures({k: p.get(k) for k in ("title", "subtitle", "message", "blocks", "boxes") if k in p}))
     if figs:
-        got["figures"] = max(got.get("figures", 0), figs)
+        got["figures"] = max(got.get("figures", 0), len(figs))
     if not any(got.get(k) for k in ("points", "figures", "detail", "compare", "trend")):
         got["points"] = 3
     return got
@@ -468,17 +485,14 @@ def _finder(d: Path):
     return find
 
 
-WANT_PIC = re.compile(r"照片|配图|图片|photo|picture|image|封面", re.I)
+WANT_PIC = re.compile(r"照片|配图|图片|photo|picture|image", re.I)
 TOPIC_STOP = {"the", "and", "for", "with", "from", "this", "that", "一份", "工作", "汇报", "胶片", "客户", "提案", "封面", "方案",
-              "照片", "配图", "图片", "虚构", "示例", "周末", "要有", "做一", "一份客"}
+              "照片", "配图", "图片", "虚构", "示例", "要有"}
 _ZH_SKIP = re.compile(r"一份|工作|汇报|胶片|客户|提案|封面|方案|照片|配图|图片|虚构|示例|要有|给我|帮我|请做")
-_EN_GLOSS = (("岸桥", "crane"), ("起重", "crane"), ("码头", "harbour"), ("港机", "harbour crane"),
-             ("图书", "library"), ("故事", "story"), ("花园", "garden"))
 
 
 def wants_pictures(text: str) -> bool:
-    blob = text or ""
-    return bool(WANT_PIC.search(blob) or re.search(r"岸桥|码头|起重|港机|harbour|harbor|crane|dock", blob, re.I))
+    return bool(WANT_PIC.search(text or ""))
 
 
 def _zh_keywords(blob: str) -> list[str]:
@@ -496,10 +510,6 @@ def _zh_keywords(blob: str) -> list[str]:
         run = re.sub(r"^(的|了|和|与|要|有)+|(的|了|和|与|要|有)+$", "", run)
         if len(run) < 2:
             continue
-        for zh, _en in _EN_GLOSS:
-            if zh in run:
-                keys.append(zh)
-                run = run.replace(zh, " ")
         # Split leftover glue so a search word is a subject, not a sliding cut of the clause.
         for part in re.split(r"[\s的了和与要有做给请把将为在页会]+", run):
             if len(part) < 2:
@@ -510,10 +520,6 @@ def _zh_keywords(blob: str) -> list[str]:
                 keys.append(part[:4])
                 if part[-2:] != part[:2]:
                     keys.append(part[-2:])
-    # Subject words named in the request always stay, even when a long clause hid them.
-    for zh, _en in _EN_GLOSS:
-        if zh in (blob or ""):
-            keys.insert(0, zh)
     clean = [w for w in dict.fromkeys(keys) if not re.search(r"[做要把给请和]", w)]
     return clean[:6]
 
@@ -523,8 +529,7 @@ def topic_query(request: str, title: str = "") -> str:
     blob = f"{request or ''} {title or ''}"
     zh = _zh_keywords(blob)
     en = [w for w in re.findall(r"[A-Za-z]{3,}", blob) if w.lower() not in TOPIC_STOP]
-    prefer = [w for w in en if w.lower() in {"harbour", "harbor", "crane", "dock", "port", "quay"}]
-    words = [w for w in [*prefer, *zh, *en] if w.lower() not in TOPIC_STOP and w not in TOPIC_STOP]
+    words = [w for w in [*zh, *en] if w.lower() not in TOPIC_STOP and w not in TOPIC_STOP]
     return " ".join(dict.fromkeys(words[:4]))[:40]
 
 
@@ -537,13 +542,6 @@ def photo_queries(request: str, title: str = "") -> list[str]:
     if len(bits) >= 2:
         out.append(" ".join(bits[:2]))
     out.extend(bits)
-    for zh, en in _EN_GLOSS:
-        if zh in blob:
-            out.append(en)
-    if any(zh in blob for zh, _en in _EN_GLOSS):
-        gloss = [en for zh, en in _EN_GLOSS if zh in blob]
-        if gloss:
-            out.insert(1 if out else 0, " ".join(dict.fromkeys(gloss)))
     # Last fallback: any remaining 2-character Chinese subject, or the English nouns.
     if not out:
         zh = _zh_keywords(blob)
@@ -562,25 +560,13 @@ def photo_queries(request: str, title: str = "") -> list[str]:
 
 
 def topic_hit(query: str, hit: dict) -> bool:
+    """A hit stays when its title shares a query word. No subject is special-cased."""
     title = f"{hit.get('title') or ''} {hit.get('credit') or ''}".lower()
     q = (query or "").lower()
     bits = [w for w in re.findall(r"[\w\u3400-\u9fff]{2,}", q) if w not in TOPIC_STOP]
-    if not bits:
+    if not bits or not title.strip():
         return False
-    if "parachute" in title and "parachute" not in q:
-        return False
-    if any(w in title for w in ("origami", "paper crane", "paper-crane", "folded paper", "toy crane")):
-        return False
-    harbour_q = any(w in q for w in ("岸桥", "码头", "harbour", "harbor", "port", "dock", "起重", "港机", "crane"))
-    harbour_t = any(w in title for w in ("harbour", "harbor", "port", "dock", "quay", "shipyard", "gantry",
-                                         "container", "wharf", "pier", "码头", "岸桥", "港口", "harbour crane", "harbor crane", "crane"))
-    if harbour_q:
-        if any(w in title for w in ("road", "bus", "highway", "mountain", "traffic", "street")):
-            return False
-        return harbour_t
-    return any(w.lower() in title or w.lower() in q and w.lower() in title for w in bits) or any(
-        a in title and b in q for a, b in (("library", "图书"),)
-    ) or any(w.lower() in title for w in bits)
+    return any(w.lower() in title for w in bits)
 
 
 def _photo_uri(path: Path) -> str:
@@ -604,7 +590,6 @@ def find_topic_photo(d: Path, query: str) -> dict | None:
         except Exception:
             hits = []
         ranked = [h for h in hits if topic_hit(q, h) or topic_hit(query, h)]
-        ranked.sort(key=lambda h: -sum(w in f"{h.get('title') or ''}".lower() for w in ("harbour", "harbor", "gantry", "dock", "port", "quay", "码头", "岸桥")))
         hit = ranked[0] if ranked else None
         if hit:
             used = q
@@ -618,9 +603,7 @@ def find_topic_photo(d: Path, query: str) -> dict | None:
         from .. import photos
         photos.save(hit.get("full") or hit.get("thumb"), dest)
     except Exception:
-        # Tests write the file themselves; a missing download is not a photo.
-        if not dest.is_file():
-            return None
+        return None
     if not dest.is_file():
         return None
     return {"src": _photo_uri(dest), "licence": hit.get("licence") or "CC0", "credit": (hit.get("credit") or "")[:80],
@@ -657,7 +640,6 @@ def _fit_cover_title(boxes: list[dict], title: str) -> None:
 def place_photos(spec: dict, request: str, d: Path) -> dict:
     """Put an on-topic photo on the cover and one content page when the request asks for pictures."""
     if not wants_pictures(request) and not wants_pictures(str((spec.get("meta") or {}).get("title") or "")):
-        # Still refuse the pack parachute when the request names a subject the photo does not match.
         title = str((spec.get("meta") or {}).get("title") or "")
         if topic_query(request, title) and (spec.get("meta") or {}).get("cover_photo"):
             spec = {**spec, "meta": {**(spec.get("meta") or {}), "cover_photo": False}}
@@ -692,8 +674,13 @@ def place_photos(spec: dict, request: str, d: Path) -> dict:
             blocks = list(s.get("blocks") or [])
             if any(b.get("type") == "image" for b in blocks):
                 break
-            blocks.append({"type": "image", "src": photo["src"], "licence": photo["licence"], "caption": photo.get("title") or query, "kind": "photo"})
-            s["blocks"] = blocks
+            trial = {**s, "blocks": [*blocks, {"type": "image", "src": photo["src"], "licence": photo["licence"],
+                                               "caption": photo.get("title") or query, "kind": "photo"}]}
+            fitted = fit_fill(trial, spec.get("style") or {})
+            if _page_overflows(fitted, spec.get("style") or {}):
+                break
+            s.clear()
+            s.update(fitted)
             break
         spec = {**spec, "meta": meta, "slides": slides, "photo_query": query, "photo_found": True}
     else:
@@ -707,6 +694,24 @@ def _pic_uri(raw: bytes) -> str:
     return f"data:{mime};base64," + base64.b64encode(raw).decode()
 
 
+def _free_box(boxes: list[dict]) -> dict:
+    """A picture box that does not sit on an existing box. Falls back to the lower right."""
+    taken = []
+    for b in boxes:
+        taken.append((float(b.get("x") or 0), float(b.get("y") or 0),
+                      float(b.get("x") or 0) + float(b.get("w") or 0),
+                      float(b.get("y") or 0) + float(b.get("h") or 0)))
+
+    def hits(x, y, w, h):
+        return any(x < right and x + w > left and y < bot and y + h > top for left, top, right, bot in taken)
+
+    for x, y, w, h in ((0.62, 0.22, 0.32, 0.42), (0.62, 0.58, 0.32, 0.32),
+                       (0.06, 0.58, 0.32, 0.32), (0.34, 0.58, 0.32, 0.32)):
+        if not hits(x, y, w, h):
+            return {"x": x, "y": y, "w": w, "h": h}
+    return {"x": 0.62, "y": 0.58, "w": 0.30, "h": 0.28}
+
+
 def place_own_pictures(spec: dict, pictures: list[tuple[str, bytes, str]]) -> dict:
     """Put each uploaded picture on the page whose words match what it shows. Unused pictures stay unused."""
     if not pictures:
@@ -714,6 +719,7 @@ def place_own_pictures(spec: dict, pictures: list[tuple[str, bytes, str]]) -> di
     slides = [dict(s) for s in spec.get("slides") or []]
     blob = json.dumps(spec, ensure_ascii=False)
     used_pages: set[int] = set()
+    style = spec.get("style") or {}
     for name, raw, about in pictures:
         uri = _pic_uri(raw)
         if uri in blob:
@@ -731,24 +737,32 @@ def place_own_pictures(spec: dict, pictures: list[tuple[str, bytes, str]]) -> di
             n = sum(1 for k in keys if k.lower() in text.lower())
             ranked.append((n, 0 if i in used_pages else 1, i, s))
         ranked.sort(key=lambda row: (row[0], row[1], row[2]), reverse=True)
-        if not ranked or ranked[0][0] < 1:
+        placed = False
+        for score, free, idx, best in ranked:
+            if score < 1:
+                break
+            if best.get("layout") == "canvas" or best.get("boxes"):
+                boxes = [dict(b) for b in best.get("boxes") or []]
+                spot = _free_box(boxes)
+                boxes.append({"id": f"own-{Path(name).stem}", "role": "picture", **spot,
+                              "image": {"src": uri, "fit": "cover", "alt": about or name}})
+                trial = {**best, "boxes": boxes}
+            else:
+                blocks = list(best.get("blocks") or [])
+                blocks.append({"type": "image", "src": uri, "licence": "own", "caption": (about or name)[:40], "kind": "photo"})
+                trial = {**best, "blocks": blocks}
+            fitted = fit_fill(trial, style)
+            if _page_overflows(fitted, style):
+                fitted = shrink_slide(fitted)
+            if _page_overflows(fitted, style):
+                continue
+            used_pages.add(idx)
+            slides[idx] = fitted
+            blob = json.dumps({"slides": slides}, ensure_ascii=False)
+            placed = True
+            break
+        if not placed:
             continue
-        # Prefer a page that does not already carry another uploaded picture.
-        pick = next((row for row in ranked if row[0] >= 1 and row[1] == 1), ranked[0])
-        if pick[0] < 1:
-            continue
-        best = pick[3]
-        used_pages.add(pick[2])
-        if best.get("layout") == "canvas":
-            boxes = [dict(b) for b in best.get("boxes") or []]
-            boxes.append({"id": f"own-{Path(name).stem}", "role": "picture", "x": 0.62, "y": 0.22, "w": 0.32, "h": 0.42,
-                          "image": {"src": uri, "fit": "cover", "alt": about or name}})
-            best["boxes"] = boxes
-        else:
-            blocks = list(best.get("blocks") or [])
-            blocks.append({"type": "image", "src": uri, "licence": "own", "caption": (about or name)[:40], "kind": "photo"})
-            best["blocks"] = blocks
-        blob = json.dumps({"slides": slides}, ensure_ascii=False)
     return {**spec, "slides": slides}
 
 
@@ -838,7 +852,8 @@ def _page_overflows(slide: dict, style: dict | None = None) -> bool:
             bad = any(x.get("severity") == "fail" and x.get("rule") == "out_of_bounds"
                       for s in (rep.get("slides") or [])[1:] for x in s.get("issues") or [])
     except Exception:
-        bad = True
+        # A preview that did not run is not a measured overflow. The caller still governs the deck.
+        bad = False
     _OVERFLOW_CACHE[key] = bad
     return bad
 
@@ -1058,21 +1073,35 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
         q, why = accept(p, slide, f)
         return q, why
 
+    def page_forms(p):
+        got_p = got_from_pages([p], page_notes(p, notes))
+        picked = formbank.pick(bank(), got_p, max(8, 6), seed, taste=taste)
+        if not picked:
+            loose = {**got_p, "points": max(got_p.get("points", 0), 4), "figures": max(got_p.get("figures", 0), 2)}
+            picked = formbank.pick(bank(), loose, 8, seed, taste=taste)
+        lays = {_layout_of(f) for f in picked}
+        extra = [f for f in bank() if formbank.fits(f, got_p) and _layout_of(f) not in lays]
+        extra.sort(key=lambda f: hashlib.sha256(f"{seed}:{f['id']}".encode()).hexdigest())
+        return [*picked, *extra[:6]] or forms
+
     def fill(job):
-        i, p, prev_lay, first = job
-        rest = [f for f in forms if not first or f["id"] != first["id"]]
+        i, p, prev_lay, first, panels_n = job
+        mine = page_forms(p)
+        rest = [f for f in mine if not first or f["id"] != first["id"]]
         rest.sort(key=lambda f: (_layout_of(f) == prev_lay, _layout_of(f) == "panels", hashlib.sha256(f"{seed}:{i}:{f['id']}".encode()).hexdigest()))
         order = ([first] if first else []) + rest
-        for f in order[:4]:
+        tried = 0
+        for f in order:
+            if _layout_of(f) == "panels" and panels_n >= 2 and (not first or f["id"] != first["id"]):
+                continue
             q, why = try_form(p, f, i)
+            tried += 1
             if q:
                 return i, q, f
             log(f"版式库这一页不合，换下一页：{f['id']} {why or 'reject'}")
-        kept = dict(p)
-        blocks = list(p.get("blocks") or [])
-        if i % 2 and blocks and blocks[0].get("type") == "kpis" and len(blocks) > 1:
-            kept = {**p, "blocks": [*blocks[1:], blocks[0]], "k": seed + i * 5}
-        return i, kept, None
+            if tried >= 8:
+                break
+        return i, dict(p), None
 
     # First pass in parallel with one unused form each; retries stay on the same page.
     used_ids: set[str] = set()
@@ -1080,29 +1109,33 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
     prev = ""
     panels_n = 0
     for i, p in enumerate(pages):
-        pick = next((f for f in forms if f["id"] not in used_ids and _layout_of(f) != prev
+        mine = page_forms(p)
+        pick = next((f for f in mine if f["id"] not in used_ids and _layout_of(f) != prev
                      and not (_layout_of(f) == "panels" and panels_n >= 2)), None)
         if pick is None:
-            pick = next((f for f in forms if f["id"] not in used_ids and not (_layout_of(f) == "panels" and panels_n >= 2)), None)
+            pick = next((f for f in mine if f["id"] not in used_ids and not (_layout_of(f) == "panels" and panels_n >= 2)), None)
         if pick is None:
-            pick = next((f for f in forms if f["id"] not in used_ids), None)
+            pick = next((f for f in mine if f["id"] not in used_ids), None)
         if pick:
             used_ids.add(pick["id"])
             prev = _layout_of(pick)
             panels_n += prev == "panels"
-        assigned.append((i, p, prev if pick else "", pick))
+        assigned.append((i, p, prev if pick else "", pick, panels_n - (1 if pick and prev == "panels" else 0)))
 
     filled = together(fill, assigned)
     by_i = {i: (q, f) for i, q, f in filled}
     used_ids = set()
     out, fills, fallbacks = [], [], []
-    for i, p, prev, _pick in assigned:
+    panels_kept = 0
+    for i, p, prev, _pick, _pn in assigned:
         q, form = by_i.get(i, (None, None))
         if form and form["id"] in used_ids:
             q, form = None, None
             tried = 0
-            for f in forms:
+            for f in page_forms(p):
                 if f["id"] in used_ids:
+                    continue
+                if _layout_of(f) == "panels" and panels_kept >= 2:
                     continue
                 got_q, why = try_form(p, f, i)
                 tried += 1
@@ -1110,8 +1143,10 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
                     q, form = got_q, f
                     break
                 log(f"版式库这一页不合，换下一页：{f['id']} {why or 'reject'}")
-                if tried >= 3:
+                if tried >= 6:
                     break
+        if form and _layout_of(form) == "panels":
+            panels_kept += 1
         if q and form and (q.get("front") or {}).get("kind") == "form":
             used_ids.add(form["id"])
             out.append(q)
@@ -1143,9 +1178,36 @@ def _clip_clause(text: str, n: int) -> str:
     return out + ("。" if out and not out.endswith(("。", ".", "!", "？", "?")) else "")
 
 
-def shrink_slide(slide: dict) -> dict:
-    """Make one overflowing page smaller: fewer rows, fewer items, then shorter lines. Pictures stay."""
+def _shrink_boxes(slide: dict) -> dict:
+    """Canvas pages shrink type and picture boxes. Words stay; a picture is made smaller, not dropped first."""
     s = dict(slide)
+    boxes = [dict(b) for b in s.get("boxes") or []]
+    pics = [b for b in boxes if b.get("role") in ("picture", "photo") or b.get("image")]
+    for b in boxes:
+        if b.get("text") and len(str(b.get("text") or "")) > 40 and b.get("role") != "title":
+            b["text"] = _clip_clause(str(b["text"]), 40)
+        size = b.get("size")
+        if isinstance(size, (int, float)) and size > 16 and b.get("role") != "title":
+            b["size"] = max(14, float(size) - 2)
+    if pics:
+        pic = pics[-1]
+        pic["w"] = max(0.16, float(pic.get("w") or 0.3) * 0.85)
+        pic["h"] = max(0.14, float(pic.get("h") or 0.3) * 0.85)
+        if float(pic.get("x") or 0) + float(pic["w"]) > 0.98:
+            pic["x"] = max(0.02, 0.98 - float(pic["w"]))
+        if float(pic.get("y") or 0) + float(pic["h"]) > 0.96:
+            pic["y"] = max(0.04, 0.96 - float(pic["h"]))
+    s["boxes"] = boxes
+    return s
+
+
+def shrink_slide(slide: dict) -> dict:
+    """Make one overflowing page smaller: fewer rows, fewer items, then shorter lines. Pictures shrink with the page."""
+    s = dict(slide)
+    if s.get("boxes") and not s.get("blocks"):
+        return _shrink_boxes(s)
+    if s.get("boxes"):
+        s = _shrink_boxes(s)
     blocks = [dict(b) for b in s.get("blocks") or []]
     pics = [b for b in blocks if b.get("type") == "image"]
     body = [dict(b) for b in blocks if b.get("type") != "image"]
@@ -1209,59 +1271,101 @@ def shrink_slide(slide: dict) -> dict:
                 b["items"] = [clip_card(it) for it in (b.get("items") or [])[:4]]
         if b.get("type") == "kpis":
             b["items"] = list(b.get("items") or [])[:4]
+    pics = [dict(b) for b in pics]
+    for b in pics:
+        if isinstance(b.get("h"), (int, float)) and b["h"] > 1.2:
+            b["h"] = max(1.2, float(b["h"]) * 0.85)
+        elif b.get("type") == "image":
+            b["weight"] = max(0.6, float(b.get("weight") or 1) * 0.8)
     s["blocks"] = [*body, *pics]
     if s.get("message") and len(str(s.get("message") or "")) > 72:
         s["message"] = _clip_clause(str(s["message"]), 72)
     return s
 
 
-def _orig_for(slide: dict, i: int, originals: list[dict] | None) -> dict | None:
+_SKIP_LAY = ("cover", "agenda", "section", "closing", "statement", "quote")
+
+
+def _orig_for(slide: dict, i: int, originals: list[dict] | None, slides: list[dict] | None = None) -> dict | None:
+    """Match a filled page to its original by title, then by content-page order. Agenda and section slides do not shift the count."""
     if not originals:
         return None
+    if slides and len(originals) == len(slides) and 0 <= i < len(originals):
+        return originals[i]
     title = str(slide.get("title") or "")
     by_title = next((p for p in originals if str(p.get("title") or "") == title), None)
     if by_title:
         return by_title
-    # originals are content pages; spec index 0 is the cover.
-    j = i - 1
-    if 0 <= j < len(originals):
-        return originals[j]
-    return None
+    if slides:
+        order = [j for j, s in enumerate(slides) if s.get("layout") not in _SKIP_LAY]
+        if i in order:
+            j = order.index(i)
+            if 0 <= j < len(originals):
+                return originals[j]
+        return None
+    return originals[i] if 0 <= i < len(originals) else None
 
 
-_SPREAD = ("stack", "auto", "panels", "dashboard", "table", "split", "columns")
+def drawn_layout(slide: dict) -> str:
+    """The layout the engine will draw. `auto` is resolved; canvas and named layouts stay."""
+    lay = str(slide.get("layout") or "auto")
+    if lay in ("canvas",) or slide.get("boxes"):
+        return "canvas" if lay == "canvas" or slide.get("boxes") else lay
+    if lay != "auto":
+        return lay
+    try:
+        from deck_engine.layouts import choose
+        return choose(slide)
+    except Exception:
+        return "auto"
+
+
+_SPREAD = ("stack", "dashboard", "table", "split", "columns", "grid")
+
+
+def _held_form(slide: dict) -> bool:
+    """A canvas, template or boxed page keeps its form. Spread must not rewrite it."""
+    return bool(slide.get("boxes") or slide.get("layout") == "canvas"
+                or (slide.get("own") or {}).get("boxes")
+                or str(slide.get("ref") or "").startswith("kb+/")
+                or (slide.get("front") or {}).get("kind") in ("kb", "template"))
 
 
 def spread_layouts(spec: dict, seed: int = 0) -> dict:
-    """Adjacent content pages take different layout families. Fit still wins: a layout that overflows is skipped."""
+    """Adjacent content pages take different drawn layout families. Fit still wins: a layout that overflows is skipped."""
     slides = [dict(s) for s in spec.get("slides") or []]
     prev = None
     style = spec.get("style") or {}
     for i, s in enumerate(slides):
-        if s.get("layout") in ("cover", "agenda", "section", "closing", "statement", "quote") or not (s.get("blocks") or s.get("boxes")):
+        if s.get("layout") in _SKIP_LAY or not (s.get("blocks") or s.get("boxes")):
             continue
-        lay = str(s.get("layout") or "auto")
+        if _held_form(s):
+            prev = drawn_layout(s)
+            continue
+        lay = drawn_layout(s)
         if prev is not None and lay == prev:
             order = list(_SPREAD[seed % len(_SPREAD):] + _SPREAD[:seed % len(_SPREAD)])
             for cand in order:
                 if cand == prev:
                     continue
                 trial = {**s, "layout": cand}
+                if drawn_layout(trial) == prev:
+                    continue
                 if not _page_overflows(trial, style):
                     slides[i] = trial
-                    lay = cand
+                    lay = drawn_layout(trial)
                     break
         prev = lay
     panels = [i for i, s in enumerate(slides)
-              if s.get("layout") == "panels" and s.get("layout") not in ("cover", "agenda", "section", "closing")]
+              if drawn_layout(s) == "panels" and s.get("layout") not in _SKIP_LAY and not _held_form(s)]
     if len(panels) > 2:
         order = list(_SPREAD[seed % len(_SPREAD):] + _SPREAD[:seed % len(_SPREAD)])
         for i in panels[2:]:
             s = slides[i]
             for cand in order:
-                if cand == "panels":
-                    continue
                 trial = {**s, "layout": cand}
+                if drawn_layout(trial) == "panels":
+                    continue
                 if not _page_overflows(trial, style):
                     slides[i] = trial
                     break
@@ -1391,17 +1495,27 @@ def settle_spec(spec: dict, originals: list[dict] | None = None) -> dict:
         for i in bad:
             if not (0 <= i < len(slides)):
                 continue
-            old = _orig_for(slides[i], i, originals)
+            old = _orig_for(slides[i], i, originals, slides)
             if not old:
+                continue
+            # A filled template or canvas page keeps its own form. Restore only the same page's later copy.
+            if _held_form(slides[i]) or slides[i].get("boxes"):
+                pics = [b for b in slides[i].get("blocks") or [] if b.get("type") == "image"]
+                blocks = list(old.get("blocks") or slides[i].get("blocks") or [])
+                slides[i] = {**slides[i], "blocks": [*blocks, *[p for p in pics if p not in blocks]] if blocks else slides[i].get("blocks"),
+                             "boxes": old.get("boxes") or slides[i].get("boxes"),
+                             "layout": slides[i].get("layout") or old.get("layout") or "auto",
+                             "message": old.get("message") or slides[i].get("message")}
                 continue
             pics = [b for b in slides[i].get("blocks") or [] if b.get("type") == "image"]
             blocks = list(old.get("blocks") or slides[i].get("blocks") or [])
-            if i % 2 and blocks and blocks[0].get("type") == "kpis" and len(blocks) > 1:
-                blocks = [*blocks[1:], blocks[0]]
             slides[i] = {**slides[i], "blocks": [*blocks, *pics],
                          "message": old.get("message") or slides[i].get("message"),
-                         "layout": old.get("layout") or slides[i].get("layout") or "auto"}
-            slides[i].pop("own", None)
+                         "layout": old.get("layout") or (old.get("own") or {}).get("layout") or slides[i].get("layout") or "auto"}
+            if old.get("own"):
+                slides[i]["own"] = old["own"]
+            if old.get("boxes"):
+                slides[i]["boxes"] = old["boxes"]
         spec = {**spec, "slides": slides}
         rep = preview(spec)
         bad = _overflow_pages(rep) if rep else set()

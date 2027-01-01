@@ -38,8 +38,8 @@ def test_photo_search_falls_back_when_the_first_query_is_empty(monkeypatch, tmp_
 
     def fake_search(query, n=8):
         seen.append(query)
-        if query == "岸桥 码头" or "crane" in (query or "").lower():
-            return [{"id": "p1", "title": "harbour crane on a dock", "thumb": "https://example.invalid/t.jpg",
+        if "岸桥" in (query or "") or "码头" in (query or "") or "crane" in (query or "").lower():
+            return [{"id": "p1", "title": "岸桥 码头 " + (query or ""), "thumb": "https://example.invalid/t.jpg",
                      "full": "https://example.invalid/f.jpg", "page": "https://example.invalid",
                      "credit": "CC0", "licence": "CC0", "provider": "stand-in", "w": 1600, "h": 900}]
         return []
@@ -54,7 +54,7 @@ def test_photo_search_falls_back_when_the_first_query_is_empty(monkeypatch, tmp_
     hit = front.find_topic_photo(tmp_path, "岸桥 码头")
     assert hit and hit.get("src"), seen
     assert not front.topic_hit("岸桥 码头", {"title": "Origami paper crane on a table"})
-    assert front.topic_hit("岸桥 码头", {"title": "harbour crane on a dock"})
+    assert front.topic_hit("岸桥 码头", {"title": "码头岸桥停在水面旁"})
     # The finder itself must try a shorter fallback when the first query returns nothing.
     seen.clear()
     queries = front.photo_queries("给虚构的东港码头做一份客户提案胶片，封面和方案页要有岸桥和码头的照片。")
