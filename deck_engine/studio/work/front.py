@@ -1390,76 +1390,75 @@ def table_as_cards(block: dict) -> dict:
     return {"type": "cards", "items": items[:4] or [{"title": "事项", "text": "按资料推进"}]}
 
 
-def _grow_dense(slide: dict, notes: str, style: dict, lang: str) -> dict:
-    """Add paper sentences until the dense floor, keeping only what still fits."""
+def _split_dense_slide(slide: dict, lang: str) -> list[dict]:
+    """Split an overflowing dense slide into two structured pages without dropping blocks or dumping raw notes."""
+    blocks = list(slide.get("blocks") or [])
+    suffix = "（续）" if str(lang or "").startswith("zh") else " (cont.)"
+    title = str(slide.get("title") or "").strip()
+    cont_title = f"{title}{suffix}" if title and not title.endswith(suffix) else (title or suffix.strip())
+    if len(blocks) >= 2:
+        mid = max(1, len(blocks) // 2)
+        first = {**slide, "blocks": blocks[:mid]}
+        second = {k: v for k, v in slide.items() if k not in ("ref", "boxes")}
+        second["title"] = cont_title
+        second["blocks"] = blocks[mid:]
+        if second.get("layout") == "canvas":
+            second["layout"] = "auto"
+        return [first, second]
+    if len(blocks) == 1 and isinstance(blocks[0], dict):
+        b = blocks[0]
+        if b.get("type") == "table" and len(b.get("rows") or []) >= 2:
+            rows = list(b.get("rows") or [])
+            mid = max(1, len(rows) // 2)
+            first = {**slide, "blocks": [{**b, "rows": rows[:mid]}]}
+            second = {k: v for k, v in slide.items() if k not in ("ref", "boxes")}
+            second["title"] = cont_title
+            second["blocks"] = [{**b, "rows": rows[mid:]}]
+            if second.get("layout") == "canvas":
+                second["layout"] = "auto"
+            return [first, second]
+        if b.get("type") in ("cards", "bullets", "kpis", "events") and len(b.get("items") or []) >= 2:
+            items = list(b.get("items") or [])
+            mid = max(1, len(items) // 2)
+            first = {**slide, "blocks": [{**b, "items": items[:mid]}]}
+            second = {k: v for k, v in slide.items() if k not in ("ref", "boxes")}
+            second["title"] = cont_title
+            second["blocks"] = [{**b, "items": items[mid:]}]
+            if second.get("layout") == "canvas":
+                second["layout"] = "auto"
+            return [first, second]
+    return [slide]
+
+
+def fit_dense(spec: dict, notes: str = "", lang: str = "zh") -> dict:
+    """Keep structured blocks on dense slides and split overflowing pages instead of dumping raw notes."""
     from .. import dense_mode
-    s = dict(slide)
-    if not dense_mode.below_floor(s, lang):
-        return s
-    bits = dense_mode._plain_notes(notes)
-    keys = dense_mode._page_keys(s)
-    bits = sorted(bits, key=lambda ln: -sum(1 for k in keys if k in ln))
-    used = json.dumps(s, ensure_ascii=False)
-    extra: list[str] = []
-    best = s
-    for ln in bits:
-        if ln in used:
-            continue
-        trial_extra = [*extra, ln]
-        trial = {**s, "blocks": [*(s.get("blocks") or []), {"type": "text", "text": "。".join(trial_extra) + "。"}]}
-        if _page_overflows(trial, style):
-            break
-        extra = trial_extra
-        used += ln
-        best = trial
-        if not dense_mode.below_floor(best, lang):
-            return best
-    return best
-
-
-def _fit_dense_page(slide: dict, notes: str, style: dict, lang: str) -> dict:
-    """Grow a thin dense page. If the form leaves no room, drop the last block and grow again."""
-    from .. import dense_mode
-    body = [b for b in slide.get("blocks") or [] if b.get("type") != "text"] or list(slide.get("blocks") or [])
-    grown = _grow_dense({**slide, "blocks": body}, notes, style, lang)
-    while dense_mode.below_floor(grown, lang) and len(body) > 1:
-        body = body[:-1]
-        grown = _grow_dense({**slide, "blocks": body}, notes, style, lang)
-    return grown if not _page_overflows(grown, style) else slide
-
-
-def fit_dense(spec: dict, notes: str, lang: str = "zh") -> dict:
-    """Dense pages must fit and still carry the Chinese floor. A table that cannot fit becomes cards."""
-    from .. import dense_mode
+    _ = notes  # Never paste raw notes onto slides
     style = spec.get("style") or {}
-    slides = [dict(s) for s in spec.get("slides") or []]
-    for i, s in enumerate(slides):
+    out_slides: list[dict] = []
+    for s in [dict(x) for x in spec.get("slides") or []]:
         if s.get("layout") in dense_mode.NOT_CONTENT:
+            out_slides.append(s)
             continue
         if _page_overflows(s, style):
-            s = shrink_slide(s)
-        if _page_overflows(s, style):
-            blocks = []
-            for b in s.get("blocks") or []:
-                blocks.append(table_as_cards(b) if b.get("type") == "table" else b)
-            s = {**s, "blocks": blocks}
-        if dense_mode.below_floor(s, lang):
-            s = _fit_dense_page(s, notes, style, lang)
-        slides[i] = s
-    spec = {**spec, "slides": slides}
-    spec = settle_spec(spec)
-    slides = [dict(s) for s in spec.get("slides") or []]
-    for i, s in enumerate(slides):
-        if s.get("layout") in dense_mode.NOT_CONTENT or not dense_mode.below_floor(s, lang):
+            shrunk = shrink_slide(s)
+            if not _page_overflows(shrunk, style):
+                out_slides.append(shrunk)
+                continue
+            parts = _split_dense_slide(s, lang)
+            if len(parts) > 1:
+                for part in parts:
+                    out_slides.append(shrink_slide(part) if _page_overflows(part, style) else part)
+                continue
+            # Single indivisible overflowing block: fall back to cards only for a table that cannot split
+            if any(isinstance(b, dict) and b.get("type") == "table" for b in shrunk.get("blocks") or []):
+                as_cards = {**shrunk, "blocks": [table_as_cards(b) if isinstance(b, dict) and b.get("type") == "table" else b for b in shrunk.get("blocks") or []]}
+                out_slides.append(as_cards if not _page_overflows(as_cards, style) else shrunk)
+                continue
+            out_slides.append(shrunk)
             continue
-        if any(b.get("type") == "table" for b in s.get("blocks") or []):
-            s = {**s, "blocks": [table_as_cards(b) if b.get("type") == "table" else b for b in s.get("blocks") or []]}
-        grown = _fit_dense_page(s, notes, style, lang)
-        if not _page_overflows(grown, style) and not dense_mode.below_floor(grown, lang):
-            slides[i] = grown
-        elif not _page_overflows(s, style):
-            slides[i] = s
-    return settle_spec({**spec, "slides": slides})
+        out_slides.append(s)
+    return settle_spec({**spec, "slides": out_slides})
 
 
 def settle_spec(spec: dict, originals: list[dict] | None = None) -> dict:
