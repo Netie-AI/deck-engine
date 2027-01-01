@@ -606,6 +606,7 @@ def test_restyle_refits_a_saved_stack_page_that_already_overflows():
     assert got
     assert not desk._bad_slides(desk._rebuilt(got, g))
 
+
 def test_dense_forms_visit_every_page_before_retrying(monkeypatch):
     from deck_engine.studio.work import desk, front
 
@@ -679,3 +680,37 @@ def test_form_keeps_first_answer_when_correction_reaches_budget(monkeypatch):
     monkeypatch.setattr(authored, "check", lambda *a, **k: (dict(form), ["blocks[0].text: too long"]))
     slide, bad = authored.write(form, "每周开放阅览室。", ask, rounds=1)
     assert slide == form and bad and len(calls) == 2
+
+def test_fit_dense_replaces_exact_repeated_rows_with_source_prose(monkeypatch):
+    from deck_engine.studio import dense_mode
+    from deck_engine.studio.work import front as FR
+
+    rows = [{"c0": f"青禾图书馆第{i}阅览室", "c1": i} for i in range(1, 5)]
+    table = {"type": "table", "columns": [{"key": "c0", "label": "阅览室"}, {"key": "c1", "label": "桌数"}], "rows": rows + rows}
+    kpi = {"type": "kpis", "items": [{"label": "借阅", "value": "124"}]}
+    cover = {"layout": "canvas", "title": "青禾图书馆", "boxes": [{"role": "title", "text": "青禾图书馆"}]}
+    spec = {"style": {"pack": "minimal-light", "density": "dense"}, "slides": [
+        cover, {"layout": "columns", "title": "阅览室进展", "blocks": [kpi, table]},
+    ]}
+    notes = "\n".join(
+        f"第{i}阅览室每周延长开放时间，李示例负责记录读者反馈并整理新增书籍。"
+        for i in range(1, 30)
+    )
+
+    def overflows(slide, style=None):
+        blocks = slide.get("blocks") or []
+        return any(b.get("type") == "cards" for b in blocks) or (
+            len(blocks) > 2 and any(b.get("type") == "table" and len(b["rows"]) > 4 for b in blocks)
+        )
+
+    monkeypatch.setattr(FR, "_page_overflows", overflows)
+    monkeypatch.setattr(FR, "settle_spec", lambda sp, originals=None: sp)
+    out = FR.fit_dense(spec, notes, "zh")
+    assert out["slides"][0] == cover
+    body = out["slides"][1]
+    assert body["blocks"][0] == kpi
+    assert body["blocks"][1]["rows"] == rows
+    assert body["blocks"][2]["type"] == "text"
+    assert "李示例" in body["blocks"][2]["text"]
+    assert not dense_mode.below_floor(body, "zh")
+    assert len(table["rows"]) == 8

@@ -1112,6 +1112,7 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
     extra.sort(key=lambda f: hashlib.sha256(f"{seed}:{f['id']}".encode()).hexdigest())
     forms = [*forms, *extra[:6]]
     write_ask = _flex(ask)
+    no_calls = [False]
     dense = (style or {}).get("density") == "dense"
     tongue = "Simplified Chinese" if lang == "zh" else "English"
 
@@ -1165,6 +1166,8 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
         try:
             slide, _bad = formbank.write(f, page_notes(p, notes), write_ask, brief=str(p.get("title") or ""), lang=tongue, find=find, got=got, seed=seed + i, rounds=rounds)
         except Exception as e:
+            if type(e).__name__ == "BudgetExceeded":
+                no_calls[0] = True
             log(f"版式库这一页没有填上：{f['id']} {type(e).__name__}")
             return None, "write"
         if slide and p.get("title") and not title_matches(str(p.get("title") or ""), slide):
@@ -1193,6 +1196,8 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
         for f in order:
             if _layout_of(f) == "panels" and panels_n >= 2 and (not first or f["id"] != first["id"]):
                 continue
+            if dense and no_calls[0]:
+                break
             tried += 1
             if phase == "retry" and tried == 1:
                 continue
@@ -1648,6 +1653,22 @@ def _compact_dense_text(slide: dict, notes: str, lang: str, style: dict, used: s
         if not _page_overflows(trial, style):
             used.update(chosen)
             return trial
+    # Exact repeated table rows take room without adding facts. Keep one of each row
+    # and replace the removed characters with prose from the source.
+    blocks = list(base.get("blocks") or [])
+    changed = False
+    for i, b in enumerate(blocks):
+        if not isinstance(b, dict) or b.get("type") != "table" or any(b.get(k) for k in ("highlight_rows", "highlight", "notes", "total", "totals")):
+            continue
+        rows = []
+        for row in b.get("rows") or []:
+            if row not in rows:
+                rows.append(row)
+        if len(rows) < len(b.get("rows") or []):
+            blocks[i] = {**b, "rows": rows}
+            changed = True
+    if changed and not _held_form(base):
+        return _compact_dense_text({**base, "blocks": blocks}, notes, lang, style, used, previous)
     return None
 
 
@@ -1682,7 +1703,11 @@ def fit_dense(spec: dict, notes: str = "", lang: str = "zh") -> dict:
     clean_notes = "\n".join(ln for ln in (notes or "").splitlines() if "|" not in ln)
     lifted_slides = []
     used: set[str] = set()
-    for s in out_slides:
+    for i, s in enumerate(out_slides):
+        if i == 0 and s.get("layout") == "canvas" and s.get("boxes") and not s.get("blocks"):
+            # The opening canvas is the cover; do not add body content or consume source notes there.
+            lifted_slides.append(s)
+            continue
         if s.get("layout") not in dense_mode.NOT_CONTENT and dense_mode.below_floor(s, lang):
             lifted = _shorten_repeated_card_titles(dense_mode.lift_page(s, clean_notes, lang))
             if not _page_overflows(lifted, style):
