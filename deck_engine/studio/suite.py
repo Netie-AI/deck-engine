@@ -29,7 +29,7 @@ GROUNDS = {"mast": ("天幕", "Curtain"), "side": ("侧岸", "Bank"), "shelf": (
 SCENES = (("review", r"评审|汇报|答辩|述职|经营|复盘|月报|周报|review|report|defen[cs]e|board"), ("technical", r"技术|架构|方案|集群|交付|网络|算力|机房|部署|technical|architecture|cluster|deploy|design"),
           ("customer", r"客户|投标|售前|建议书|合作|customer|bid|proposal|partner|pitch"), ("training", r"培训|课程|学习|新人|讲解|training|course|learn|onboard"),
           ("people", r"团队|文化|员工|活动|年会|感谢|team|culture|event|people"), ("energy", r"绿色|能源|环保|节能|碳|energy|green|carbon|sustain"))
-NEUTRAL_PACKS = ("consult", "report-blue", "mixed-slate")
+NEUTRAL_PACKS = ("minimal-light", "consulting-light", "mixed-slate", "pitch-light")
 HUAWEI_PACKS = ("huawei-red", "hw-report", "huawei-review", "hw-vivid")
 PACKS = (*NEUTRAL_PACKS, *HUAWEI_PACKS)
 HUAWEI_WANT = re.compile(r"hw-report|huawei|华为|红头汇报", re.I)
@@ -44,7 +44,7 @@ The request tells the occasion, the reader and the mood. Each look answers it in
 "accent": one #RRGGBB, strong enough that white words read on it. Unless the request says otherwise the first look is #C7000B, the house red.
 "ground": what stands behind the content: GROUNDS
 "cover": page:window (a picture with a white sheet reaching into it) | page:bleed (a picture from edge to edge) | page:poster (the title as large as the page) | split | wash
-"pack": consult | report-blue | mixed-slate | huawei-red | hw-report | huawei-review | hw-vivid
+"pack": minimal-light | consulting-light | mixed-slate | pitch-light | huawei-red | hw-report | huawei-review | hw-vivid
 "zh", "en": a short name that says how it feels, 2 to 6 Chinese characters, 1 to 3 English words. No company names.
 "scene": what a picture for the cover shows, 6 to 14 English words, no people's names, no words in the picture.
 JSON only: {"looks": [{"zh": "", "en": "", "accent": "#C7000B", "ground": "mast", "cover": "page:window", "pack": "huawei-red", "scene": ""}]}"""

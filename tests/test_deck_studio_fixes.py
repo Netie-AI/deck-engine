@@ -298,6 +298,10 @@ def test_fix8_brand_neutral_default_packs_and_huawei_opt_in():
     assert len(neutral_draw) == 4
     assert all(x["style"]["pack"] in SU.NEUTRAL_PACKS for x in neutral_draw)
     assert all(x["accent"] != SU.RED for x in neutral_draw)
+    from deck_engine import schema
+    for p in SU.NEUTRAL_PACKS:
+        errs = schema.validate({"kind": "deck", "style": {"pack": p}, "slides": [{"layout": "cover", "title": "Test"}]})
+        assert not errs, f"{p} failed deck schema validation: {errs}"
 
     hw_dense = SU.draw(2, seed=42, request="华为密排详细工作计划汇报")
     assert hw_dense[0]["style"]["pack"] == "hw-report"
