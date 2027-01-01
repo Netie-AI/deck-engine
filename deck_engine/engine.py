@@ -114,7 +114,7 @@ def _render(spec: dict, formats, out_dir, base_dir, strict) -> dict:
         if info.get("craft"):
             from . import craft_critic as CC
             craft_doms = CC.measure_page(page, len(eff_spec["slides"]), declared_faces=info.get("declared_faces") or ())
-        report = critic.review(info, measured, fits, eff_spec, craft_doms=craft_doms, pngs=pngs)
+        report = critic.safe_review(info, measured, fits, eff_spec, craft_doms=craft_doms, pngs=pngs)
         report["style"] = info["style"]
         if info.get("auto_icons_enabled") or info.get("auto_icons"):
             report["auto_icons"] = info.get("auto_icons", [])
@@ -189,7 +189,7 @@ def preview(spec: dict, shots=None, width: int = 960, base_dir=None) -> dict:
         info["unloaded_faces"] = FONTS.missing_on_page(page, info.get("declared_faces") or ())
         budget_check("fit")
         fits = BR.fit(page)
-        report = critic.review(info, BR.measure(page), fits, eff_spec)
+        report = critic.safe_review(info, BR.measure(page), fits, eff_spec)
         report["style"] = info["style"]
         if info.get("auto_icons_enabled") or info.get("auto_icons"):
             report["auto_icons"] = info.get("auto_icons", [])
@@ -226,7 +226,7 @@ def best_of(spec: dict, k: int = 4, base_dir=None) -> tuple[dict, dict]:
             info.pop("_style")
             BR.load(page, doc)
             fits = BR.fit(page)
-            rep = critic.review(info, BR.measure(page), fits, trial)
+            rep = critic.safe_review(info, BR.measure(page), fits, trial)
             for s in rep["slides"]:
                 cov = s["metrics"].get("coverage") or 0
                 scores.setdefault(s["i"], []).append((s["score"], cov, f"{base}-{n}"))

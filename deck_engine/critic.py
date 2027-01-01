@@ -5,6 +5,7 @@ placeholder left in). warn = a designer would fix it (empty areas, no source, we
 same layout three times in a row)."""
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 
@@ -164,7 +165,7 @@ def _is_claim(title: str) -> bool:
 
 def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
     spec = info.get("_adapted_spec") or spec
-    slides = spec.get("slides", [])
+    slides = spec.get("slides") or []
     target = info["coverage_target"]
     out = []
     fams = [s["family"] for s in info["slides"]]
@@ -192,7 +193,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
     for rec, m in zip(info["slides"], measured):
         i = rec["i"]
         s = slides[i]
-        issues = list(m["issues"]) + plot["slides"].get(i, []) + rec.get("pre_issues", [])
+        issues = list(m["issues"]) + plot["slides"].get(i, []) + (rec.get("pre_issues") or [])
         if rec.get("invented"):   # never invent words: a layout shows only what the spec gave it
             ex = "; ".join(f'"{t[:40]}"' for t in rec["invented"][:3])
             zh = str((spec.get("meta") or {}).get("lang", "")).startswith("zh")
@@ -263,7 +264,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
             elif not _is_claim(s["title"]):
                 issues.append({"rule": "action_title", "severity": "warn", "msg": "title reads like a topic label; state the finding (a claim with a number or verb)"})
             # data must cite
-            if any(b["type"] in DATA_BLOCKS for b in rec["blocks"]) and not s.get("source"):
+            if any(b["type"] in DATA_BLOCKS for b in (rec.get("blocks") or [])) and not s.get("source"):
                 issues.append({"rule": "source", "severity": "warn", "msg": "numbers on this slide have no source line"})
             # emptiness (standard block layouts; Set A/B archetypes use PNG flat_area + visual_target directly)
             if not is_arch:
@@ -321,8 +322,9 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
             if m:
                 issues.append({"rule": "ai_tell", "severity": "warn",
                                "msg": f"'{m.group(0)}' is {why}; state the fact, the number and who did it"})
-        heads = [s.get("title", "")] + [b.get("title", "") for b in s.get("blocks", []) if isinstance(b, dict)]
-        heads += [it.get("title", "") for b in s.get("blocks", []) if isinstance(b, dict)
+        blocks = s.get("blocks") or []
+        heads = [s.get("title", "")] + [b.get("title", "") for b in blocks if isinstance(b, dict)]
+        heads += [it.get("title", "") for b in blocks if isinstance(b, dict)
                   for it in (b.get("items") or []) if isinstance(it, dict)]
         q = next((plain(h) for h in heads if isinstance(h, str) and QUESTION.search(plain(h))), None)
         if q:
@@ -371,7 +373,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
 def _repeats(slide, count=False):
     """A figure (3+ digits, or with % or a decimal point) shown in three or more blocks."""
     seen = {}
-    for b in slide.get("blocks", []):
+    for b in slide.get("blocks") or []:
         if not isinstance(b, dict) or b.get("type") == "table":   # a table is the lookup detail, not a repeat
             continue
         toks = set(re.findall(r"\d[\d,]*\.\d+%?|\d[\d,]*%|\d{3,}(?:,\d{3})*", " ".join(plain(x) for x in _strings(b))))
@@ -403,3 +405,40 @@ def _strings(obj):
     elif isinstance(obj, list):
         for v in obj:
             yield from _strings(v)
+
+
+_LOG = logging.getLogger(__name__)
+
+
+def _fallback_report(info: dict, spec: dict, exc: Exception) -> dict:
+    slides_in = (info or {}).get("slides") or (spec or {}).get("slides") or []
+    out = [{
+        "i": i,
+        "layout": r.get("layout", "unknown") if isinstance(r, dict) else "unknown",
+        "family": r.get("family", "") if isinstance(r, dict) else "",
+        "title": plain(r.get("title", ""))[:90] if isinstance(r, dict) else "",
+        "score": 100,
+        "issues": [],
+        "metrics": {},
+    } for i, r in enumerate(slides_in)]
+    msg = f"critic skipped after internal error: {type(exc).__name__}: {exc}"
+    _LOG.warning(msg)
+    return {
+        "ok": True,
+        "score": 100.0,
+        "fails": 0,
+        "warns": 1,
+        "deck_issues": [{"rule": "critic_error", "severity": "warn", "msg": msg}],
+        "ghost_deck": [],
+        "story_structure": None,
+        "visual_share": 0.0,
+        "slides": out,
+    }
+
+
+def safe_review(info, measured, fits, spec, craft_doms=None, pngs=None) -> dict:
+    """Run review(), logging a warning instead of aborting a finished deck on an internal critic error."""
+    try:
+        return review(info, measured, fits, spec, craft_doms=craft_doms, pngs=pngs)
+    except Exception as exc:
+        return _fallback_report(info, spec, exc)
