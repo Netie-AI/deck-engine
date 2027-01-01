@@ -287,3 +287,18 @@ def test_fix7_expressive_skips_kb_first_and_poster_routes_cleanly(monkeypatch):
     assert out["spec"]["style"]["pack"] == "editorial"
     block_sys = [sys_txt for need, sys_txt in seen_prompts if need == "blocks"]
     assert block_sys and "Expressive / poster-style presentation" in block_sys[0]
+
+
+def test_fix8_brand_neutral_default_packs_and_huawei_opt_in():
+    """Fix 8: non-Huawei requests draw brand-neutral packs; Huawei dense/detailed plans keep hw-report."""
+    from deck_engine.studio import suite as SU
+
+    assert len(SU.NEUTRAL_PACKS) >= 2
+    neutral_draw = SU.draw(4, seed=42, request="Q2 customer proposal for logistics SaaS")
+    assert len(neutral_draw) == 4
+    assert all(x["style"]["pack"] in SU.NEUTRAL_PACKS for x in neutral_draw)
+    assert all(x["accent"] != SU.RED for x in neutral_draw)
+
+    hw_dense = SU.draw(2, seed=42, request="华为密排详细工作计划汇报")
+    assert hw_dense[0]["style"]["pack"] == "hw-report"
+    assert hw_dense[0]["accent"] == SU.RED

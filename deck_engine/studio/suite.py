@@ -29,7 +29,11 @@ GROUNDS = {"mast": ("天幕", "Curtain"), "side": ("侧岸", "Bank"), "shelf": (
 SCENES = (("review", r"评审|汇报|答辩|述职|经营|复盘|月报|周报|review|report|defen[cs]e|board"), ("technical", r"技术|架构|方案|集群|交付|网络|算力|机房|部署|technical|architecture|cluster|deploy|design"),
           ("customer", r"客户|投标|售前|建议书|合作|customer|bid|proposal|partner|pitch"), ("training", r"培训|课程|学习|新人|讲解|training|course|learn|onboard"),
           ("people", r"团队|文化|员工|活动|年会|感谢|team|culture|event|people"), ("energy", r"绿色|能源|环保|节能|碳|energy|green|carbon|sustain"))
-PACKS = ("huawei-red", "hw-report", "huawei-review", "hw-vivid")
+NEUTRAL_PACKS = ("consult", "report-blue", "mixed-slate")
+HUAWEI_PACKS = ("huawei-red", "hw-report", "huawei-review", "hw-vivid")
+PACKS = (*NEUTRAL_PACKS, *HUAWEI_PACKS)
+HUAWEI_WANT = re.compile(r"hw-report|huawei|华为|红头汇报", re.I)
+DENSE_WANT = re.compile(r"密排|详细|\bdense\b|\bdetailed\b", re.I)
 COVERS = ("page:window", "page:bleed", "page:poster", "split", "wash")
 TITLES = ("rule", "bar", "rail", "number", "kicker", "plain", "band")
 CARDS = ("strip", "filled", "top", "outline", "lift", "halo", "fade", "glass", "none")
@@ -40,7 +44,7 @@ The request tells the occasion, the reader and the mood. Each look answers it in
 "accent": one #RRGGBB, strong enough that white words read on it. Unless the request says otherwise the first look is #C7000B, the house red.
 "ground": what stands behind the content: GROUNDS
 "cover": page:window (a picture with a white sheet reaching into it) | page:bleed (a picture from edge to edge) | page:poster (the title as large as the page) | split | wash
-"pack": huawei-red | hw-report | huawei-review | hw-vivid
+"pack": consult | report-blue | mixed-slate | huawei-red | hw-report | huawei-review | hw-vivid
 "zh", "en": a short name that says how it feels, 2 to 6 Chinese characters, 1 to 3 English words. No company names.
 "scene": what a picture for the cover shows, 6 to 14 English words, no people's names, no words in the picture.
 JSON only: {"looks": [{"zh": "", "en": "", "accent": "#C7000B", "ground": "mast", "cover": "page:window", "pack": "huawei-red", "scene": ""}]}"""
@@ -90,10 +94,18 @@ def draw(n: int = 4, seed: int = 0, request: str = "", avoid: tuple = (), taste:
         return sorted(pool, key=lambda k: -(rng.random() ** (1 / max(.05, w(k)))))
     grounds = deal([g for g in GROUNDS if g != "none"], like)
     others = deal([c for c in COLOURS if c != "red"], lambda c: like(c) * (3 if want & set(COLOURS[c][3].split()) else 1))
-    covers, packs = deal(list(COVERS[:3]), like), deal(list(PACKS), like)
+    wants_hw = bool(HUAWEI_WANT.search(request or ""))
+    wants_dense_hw = wants_hw and bool(DENSE_WANT.search(request or ""))
+    pack_pool = list(HUAWEI_PACKS) if wants_hw else list(NEUTRAL_PACKS)
+    covers, packs = deal(list(COVERS[:3]), like), deal(pack_pool, like)
+    if wants_dense_hw and "hw-report" in packs:
+        packs = ["hw-report", *[p for p in packs if p != "hw-report"]]
     out = []
     for i in range(n * 3):
-        colour = "red" if i % 2 == 0 else others[(i // 2) % len(others)]
+        if wants_hw:
+            colour = "red" if i % 2 == 0 else others[(i // 2) % len(others)]
+        else:
+            colour = others[i % len(others)]
         x = make(colour, grounds[i % len(grounds)], packs[i % len(packs)], covers[i % len(covers)], rng=rng, seed=seed + i)
         if x["id"] not in avoid:
             out.append(x)
