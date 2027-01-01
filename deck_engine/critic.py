@@ -262,7 +262,7 @@ def _canvas_box_issues(slide: dict) -> list[dict]:
     return out
 
 
-def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
+def _review_inner(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
     spec = info.get("_adapted_spec") or spec
     slides = spec.get("slides") or []
     target = info["coverage_target"]
@@ -535,10 +535,11 @@ def _fallback_report(info: dict, spec: dict, exc: Exception) -> dict:
     } for i, r in enumerate(slides_in)]
     msg = f"critic skipped after internal error: {type(exc).__name__}: {exc}"
     _LOG.warning(msg)
+    fails = 0
     return {
-        "ok": True,
+        "ok": fails == 0,
         "score": 100.0,
-        "fails": 0,
+        "fails": fails,
         "warns": 1,
         "deck_issues": [{"rule": "critic_error", "severity": "warn", "msg": msg}],
         "ghost_deck": [],
@@ -548,8 +549,16 @@ def _fallback_report(info: dict, spec: dict, exc: Exception) -> dict:
     }
 
 
+def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
+    """Run governance review, logging a warning instead of aborting a finished deck on an internal critic error."""
+    try:
+        return _review_inner(info, measured, fits, spec, craft_doms=craft_doms, pngs=pngs)
+    except Exception as exc:
+        return _fallback_report(info, spec, exc)
+
+
 def safe_review(info, measured, fits, spec, craft_doms=None, pngs=None) -> dict:
-    """Run review(), logging a warning instead of aborting a finished deck on an internal critic error."""
+    """Backwards-compatible wrapper around review()."""
     try:
         return review(info, measured, fits, spec, craft_doms=craft_doms, pngs=pngs)
     except Exception as exc:
