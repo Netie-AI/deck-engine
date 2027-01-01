@@ -907,6 +907,13 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         t0 = time.time()
         r = lanes.make_book(store, d, p, b, want, log, asked="What the person wants changed" not in told)
         return _file(store, pid, "xlsx", r["xlsx"], r["report"], meta, b["request"], [], t0, log)
+    if b.get("make") == "deck" and not b.get("sample") and not b.get("sample_lib"):
+        pptx_attached = [f for f in (p.get("files") or []) if str(f.get("name") or "").lower().endswith(".pptx")]
+        ref_pptx = next((f for f in pptx_attached if B.FORMAT_NAME.search(str(f.get("name") or ""))), None)
+        if not ref_pptx and len(pptx_attached) == 1 and (b.get("way") == "same" or B.SAME.search(want)):
+            ref_pptx = pptx_attached[0]
+        if ref_pptx:
+            b = {**b, "way": "same", "sample": ref_pptx["id"]}
     if b["way"] == "same" and (b.get("sample") or b.get("sample_lib")):
         if b.get("sample"):
             f = next(f for f in p["files"] if f["id"] == b["sample"])

@@ -196,3 +196,26 @@ def test_fix4_deck_budget_and_plan_only_single_write():
     assert calls == ["pages"]
     assert len(out["pages"]) == 2
     assert all(pg["blocks"] for pg in out["pages"])
+
+
+def test_fix5_attached_reference_pptx_auto_binds_as_sample(tmp_path):
+    """Fix 5: an attached reference .pptx must auto-bind as b['sample'] with way='same'."""
+    from deck_engine.studio.work import brief as B
+
+    files = [
+        {"id": "f1", "name": "client_notes.txt", "head": "Q3 revenue rose 18%"},
+        {"id": "f2", "name": "board_reference.pptx", "head": "Template slide 1"},
+    ]
+    got = B.rules("Create a deck following the attached reference slides from client_notes.txt", files, [], tmp_path)
+    assert got["make"] == "deck"
+    assert got["way"] == "same"
+    assert got["sample"] == "f2"
+
+    # Even without 'reference' in filename, a single attached .pptx with 'use my slides' binds automatically
+    files2 = [
+        {"id": "f1", "name": "notes.txt", "head": "Q3 revenue rose 18%"},
+        {"id": "f3", "name": "navy_deck.pptx", "head": "Cover"},
+    ]
+    got2 = B.rules("Make a deck using this pptx style", files2, [], tmp_path)
+    assert got2["way"] == "same"
+    assert got2["sample"] == "f3"
