@@ -80,3 +80,18 @@ def test_deck_of_recoloured_copies_is_one_template():
     a = [sig(page(NAVY)) for _ in range(3)]
     b = [sig(page(WARM)) for _ in range(3)]
     assert look.distance(a, b) < look.SAME
+
+
+def test_a_photo_wash_is_not_the_same_look_as_a_staircase():
+    photo = Image.new("RGB", (W, H), "#DCE8F2")
+    px = photo.load()
+    for y in range(H):
+        for x in range(W):
+            t = y / H
+            px[x, y] = (int(180 + 50 * t), int(200 + 30 * t), int(220 + 20 * t))
+    stairs = Image.new("RGB", (W, H), "#FFFFFF")
+    d = ImageDraw.Draw(stairs)
+    for i in range(5):
+        d.rectangle([180 + i * 300, 820 - i * 110, 430 + i * 300, 900], fill="#C8102E")
+    dist = look.slide_distance(sig(photo), sig(stairs))
+    assert dist >= 0.10, dist

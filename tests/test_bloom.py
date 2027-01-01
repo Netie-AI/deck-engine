@@ -166,5 +166,4 @@ def test_rendered_pages_are_clean_and_look_different(tmp_path):
     assert not [x for s in res["report"]["slides"] for x in s["issues"] if x["severity"] in ("fail", "warn")]
     sig = [look.slide_signature(p) for p in sorted((tmp_path / "slides").glob("*.png"))]
     d = {(names[i], names[j]): look.slide_distance(sig[i], sig[j]) for i in range(len(sig)) for j in range(i + 1, len(sig))}
-    # look.py reads the photo page (sky) as close to steps and ledge, a staircase and a row of cards: `look-blind` in BUGS.md
-    assert sum(d.values()) / len(d) >= 0.3 and not [k for k, v in d.items() if v < 0.1 and "sky" not in k], sorted(d.items(), key=lambda x: x[1])[:3]
+    assert sum(d.values()) / len(d) >= 0.3 and not [k for k, v in d.items() if v < 0.1], sorted(d.items(), key=lambda x: x[1])[:3]

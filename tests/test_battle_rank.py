@@ -61,6 +61,7 @@ def test_look_distance_can_fail(renders, monkeypatch):
     monkeypatch.setattr(look, "W_LAYOUT", 0.0)
     monkeypatch.setattr(look, "W_COLOUR", 0.0)
     monkeypatch.setattr(look, "W_HASH", 0.0)
+    monkeypatch.setattr(look, "W_SOFT", 0.0)
     assert look.distance(sig["a"], sig["pack"]) == 0.0
 
 

@@ -11,9 +11,12 @@ A slide signature has four parts, all read from pixels:
   moved column, a swapped side or a different cover composition shows;
 - colour: the background and the mean colour of a 4x3 grid, so a different pack or accent shows;
 - hash: a 128 bit difference hash of the grey picture (edges and big shapes), so a different type
-  treatment or card style shows.
-Slide distance = 0.86 struct + 0.08 background class + 0.03 layout + 0.03 colour (the grey hash is kept in the
-signature but no longer counts: it moved with colour and made recoloured copies look varied). Deck distance is the mean over slides, matched by
+  treatment or card style shows;
+- soft: the share of neighbour luminance steps that are a gradient, not a hard edge. A photo sky
+  and a staircase can occupy the same cells; the photo is soft, the stairs are hard.
+Slide distance = 0.80 struct + 0.08 background class + 0.03 layout + 0.03 colour + 0.06 soft
+(the grey hash is kept in the signature but no longer counts: it moved with colour and made recoloured
+copies look varied). Deck distance is the mean over slides, matched by
 position (the cover to the cover, the last page to the last page), so decks of different length compare.
 Two renders of one deck give 0.0; two packs on one story give clearly more than two seeds of one pack.
 Numbers only: nothing here keeps a word or a picture.
@@ -28,7 +31,7 @@ import numpy as np
 from PIL import Image
 
 GX, GY = 16, 9
-W_STRUCT, W_BG, W_LAYOUT, W_COLOUR, W_HASH = 0.86, 0.08, 0.03, 0.03, 0.0
+W_STRUCT, W_BG, W_LAYOUT, W_COLOUR, W_HASH, W_SOFT = 0.80, 0.08, 0.03, 0.03, 0.0, 0.06
 # Distances below this say "the same look" (seeds of one deck that differ only in a swapped side land under it).
 SAME = 0.08
 # Distances above this say "clearly different looks" (a different pack and composition family).
@@ -54,7 +57,17 @@ def slide_signature(png) -> dict:
     bits = (grey[:, 1:] > grey[:, :-1]).ravel()                                           # 128 bits
     return {"layout": np.round(layout, 3).tolist(), "bg": np.round(bg, 3).tolist(),
             "tiles": np.round(tiles, 3).tolist(), "hash": "".join("1" if b else "0" for b in bits),
+            "soft": round(_soft(im), 4),
             **_structure(im)}
+
+
+def _soft(im: Image.Image) -> float:
+    """Share of neighbour steps that are a gradient (photo, wash) rather than a hard edge (bars, cards)."""
+    a = np.asarray(im.convert("RGB").resize((192, 108), Image.BOX), dtype=np.float64) / 255
+    lum = a @ np.array([0.299, 0.587, 0.114])
+    dx, dy = np.abs(np.diff(lum, axis=1)), np.abs(np.diff(lum, axis=0))
+    soft = ((dx > 0.015) & (dx <= 0.12)).mean() + ((dy > 0.015) & (dy <= 0.12)).mean()
+    return float(soft / 2)
 
 
 def _structure(im: Image.Image) -> dict:
@@ -96,7 +109,8 @@ def slide_distance(a: dict, b: dict) -> float:
     hsh = min(1.0, hsh * 2)                                 # two unrelated pictures sit near 0.5, so scale to 0..1
     st = structure_distance(a, b) if "struct" in a and "struct" in b else layout
     bgk = 0.0 if a.get("bgkind", "light") == b.get("bgkind", "light") else 1.0
-    return round(W_STRUCT * st + W_BG * bgk + W_LAYOUT * layout + W_COLOUR * colour + W_HASH * hsh, 4)
+    soft = abs(float(a.get("soft", 0.0)) - float(b.get("soft", 0.0)))
+    return round(W_STRUCT * st + W_BG * bgk + W_LAYOUT * layout + W_COLOUR * colour + W_HASH * hsh + W_SOFT * min(1.0, soft / 0.06), 4)
 
 
 def deck_signature(src) -> list[dict]:
