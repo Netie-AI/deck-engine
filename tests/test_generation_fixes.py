@@ -280,6 +280,8 @@ def test_two_same_size_pngs_are_both_placed(tmp_path):
     assert all(placed), "one uploaded picture was dropped or copied over the other"
     srcs = []
     for s in out["slides"]:
+        if isinstance(s.get("image"), dict) and s["image"].get("src"):
+            srcs.append(s["image"]["src"])
         for b in s.get("blocks") or []:
             if b.get("type") == "image" and b.get("src"):
                 srcs.append(b["src"])
