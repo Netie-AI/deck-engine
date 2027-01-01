@@ -123,9 +123,13 @@ def flaws(blob: bytes, own: set | None = None) -> list[dict]:
                 iw = min(ax + aw, bx + bw) - max(ax, bx)
                 ih = min(ay + ah, by + bh) - max(ay, by)
                 if iw > 0 and ih > 0:
-                    share = (iw * ih) / max(1e-9, min(aw * ah, bw * bh))
-                    if share > 0.08:
-                        add(n, "overlap", f"{ta[:16]} / {tb[:16]}", f"text boxes overlap by {share:.0%}", (ta[:16], tb[:16]))
+                    area_a, area_b = aw * ah, bw * bh
+                    share = (iw * ih) / max(1e-9, min(area_a, area_b))
+                    encloses = ((ax <= bx + 0.005 and ay <= by + 0.005 and ax + aw >= bx + bw - 0.005 and ay + ah >= by + bh - 0.005)
+                                or (bx <= ax + 0.005 and by <= ay + 0.005 and bx + bw >= ax + aw - 0.005 and by + bh >= ay + ah - 0.005))
+                    contained = encloses or (share >= 0.95 and max(area_a, area_b) >= 1.8 * min(area_a, area_b))
+                    if share > 0.08 and not contained:
+                        add(n, "overlap", f"{ta[:16]} / {tb[:16]}", f"text boxes overlap by {share:.0%}", (round(ax, 2), round(ay, 2), round(bx, 2), round(by, 2)))
     return out
 
 

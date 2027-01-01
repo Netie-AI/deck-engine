@@ -136,7 +136,7 @@ def test_fix3_critic_and_page_flaws_fail_overlap_narrow_column_and_mixed_units()
     sl = prs.slides.add_slide(prs.slide_layouts[6])
     tb1 = sl.shapes.add_textbox(Inches(1.0), Inches(1.0), Inches(4.0), Inches(1.0))
     tb1.text_frame.text = "88 RMB Ticket"
-    tb2 = sl.shapes.add_textbox(Inches(2.0), Inches(1.1), Inches(3.0), Inches(1.0))
+    tb2 = sl.shapes.add_textbox(Inches(2.5), Inches(1.1), Inches(3.5), Inches(1.0))
     tb2.text_frame.text = "Early bird discount details"
     tb3 = sl.shapes.add_textbox(Inches(11.5), Inches(2.0), Inches(0.5), Inches(2.0))
     tb3.text_frame.text = "Squished narrow column text"

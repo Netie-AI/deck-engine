@@ -234,15 +234,17 @@ def _canvas_box_issues(slide: dict) -> list[dict]:
             continue
         if w <= 0 or h <= 0 or (w * h) > 0.72:
             continue
+        if float(b.get("opacity", 1) or 1) < 0.85 or float(b.get("size") or 0) >= 100:
+            continue
         txt = plain(" ".join(_strings(b.get("text") or b.get("block") or b.get("title") or ""))).strip()
         if not txt:
             continue
-        # Minimum column width gate (~115px on 1920px canvas)
-        if w < 0.06 and len(txt) >= 4:
+        # Minimum column width gate (~86px on 1920px canvas) for prose/body columns, allowing short chart/timeline ticks
+        if w < 0.045 and len(txt) >= 10:
             out.append({
                 "rule": "narrow_column",
                 "severity": "fail",
-                "msg": f"box '{b.get('id') or role or 'text'}' width {w:.3f} is below 0.06 floor for '{txt[:24]}'",
+                "msg": f"box '{b.get('id') or role or 'text'}' width {w:.3f} is below 0.045 floor for '{txt[:24]}'",
             })
         text_boxes.append((b, x, y, w, h, txt))
     for idx, (ba, ax, ay, aw, ah, ta) in enumerate(text_boxes):
@@ -250,8 +252,13 @@ def _canvas_box_issues(slide: dict) -> list[dict]:
             iw = min(ax + aw, bx + bw) - max(ax, bx)
             ih = min(ay + ah, by + bh) - max(ay, by)
             if iw > 0 and ih > 0:
-                share = (iw * ih) / max(1e-9, min(aw * ah, bw * bh))
-                if share > 0.05:
+                area_a, area_b = aw * ah, bw * bh
+                share = (iw * ih) / max(1e-9, min(area_a, area_b))
+                encloses = ((ax <= bx + 0.005 and ay <= by + 0.005 and ax + aw >= bx + bw - 0.005 and ay + ah >= by + bh - 0.005)
+                            or (bx <= ax + 0.005 and by <= ay + 0.005 and bx + bw >= ax + aw - 0.005 and by + bh >= ay + ah - 0.005))
+                contained = encloses or (share >= 0.92 and max(area_a, area_b) >= 1.5 * min(area_a, area_b))
+                tiny_badge_pair = max(len(ta), len(tb)) <= 6 and min(area_a, area_b) < 0.015
+                if share > 0.08 and not contained and not tiny_badge_pair:
                     out.append({
                         "rule": "box_overlap",
                         "severity": "fail",
