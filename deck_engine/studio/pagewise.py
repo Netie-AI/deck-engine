@@ -595,7 +595,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         made = []
         for i, p in enumerate(todo):
             mine = [had[h] for h in p.get("facts") or [] if h in had] or facts[:8]
-            f_items = [{"title": str(f.get("text") or "")[:36], "text": str(f.get("text") or "")[:140]} for f in mine[:4] if str(f.get("text") or "").strip()]
+            f_items = [{"text": str(f.get("text") or "")[:140]} for f in mine[:4] if str(f.get("text") or "").strip()]
             made.append({
                 "title": _plain_title(str(p.get("title") or ""), request),
                 "subtitle": str(p.get("point") or ""),
@@ -869,7 +869,14 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
             def mend(i):
                 room = _budgets(i + first, bspec, brep, lang)
                 wrong = [f"{x.get('rule')}: {x.get('msg')}" for x in bbad.get(i, [])][:6] + room[:12]
-                return repair(cand[i], wrong) if wrong else cand[i]
+                if not wrong:
+                    return cand[i]
+                try:
+                    return repair(cand[i], wrong)
+                except RuntimeError as e:
+                    if type(e).__name__ != "BudgetExceeded":
+                        raise
+                    return cand[i]
             for i, new in zip(todo, deck_like.together(mend, todo)):
                 cand[i] = new
         try:

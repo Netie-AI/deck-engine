@@ -309,7 +309,13 @@ def write(name: str | dict, facts: str, ask, sets: dict | None = None, brief: st
     for _ in range(rounds):
         if not best[1]:
             break
-        got = ask(system, f"Your page:\n{json.dumps(got, ensure_ascii=False)}\n\nWrong, change only this:\n- " + "\n- ".join(best[1][:12]) + f"\n\nForm:\n{empty}\n\nFacts:\n{facts}") or got
+        try:
+            got = ask(system, f"Your page:\n{json.dumps(got, ensure_ascii=False)}\n\nWrong, change only this:\n- " + "\n- ".join(best[1][:12]) + f"\n\nForm:\n{empty}\n\nFacts:\n{facts}") or got
+        except RuntimeError as e:
+            # Keep the first filled answer when there is no budget left for a correction.
+            if type(e).__name__ != "BudgetExceeded":
+                raise
+            break
         now = check(name, got, sets, brief)
         if len(now[1]) < len(best[1]):
             best = now

@@ -494,3 +494,188 @@ def test_plan_only_stub_is_replaced_with_full_facts():
     assert facts[0]["text"] in str(out[0]["blocks"])
     assert out[0]["message"]
     assert out[1]["blocks"][0]["items"][0]["title"] == "Pick path"
+
+
+def test_lift_page_does_not_title_a_card_with_a_cut_copy_of_its_sentence():
+    from deck_engine.studio import dense_mode
+    from deck_engine.critic import _truncated_repeat
+
+    slide = {
+        "layout": "stack",
+        "title": "进展",
+        "blocks": [{"type": "diagram", "diagram": "mindmap", "center": "计划", "branches": [{"label": "点检", "items": ["每周"]}]}],
+    }
+    notes = "\n".join(
+        f"液压点检改成每周一次，张示例负责，3 月 {i} 日前完成规程并记录泄漏点。"
+        for i in range(1, 16)
+    )
+    lifted = dense_mode.lift_page(slide, notes, "zh")
+    bad = []
+    for b in lifted.get("blocks") or []:
+        for it in b.get("items") or []:
+            if isinstance(it, dict) and _truncated_repeat(it.get("title") or "", it.get("text") or ""):
+                bad.append(it)
+    assert not bad, bad
+    assert not dense_mode.below_floor(lifted, "zh")
+
+
+def test_fit_dense_uses_compact_prose_when_lifted_cards_overflow(monkeypatch):
+    from deck_engine.studio import dense_mode
+    from deck_engine.studio.work import front as FR
+
+    kpi = {"type": "kpis", "items": [{"label": "订单", "value": "1240"}]}
+    canvas = {"layout": "canvas", "title": "画布", "boxes": [{"text": "画布"}], "blocks": [kpi]}
+    spec = {"style": {"pack": "minimal-light", "density": "dense"}, "slides": [
+        {"layout": "cover", "title": "季度汇报"},
+        {"layout": "panels", "title": "进展", "blocks": [kpi]},
+        canvas,
+    ]}
+    notes = chr(10).join(
+        f"- {i}. 仓库{i}已经完成上线验收，张示例负责记录现场复核结果，差错率和单件成本都保持稳定。"
+        for i in range(1, 25)
+    ) + chr(10) + "区域 | 数字 | 不应出现的表格原行"
+
+    def overflows(slide, style=None):
+        if slide.get("layout") == "cover":
+            return False
+        # Both canvas and the original dense lift overflow; only prose fallback on a normal page fits.
+        return slide.get("layout") == "canvas" or any(
+            b.get("type") == "cards" for b in slide.get("blocks") or []
+        )
+
+    monkeypatch.setattr(FR, "_page_overflows", overflows)
+    monkeypatch.setattr(FR, "settle_spec", lambda sp, originals=None: sp)
+    out = FR.fit_dense(spec, notes, "zh")
+    assert len(out["slides"]) == 3
+    body = out["slides"][1]
+    assert not dense_mode.below_floor(body, "zh")
+    assert body["blocks"][0] == kpi
+    added = body["blocks"][1]
+    assert added["type"] == "text"
+    assert "张示例负责" in added["text"]
+    assert "|" not in added["text"] and "不应出现" not in str(out)
+    assert "- 1." not in added["text"]
+    assert out["slides"][2] == canvas
+
+    monkeypatch.setattr(FR, "_page_overflows", lambda slide, style=None: slide.get("layout") != "cover" and len(slide.get("blocks") or []) > 1)
+    unchanged = FR.fit_dense({"slides": [spec["slides"][0], spec["slides"][1]]}, notes, "zh")
+    assert unchanged["slides"][1] == spec["slides"][1]
+
+
+def test_lift_page_digit_leading_lines_have_no_repeated_titles():
+    from deck_engine.studio import dense_mode
+
+    slide = {"layout": "stack", "title": "进展", "blocks": []}
+    notes = chr(10).join(f"{i}月开始执行新的仓储验收规程，现场人员逐项记录结果。" for i in range(1, 5))
+    lifted = dense_mode.lift_page(slide, notes, "zh")
+    cards = [it for b in lifted["blocks"] if b.get("type") == "cards" for it in b["items"]]
+    assert len(cards) == 4
+    assert all(set(it) == {"text"} for it in cards)
+
+
+def test_fitted_pages_keep_a_dense_continuation_slide():
+    from deck_engine.studio.work import desk
+
+    pages = [
+        {"title": "货损率", "blocks": [{"type": "table", "rows": []}, {"type": "diagram"}], "k": 1},
+        {"title": "客户数", "blocks": [{"type": "kpis", "items": []}], "k": 2},
+    ]
+    spec = {"slides": [
+        {"layout": "cover", "title": "封面"},
+        {"layout": "agenda", "title": "目录"},
+        {"layout": "stack", "title": "货损率", "blocks": [{"type": "table", "rows": []}]},
+        {"layout": "columns", "title": "货损率（续）", "blocks": [{"type": "diagram"}]},
+        {"layout": "columns", "title": "客户数", "blocks": [{"type": "kpis", "items": []}]},
+    ]}
+    got = desk._fitted_pages(pages, spec)
+    assert [p["title"] for p in got] == ["货损率", "货损率（续）", "客户数"]
+    assert got[0]["own"]["layout"] == "stack"
+    assert got[1]["own"]["layout"] == "columns"
+    assert got[1]["blocks"] == [{"type": "diagram"}]
+
+
+def test_restyle_refits_a_saved_stack_page_that_already_overflows():
+    import json
+    from deck_engine.studio.work import desk
+
+    page = json.loads('{"title": "货损率0.42%，2025年0.71%", "subtitle": "虚构示例", "message": "-货损率0.42%，2025年0.71%", "blocks": [{"type": "table", "columns": [{"width": 0.8, "key": "c0", "label": "事项"}, {"width": 2.2, "key": "c1", "label": "数字"}, {"width": 1, "key": "c2", "label": "目标"}, {"width": 1.3, "key": "c3", "label": "说明"}, {"width": 1.8, "key": "c4", "label": "列5"}], "rows": [{"c0": "准时交付率94.2%", "c1": 94.2, "c2": 89.5, "c3": "准时交付率", "c4": ""}, {"c0": "货损率0.42%", "c1": 0.42, "c2": 0.71, "c3": "货损率", "c4": ""}, {"c0": "单票运输成本386元", "c1": 386, "c2": 412, "c3": "单票运输成本", "c4": ""}], "title": "货损率0.42%，2025年0.71%"}, {"type": "diagram", "diagram": "tree", "weight": 1.15, "title": "货损率0.42%，2025年0.71%", "root": {"label": "冷库利用率", "sub": "二、", "children": [{"label": "到货晚点|", "sub": "温控超标|52|28%", "children": [{"label": "装卸破损|", "sub": "智能调度平台"}, {"label": "区域经营例会：每周看时效、每月看毛利、每季看客户", "sub": "冷藏车640辆"}]}, {"label": "营业收入", "sub": "毛利率21.4%", "children": [{"label": "准时交付率", "sub": "货损率0.42%"}, {"label": "单票运输成本", "sub": "客户数1,260家"}]}, {"label": "冷库利用率", "sub": "二、", "accent": true, "children": [{"label": "到货晚点|71|38%", "sub": "温控超标|52|28%"}, {"label": "装卸破损|33|18%", "sub": "从17%降到11%", "accent": true}, {"label": "区域经营例会：每周看时效", "sub": "冷藏车640辆", "accent": true}]}, {"label": "营业收入", "sub": "毛利率21.4%", "children": [{"label": "准时交付率", "sub": "货损率0.42%"}]}, {"label": "单票运输成本", "sub": "客户数1,260家", "children": [{"label": "冷库利用率", "sub": "二、"}, {"label": "到货晚点|", "sub": "温控超标|52|28%"}]}]}}], "takeaway": "-单票运输成本386元，2025年412元", "notes": "", "chapter": "风险", "facts": ["H7", "H8"], "k": 971, "how": "", "text_scale": 1.02, "own": {"kicker": "风险", "layout": "stack"}, "front": {"id": "0e86c31bab", "kind": "form"}}')
+    g = {"style": json.loads('{"pack": "minimal-light", "stage": "mast", "cover": "page:bleed", "title_style": "bar", "card": "outline", "msg_style": "line", "bg_tone": "warm", "callout_style": "note", "chart_style": "", "brand": {"accent": "#37424F"}, "suite": {"zh": "石墨灰 · 天幕", "en": "Slate, curtain"}, "density": "dense"}'), "lang": "zh", "source": "资料来源：冷链季报", "seed": 968,
+         "plan": {"title": "做一份密排汇报", "subtitle": "虚构示例", "meta": [{"label": "单位", "value": "示例"}]}}
+    assert desk._bad_slides(desk._rebuilt([page], g))
+    got = desk._refit_pages([page], g)
+    assert got
+    assert not desk._bad_slides(desk._rebuilt(got, g))
+
+def test_dense_forms_visit_every_page_before_retrying(monkeypatch):
+    from deck_engine.studio.work import desk, front
+
+    pages = [{"title": f"青禾图书馆第{i + 1}馆", "message": "青禾图书馆每周开放阅览室。",
+              "blocks": [{"type": "text", "text": "青禾图书馆每周开放阅览室。"}], "k": i + 1} for i in range(3)]
+    forms = [{"id": f"form-{i}", "slide": {"layout": "stack", "blocks": []}} for i in range(6)]
+    calls = []
+
+    def fake_write(f, notes, ask, **k):
+        title = k["brief"]
+        if len(calls) >= 3:
+            raise desk.BudgetExceeded("invented budget exhausted")
+        calls.append((title, f["id"], k["rounds"]))
+        text = "码头吊车正在维修。" if "第3馆" not in title else "青禾图书馆每周开放阅览室，借阅记录保持稳定。"
+        return {"layout": "stack", "title": title, "blocks": [{"type": "text", "text": text}]}, []
+
+    monkeypatch.setenv("DECK_STUDIO_PARALLEL", "1")
+    monkeypatch.setattr(front.formbank, "write", fake_write)
+    monkeypatch.setattr(front.formbank, "pick", lambda *a, **k: forms)
+    monkeypatch.setattr(front.formbank, "fits", lambda *a, **k: True)
+    monkeypatch.setattr(front, "bank", lambda: forms)
+    monkeypatch.setattr(front, "_page_overflows", lambda *a, **k: False)
+    out, info = front.dress_written(pages, "青禾图书馆每周开放阅览室。", lambda *a, **k: {}, 7, "zh",
+                                    style={"density": "dense"})
+    assert [c[0] for c in calls] == [p["title"] for p in pages]
+    assert info["fills"] and (out[2].get("front") or {}).get("kind") == "form"
+    assert info["fallbacks"] == [0, 1]
+
+
+def test_dense_form_moves_to_a_fitting_layout_without_another_call(monkeypatch):
+    from deck_engine.studio.work import front
+
+    text = "青禾图书馆每周开放阅览室，借阅记录保持稳定。"
+    page = {"title": "青禾图书馆", "message": text, "blocks": [{"type": "text", "text": text}], "k": 1}
+    blocks = [{"type": "text", "text": text}, {"type": "cards", "items": [{"text": text}]}]
+    form = {"id": "library-form", "slide": {"layout": "dashboard", "blocks": []}}
+    calls = []
+
+    def fake_write(f, notes, ask, **k):
+        calls.append(f["id"])
+        return {"layout": "dashboard", "title": page["title"], "blocks": blocks}, []
+
+    monkeypatch.setattr(front.formbank, "write", fake_write)
+    monkeypatch.setattr(front.formbank, "pick", lambda *a, **k: [form])
+    monkeypatch.setattr(front.formbank, "fits", lambda *a, **k: True)
+    monkeypatch.setattr(front, "bank", lambda: [form])
+    monkeypatch.setattr(front, "fit_fill", lambda slide, style=None: slide)
+    monkeypatch.setattr(front, "_page_overflows", lambda slide, style=None: slide.get("layout") == "dashboard")
+    out, info = front.dress_written([page], text, lambda *a, **k: {}, 7, "zh", style={"density": "dense"})
+    assert info["fills"] == ["library-form"] and calls == ["library-form"]
+    assert out[0]["own"]["layout"] != "dashboard" and out[0]["blocks"] == blocks
+
+    monkeypatch.setattr(front, "_page_overflows", lambda slide, style=None: True)
+    out, info = front.dress_written([page], text, lambda *a, **k: {}, 7, "zh", style={"density": "dense"})
+    assert not info["fills"] and out[0]["blocks"] == page["blocks"]
+
+
+def test_form_keeps_first_answer_when_correction_reaches_budget(monkeypatch):
+    from deck_engine.studio import authored
+    from deck_engine.studio.work import desk
+
+    form = {"layout": "stack", "title": "青禾图书馆", "blocks": [{"type": "text", "text": "每周开放阅览室。"}]}
+    calls = []
+
+    def ask(system, prompt):
+        calls.append(prompt)
+        if len(calls) > 1:
+            raise desk.BudgetExceeded("invented budget exhausted")
+        return form
+
+    monkeypatch.setattr(authored, "check", lambda *a, **k: (dict(form), ["blocks[0].text: too long"]))
+    slide, bad = authored.write(form, "每周开放阅览室。", ask, rounds=1)
+    assert slide == form and bad and len(calls) == 2

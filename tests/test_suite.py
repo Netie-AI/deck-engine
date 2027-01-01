@@ -65,8 +65,14 @@ def test_the_same_seed_deals_the_same_designs_and_red_leads():
     assert a == b and a != SU.draw(4, 8, "客户技术方案")
     for seed in range(40):
         got = SU.draw(4, seed, "周报")
-        assert got[0]["accent"] == SU.RED and len({x["ground"] for x in got}) == 4 and len({x["accent"] for x in got}) >= 3
+        # A weekly report that does not ask for Huawei stays brand-neutral: house red does not lead.
+        assert got[0]["accent"] != SU.RED and len({x["ground"] for x in got}) == 4 and len({x["accent"] for x in got}) >= 3
+        assert all(x["style"]["pack"] in SU.NEUTRAL_PACKS for x in got)
         assert not [w for x in got for w in SU.check(x["style"])]
+    for seed in range(8):
+        hw = SU.draw(4, seed, "华为周报")
+        assert hw[0]["accent"] == SU.RED
+        assert not [w for x in hw for w in SU.check(x["style"])]
     assert len({x["id"] for s in range(200) for x in SU.draw(4, s)}) > 120
 
 

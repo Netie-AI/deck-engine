@@ -1112,6 +1112,7 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
     extra.sort(key=lambda f: hashlib.sha256(f"{seed}:{f['id']}".encode()).hexdigest())
     forms = [*forms, *extra[:6]]
     write_ask = _flex(ask)
+    dense = (style or {}).get("density") == "dense"
     tongue = "Simplified Chinese" if lang == "zh" else "English"
 
     def reject_why(p, slide):
@@ -1142,6 +1143,14 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
         if why:
             return None, why
         fitted = fit_fill(slide, style)
+        if dense and not page_fits(fitted, p, style, render=True) and slide.get("blocks") and not _held_form(slide):
+            # The filled template is valid; give its blocks another layout before spending another model call.
+            layouts = ("columns", "grid", "stack", "split", "auto")
+            bases = [slide] + ([fitted] if fitted != slide else [])
+            found = next((trial for base in bases for layout in layouts if layout != slide.get("layout")
+                          for trial in [{**base, "layout": layout}] if page_fits(trial, p, style, render=True)), None)
+            if found is not None:
+                fitted = found
         if not page_fits(fitted, p, style, render=True):
             return None, "overflow"
         own = {"kicker": p.get("chapter") or "", **{k: v for k, v in fitted.items() if k not in ("title", "subtitle", "message", "blocks", "source")}}
@@ -1152,9 +1161,9 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
             q["blocks"] = p.get("blocks") or [{"type": "text", "text": q["title"] or "按资料推进"}]
         return q, ""
 
-    def try_form(p, f, i):
+    def try_form(p, f, i, rounds=1):
         try:
-            slide, _bad = formbank.write(f, page_notes(p, notes), write_ask, brief=str(p.get("title") or ""), lang=tongue, find=find, got=got, seed=seed + i, rounds=1)
+            slide, _bad = formbank.write(f, page_notes(p, notes), write_ask, brief=str(p.get("title") or ""), lang=tongue, find=find, got=got, seed=seed + i, rounds=rounds)
         except Exception as e:
             log(f"版式库这一页没有填上：{f['id']} {type(e).__name__}")
             return None, "write"
@@ -1174,7 +1183,7 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
         extra.sort(key=lambda f: hashlib.sha256(f"{seed}:{f['id']}".encode()).hexdigest())
         return [*picked, *extra[:6]] or forms
 
-    def fill(job):
+    def fill(job, phase="all"):
         i, p, prev_lay, first, panels_n = job
         mine = page_forms(p)
         rest = [f for f in mine if not first or f["id"] != first["id"]]
@@ -1184,12 +1193,14 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
         for f in order:
             if _layout_of(f) == "panels" and panels_n >= 2 and (not first or f["id"] != first["id"]):
                 continue
-            q, why = try_form(p, f, i)
             tried += 1
+            if phase == "retry" and tried == 1:
+                continue
+            q, why = try_form(p, f, i, rounds=0 if phase == "first" else 1)
             if q:
                 return i, q, f
             log(f"版式库这一页不合，换下一页：{f['id']} {why or 'reject'}")
-            if tried >= 8:
+            if phase == "first" or tried >= 8:
                 break
         return i, dict(p), None
 
@@ -1212,7 +1223,16 @@ def dress_written(pages: list[dict], notes: str, ask, seed: int, lang: str, find
             panels_n += prev == "panels"
         assigned.append((i, p, prev if pick else "", pick, panels_n - (1 if pick and prev == "panels" else 0)))
 
-    filled = together(fill, assigned)
+    if dense and len(assigned) > 1:
+        # Give every dense page one attempt before an early page spends the remaining calls on retries.
+        filled = together(lambda job: fill(job, "first"), assigned)
+        failed = {i for i, _, f in filled if not f}
+        retry = [job for job in assigned if job[0] in failed]
+        if retry:
+            second = {r[0]: r for r in together(lambda job: fill(job, "retry"), retry)}
+            filled = [second.get(r[0], r) for r in filled]
+    else:
+        filled = together(fill, assigned)
     by_i = {i: (q, f) for i, q, f in filled}
     used_ids = set()
     out, fills, fallbacks = [], [], []
@@ -1521,23 +1541,114 @@ def _split_dense_slide(slide: dict, lang: str) -> list[dict]:
 
 
 
+def _drop_repeated_titles(b):
+    """Drop a lifted card title that is a cut-off copy of the sentence under it."""
+    from deck_engine.critic import _truncated_repeat
+    if not isinstance(b, dict) or not isinstance(b.get("items"), list):
+        return b
+    return {**b, "items": [
+        {k: v for k, v in it.items() if k != "title"}
+        if isinstance(it, dict) and _truncated_repeat(it.get("title") or "", it.get("text") or "") else it
+        for it in b["items"]
+    ]}
+
+
 def _shorten_repeated_card_titles(slide: dict) -> dict:
-    """A lifted card title must not be a cut-off copy of the sentence under it."""
-    blocks = []
-    for b in slide.get("blocks") or []:
-        if not isinstance(b, dict) or not isinstance(b.get("items"), list):
-            blocks.append(b)
+    return {**slide, "blocks": [_drop_repeated_titles(b) for b in slide.get("blocks") or []]}
+
+
+def drop_truncated_card_titles(spec: dict) -> dict:
+    """A card title that is only a cut-off copy of the text under it is removed. The sentence stays."""
+    fix_block = _drop_repeated_titles
+
+    slides = []
+    for s in spec.get("slides") or []:
+        s = dict(s)
+        if s.get("blocks"):
+            s["blocks"] = [fix_block(b) for b in s["blocks"]]
+        if s.get("boxes"):
+            boxes = []
+            for box in s["boxes"]:
+                if isinstance(box, dict) and isinstance(box.get("block"), dict):
+                    box = {**box, "block": fix_block(box["block"])}
+                boxes.append(box)
+            s["boxes"] = boxes
+        slides.append(s)
+    return {**spec, "slides": slides}
+
+
+def slide_fails(slide: dict, style: dict | None = None) -> bool:
+    """Checks on this slide alone. A cover in front of it can hide a KPI overflow that the full deck still fails."""
+    from deck_engine import engine
+    spec = {"kind": "deck", "meta": {"title": "t", "lang": "zh"}, "style": dict(style or {}), "slides": [slide]}
+    try:
+        rep = engine.preview(spec, shots=[])["report"]
+    except Exception:
+        return False
+    return any(x.get("severity") == "fail" for sl in rep.get("slides") or [] for x in sl.get("issues") or [])
+
+
+def fit_kpi_tiles(spec: dict) -> dict:
+    """KPI tiles that overflow their card move to a layout that gives the tile room. Icons and figures stay."""
+    style = spec.get("style") or {}
+    slides = []
+    for s in spec.get("slides") or []:
+        s = dict(s)
+        has_kpi = any(isinstance(b, dict) and b.get("type") == "kpis" for b in s.get("blocks") or [])
+        if has_kpi and s.get("layout") not in ("cover", "agenda", "section", "closing", "canvas") and slide_fails(s, style):
+            for cand in ("columns", "grid", "stack", "panels", "auto"):
+                trial = {**s, "layout": cand}
+                if cand != s.get("layout") and not slide_fails(trial, style):
+                    s = trial
+                    break
+        slides.append(s)
+    return {**spec, "slides": slides}
+
+
+def _compact_dense_text(slide: dict, notes: str, lang: str, style: dict, used: set[str], previous: str | None = None) -> dict | None:
+    """Bring a thin page to the floor with one prose block when separate lifted cards overflow."""
+    from .. import dense_mode
+
+    def norm(text: str) -> str:
+        return re.sub(r"[\W_]+", "", text)
+
+    base = _shorten_repeated_card_titles(slide)
+    existing = norm(json.dumps(base, ensure_ascii=False))
+    keys = dense_mode._page_keys(base)
+    bits = dense_mode._plain_notes(notes)
+    ranked = sorted(bits, key=lambda ln: (norm(ln) in used, -sum(1 for k in keys if k in ln)))
+    extra: list[str] = []
+    chosen: list[str] = []
+    zh = str(lang or "").startswith("zh")
+    sep = "。" if zh else ". "
+    cand = None
+    for raw in ranked:
+        ln = re.sub(r"^(?:[-*•]\s+|\d+[.、]\s+)", "", raw).strip()
+        n = norm(ln)
+        if not n or n in existing or ln in extra:
             continue
-        items = []
-        for it in b["items"]:
-            if isinstance(it, dict):
-                title = str(it.get("title") or "")
-                text = str(it.get("text") or "")
-                if len(title) >= 8 and text.startswith(title) and len(text) > len(title) + 3:
-                    it = {**it, "title": title[:6]}
-            items.append(it)
-        blocks.append({**b, "items": items})
-    return {**slide, "blocks": blocks}
+        extra.append(ln)
+        chosen.append(norm(raw))
+        body = sep.join(extra) + ("。" if zh else ".")
+        trial = {**base, "blocks": [*(base.get("blocks") or []), {"type": "text", "text": body}]}
+        if not dense_mode.below_floor(trial, lang):
+            cand = trial
+            break
+    if cand is None:
+        return None
+    current = cand.get("layout") or "auto"
+    layouts = [current]
+    if not _held_form(cand):
+        layouts += [x for x in ("columns", "grid", "stack", "split", "auto") if x != current]
+        # Prefer a layout different from the preceding page when the current one repeats it.
+        if previous and current == previous:
+            layouts = layouts[1:] + layouts[:1]
+    for layout in layouts:
+        trial = {**cand, "layout": layout}
+        if not _page_overflows(trial, style):
+            used.update(chosen)
+            return trial
+    return None
 
 
 def fit_dense(spec: dict, notes: str = "", lang: str = "zh") -> dict:
@@ -1570,12 +1681,17 @@ def fit_dense(spec: dict, notes: str = "", lang: str = "zh") -> dict:
         out_slides.append(s)
     clean_notes = "\n".join(ln for ln in (notes or "").splitlines() if "|" not in ln)
     lifted_slides = []
+    used: set[str] = set()
     for s in out_slides:
         if s.get("layout") not in dense_mode.NOT_CONTENT and dense_mode.below_floor(s, lang):
-            lifted = dense_mode.lift_page(s, clean_notes, lang)
-            lifted = _shorten_repeated_card_titles(lifted)
+            lifted = _shorten_repeated_card_titles(dense_mode.lift_page(s, clean_notes, lang))
             if not _page_overflows(lifted, style):
                 s = lifted
+            else:
+                previous = lifted_slides[-1].get("layout") if lifted_slides else None
+                compact = _compact_dense_text(s, clean_notes, lang, style, used, previous)
+                if compact is not None:
+                    s = compact
         lifted_slides.append(s)
     return settle_spec({**spec, "slides": lifted_slides})
 

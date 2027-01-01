@@ -57,8 +57,8 @@ def fill_plan_stubs(pages: list[dict], facts: list[dict]) -> tuple[list[dict], b
             texts = [str(pg.get("title") or "").strip()]
         items = []
         for text in texts[:6]:
-            label = text[:6].strip(" ，,。.;；:：")
-            items.append({"title": label, "text": text})
+            # Do not label a stub card with a cut-off copy of its own sentence.
+            items.append({"text": text})
         out.append({
             **pg,
             "message": texts[0],
@@ -93,8 +93,11 @@ class DeckBudget:
         return len(self.record) >= self.max_calls or (time.time() - self.t0) >= self.max_seconds
 
     def check(self, need: str = "") -> None:
-        if len(self.record) >= self.max_calls:
-            raise BudgetExceeded(f"deck call budget reached ({len(self.record)}/{self.max_calls}) before {need or 'call'}")
+        # Keep some calls for form fills. Page writing and repairs otherwise spend all 20,
+        # and a seed whose first forms overflow then leaves every page without a template form.
+        cap = self.max_calls if need == "layout" else max(1, self.max_calls - 6)
+        if len(self.record) >= cap:
+            raise BudgetExceeded(f"deck call budget reached ({len(self.record)}/{cap}) before {need or 'call'}")
         elapsed = time.time() - self.t0
         if elapsed >= self.max_seconds:
             raise BudgetExceeded(f"deck time budget reached ({elapsed:.1f}s/{self.max_seconds:.0f}s) before {need or 'call'}")
@@ -1085,11 +1088,14 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
                 rid = _better(store, pid, rid, facts, lines, ask_b, record, log, render)
             except BudgetExceeded as e:
                 log(f"预算上限，跳过二次润色：{e}")
-            if budget.remaining_calls() >= 2 and budget.remaining_seconds() >= 20:
-                try:
-                    suites(store, pid, rid, log, render, ask=ask_b)
-                except BudgetExceeded as e:
-                    log(f"预算上限，跳过额外风格变体：{e}")
+        if not like:
+            # Suite offers are local renders. A spent model budget must not hide the other designs.
+            use_ask = ask_b if budget.remaining_calls() >= 1 and budget.remaining_seconds() >= 20 else None
+            try:
+                suites(store, pid, rid, log, render, ask=use_ask)
+            except BudgetExceeded as e:
+                log(f"预算上限，跳过额外风格变体：{e}")
+                suites(store, pid, rid, log, render, ask=None)
         return rid
     if b["make"] == "sheet":
         from . import workbook
@@ -1315,30 +1321,53 @@ def pptx(rd: Path, render=None) -> Path:
     return f
 
 
+def _as_drawn(p: dict, s: dict) -> dict:
+    """One saved page that rebuilds as the slide that was drawn."""
+    skip = {"title", "subtitle", "message", "blocks", "source", "notes"}
+    own = {**(p.get("own") or {}), **{k: copy.deepcopy(v) for k, v in s.items() if k not in skip}}
+    blocks = copy.deepcopy(s.get("blocks") or p.get("blocks") or [])
+    old = p.get("blocks") or []
+    for i, b in enumerate(blocks):
+        if i < len(old) and old[i].get("facts") and not b.get("facts"):
+            b["facts"] = copy.deepcopy(old[i]["facts"])
+    return {**p, "title": s.get("title") or p.get("title") or "", "subtitle": s.get("subtitle") or p.get("subtitle") or "",
+            "message": s.get("message") or p.get("message") or "", "blocks": blocks, "own": own}
+
+
+def _cont(title: str) -> bool:
+    t = str(title or "")
+    return t.endswith("（续）") or t.endswith(" (cont.)")
+
+
 def _fitted_pages(pages: list[dict], spec: dict) -> list[dict]:
-    """Keep the pages that were drawn. A later design rebuilds from pages.json, so an unfit table must not come back."""
+    """Keep the pages that were drawn. A later design rebuilds from pages.json, so an unfit table must not come back.
+    A dense split adds a continuation slide; those drawn slides are kept too, or the unsplit page comes back and overflows."""
     slides = list((spec or {}).get("slides") or [])
     start = 1 if slides else 0
     if len(slides) > 1 and slides[1].get("layout") == "agenda":
         start = 2
     body = slides[start:]
-    if not pages or len(body) != len(pages):
+    if not pages or len(body) < len(pages):
         return pages
-    skip = {"title", "subtitle", "message", "blocks", "source", "notes"}
+    if len(body) > len(pages):
+        out, i = [], 0
+        for p in pages:
+            if i >= len(body):
+                return pages
+            group = [body[i]]
+            i += 1
+            while i < len(body) and _cont(body[i].get("title")):
+                group.append(body[i])
+                i += 1
+            out.extend(_as_drawn(p, s) for s in group)
+        return out if i == len(body) and len(out) == len(body) else pages
     out = []
     for p, s in zip(pages, body):
-        if (p.get("blocks") or []) == (s.get("blocks") or []):
+        drawn = pagewise.slide(p, p.get("k") or 0, (spec or {}).get("meta", {}).get("source") or "")
+        if (p.get("blocks") or []) == (s.get("blocks") or []) and drawn.get("layout") == s.get("layout"):
             out.append(p)
             continue
-        own = {**(p.get("own") or {}), **{k: copy.deepcopy(v) for k, v in s.items() if k not in skip}}
-        blocks = copy.deepcopy(s.get("blocks") or p.get("blocks") or [])
-        old = p.get("blocks") or []
-        for i, b in enumerate(blocks):
-            if i < len(old) and old[i].get("facts") and not b.get("facts"):
-                b["facts"] = copy.deepcopy(old[i]["facts"])
-        out.append({**p, "title": s.get("title") or p.get("title") or "", "subtitle": s.get("subtitle") or p.get("subtitle") or "",
-                    "message": s.get("message") or p.get("message") or "",
-                    "blocks": blocks, "own": own})
+        out.append(_as_drawn(p, s))
     return out
 
 
@@ -1346,6 +1375,10 @@ def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, r
     """Draws the pages and keeps everything needed to change them later without reading the papers again.
     only: the pages (from 1) that differ from the parent; the pictures of the others are taken over and the file follows."""
     log("画出来")
+    if r.get("spec"):
+        from . import front as FR
+        r["spec"] = FR.fit_kpi_tiles(r["spec"])
+        r["spec"] = FR.drop_truncated_card_titles(r["spec"])
     if r.get("pages") and r.get("spec"):
         r["pages"] = _fitted_pages(r["pages"], r["spec"])
     n, was = len(r["spec"]["slides"]), _dir(store, "projects", pid) / "runs" / (meta.get("parent") or "-")
@@ -1671,6 +1704,96 @@ def _again(store: Path, pid: str, rid: str, pages: list[dict], g: dict, r: dict,
     return rid2
 
 
+def _rebuilt(pages: list[dict], g: dict) -> dict:
+    body = [{**p, "stage": None} for p in pages if p.get("blocks")]
+    return pagewise.build_spec(body, g["plan"], g["lang"], g.get("style"), g["seed"], g.get("source") or "")
+
+
+def _bad_slides(spec: dict) -> set[int]:
+    try:
+        rep = engine.preview(spec, shots=[])["report"]
+    except Exception:
+        return set()
+    return {int(sl.get("i") or 0) for sl in rep.get("slides") or [] if any(x.get("severity") == "fail" for x in sl.get("issues") or [])}
+
+
+def _body_start(spec: dict) -> int:
+    slides = spec.get("slides") or []
+    return 2 if len(slides) > 1 and slides[1].get("layout") == "agenda" else 1
+
+
+def _refit_pages(pages: list[dict], g: dict) -> list[dict]:
+    """A saved page that already overflows is fitted or split before other designs are judged.
+    Otherwise every design inherits that page and restyle has nothing to offer.
+    The page is measured in the rebuilt deck: the same slide alone can pass."""
+    from . import front as FR
+    pages = copy.deepcopy(pages)
+    lang = g.get("lang") or "zh"
+    guard = 0
+    while guard < 12:
+        guard += 1
+        spec = _rebuilt(pages, g)
+        bad = _bad_slides(spec)
+        start = _body_start(spec)
+        body_i = [i for i, p in enumerate(pages) if p.get("blocks")]
+        hit = next((n for n, i in enumerate(body_i) if start + n in bad), None)
+        if hit is None:
+            break
+        pi = body_i[hit]
+        p = pages[pi]
+        s = spec["slides"][start + hit]
+        held = FR._held_form({**s, "front": p.get("front"), "ref": p.get("ref"), "own": p.get("own")})
+        if held:
+            break
+        fixed = None
+        for layout in ("stack", "panels", "auto", "columns", "grid", "split"):
+            if layout == s.get("layout"):
+                continue
+            trial_pages = copy.deepcopy(pages)
+            trial_pages[pi] = _as_drawn(p, {**s, "layout": layout})
+            trial = _rebuilt(trial_pages, g)
+            if start + hit not in _bad_slides(trial) and len(trial["slides"]) == len(spec["slides"]):
+                fixed = trial_pages
+                break
+        if fixed is not None:
+            pages = fixed
+            continue
+        parts = FR._split_dense_slide(s, lang)
+        if len(parts) > 1:
+            trial_pages = copy.deepcopy(pages)
+            trial_pages[pi:pi + 1] = [_as_drawn(p, part) for part in parts]
+            trial = _rebuilt(trial_pages, g)
+            if not (_bad_slides(trial) & set(range(start + hit, start + hit + len(parts)))):
+                pages = trial_pages
+                continue
+        cards = next((b for b in s.get("blocks") or [] if isinstance(b, dict) and b.get("type") == "cards" and len(b.get("items") or []) >= 2), None)
+        if cards:
+            items = list(cards["items"])
+            suffix = "（续）" if str(lang).startswith("zh") else " (cont.)"
+            title = str(s.get("title") or "")
+            for keep in range(len(items) - 1, 0, -1):
+                first_blocks, second_blocks = [], []
+                for b in s.get("blocks") or []:
+                    if b is cards:
+                        first_blocks.append({**b, "items": items[:keep]})
+                        second_blocks.append({**b, "items": items[keep:]})
+                    else:
+                        second_blocks.append(b)
+                first = {**s, "blocks": first_blocks}
+                second = {**s, "title": title if title.endswith(suffix) else title + suffix, "blocks": second_blocks}
+                trial_pages = copy.deepcopy(pages)
+                trial_pages[pi:pi + 1] = [_as_drawn(p, first), _as_drawn(p, second)]
+                trial = _rebuilt(trial_pages, g)
+                if not (_bad_slides(trial) & {start + hit, start + hit + 1}):
+                    pages = trial_pages
+                    fixed = trial_pages
+                    break
+            if fixed is not None:
+                continue
+        break
+    return pages
+
+
 def suites(store: Path, pid: str, rid: str, log=lambda t: None, render=None, n: int = 4, ask=None) -> list[dict]:
     """Other designs for this whole deck, drawn on its own pages and checked. The words are not touched. A model, when there is
     one, designs some of them for the request; the rest are dealt."""
@@ -1688,6 +1811,10 @@ def suites(store: Path, pid: str, rid: str, log=lambda t: None, render=None, n: 
             own = SU.ask_for(ask, want, 2, g["lang"])
         except Exception as e:                              # the dealt ones are as good a start: a slow model costs nothing here
             log(f"模型没有给出风格，用现成的：{type(e).__name__}")
+    fitted = _refit_pages(g["pages"], g)
+    if fitted != g["pages"]:
+        g["pages"] = fitted
+        _write(rd / "pages.json", g)
     pages = [p for p in g["pages"] if p.get("blocks")]
     build = lambda st: pagewise.build_spec([{**p, "stage": None} for p in pages], g["plan"], g["lang"], st, g["seed"], g["source"])
     now = json.dumps(g["style"].get("suite") or {}, ensure_ascii=False)
@@ -1735,11 +1862,16 @@ def restyle(store: Path, pid: str, cid: str | None, rid: str, i: int, log=lambda
     from . import front as FR
     rd, r = _run(store, pid, rid)
     g, had = _read(rd / "pages.json"), (r.get("report") or {}).get("suites") or []
+    if g and not had:
+        suites(store, pid, rid, log, render)
+        rd, r = _run(store, pid, rid)
+        g, had = _read(rd / "pages.json"), (r.get("report") or {}).get("suites") or []
     if not g or not 0 <= int(i) < len(had):
         raise Err("没有这个风格")
     x, t0 = had[int(i)], time.time()
     for p in g["pages"]:
         p.pop("stage", None)
+    g["pages"] = _refit_pages(g["pages"], g)
     t = FR.load_taste()
     SU.learned(t.setdefault("suites", {}), x)
     FR.save_taste(t)
