@@ -63,8 +63,12 @@ def flaws(blob: bytes, own: set | None = None) -> list[dict]:
                     add(page, "faint", t, f"words in {c} on {fill} cannot be read", (c, fill))
                     break
 
-    for n, sl in enumerate(Presentation(io.BytesIO(blob)).slides, 1):
+    prs = Presentation(io.BytesIO(blob))
+    sw = float(prs.slide_width or 12192000)
+    sh_h = float(prs.slide_height or 6858000)
+    for n, sl in enumerate(prs.slides, 1):
         L._slide_ctx(ctx, sl)
+        tboxes: list[tuple[float, float, float, float, str]] = []
         for sh, _ in _all(sl.shapes):
             if getattr(sh, "has_table", False) and sh.has_table:
                 rows = [[c for c in r.cells] for r in sh.table.rows]
@@ -74,6 +78,11 @@ def flaws(blob: bytes, own: set | None = None) -> list[dict]:
                             pr = c._tc.find(A + "tcPr")
                             f = pr.find(A + "solidFill") if pr is not None else None
                             read(n, c._tc.find(A + "txBody"), L.resolve(L._clr_of(f), ctx) if f is not None else None, None)
+                for k, col in enumerate(sh.table.columns):
+                    cw = float(col.width or 0) / sw
+                    if 0 < cw < 0.05 and any(r[k].text.strip() for r in rows if k < len(r)):
+                        add(n, "narrow_col", rows[0][k].text if k < len(rows[0]) else f"col {k}",
+                            f"table column {k + 1} width {cw:.3f} is below 0.05 floor", ("table_col", k))
                 for k, top in enumerate(rows[0] if len(rows) > 2 else []):
                     body = [r[k] for r in rows[1:] if not r[k].is_spanned]
                     bare = sum(not c.text.strip() for c in body)
@@ -86,6 +95,37 @@ def flaws(blob: bytes, own: set | None = None) -> list[dict]:
                 fill = L.resolve(L._clr_of(f), ctx) if f is not None else None if clear else L.resolve(L._style_ref(sh, "fillRef"), ctx)
                 see_through = f is not None and any(int(q.get("val", 0)) < 60000 for q in f.iter(A + "alpha"))
                 read(n, sh.text_frame._txBody, None if see_through else fill, L.resolve(L._style_ref(sh, "fontRef"), ctx))
+                txt = (sh.text_frame.text or "").strip()
+                if txt and sh.width and sh.height:
+                    w_frac = float(sh.width) / sw
+                    h_frac = float(sh.height) / sh_h
+                    if w_frac < 0.055 and len(txt) >= 6 and h_frac <= 0.6:
+                        add(n, "narrow_col", txt, f"text box width {w_frac:.3f} is below 0.055 floor", round(w_frac, 3))
+                    if (w_frac * h_frac) < 0.65:
+                        tboxes.append((float(sh.left or 0) / sw, float(sh.top or 0) / sh_h, w_frac, h_frac, txt))
+            elif getattr(sh, "has_chart", False) and sh.has_chart:
+                from ..critic import _unit_family
+                fams: set[str] = set()
+                try:
+                    for ser in sh.chart.series:
+                        if fam := _unit_family(ser.name):
+                            fams.add(fam)
+                    for pl in sh.chart.plots:
+                        for cat in getattr(pl, "categories", ()) or ():
+                            if fam := _unit_family(str(cat)):
+                                fams.add(fam)
+                except Exception:
+                    fams = set()
+                if "percent" in fams and "currency" in fams:
+                    add(n, "mixed_units", "chart", "chart axis mixes percent and currency units", "percent+currency")
+        for idx, (ax, ay, aw, ah, ta) in enumerate(tboxes):
+            for bx, by, bw, bh, tb in tboxes[idx + 1:]:
+                iw = min(ax + aw, bx + bw) - max(ax, bx)
+                ih = min(ay + ah, by + bh) - max(ay, by)
+                if iw > 0 and ih > 0:
+                    share = (iw * ih) / max(1e-9, min(aw * ah, bw * bh))
+                    if share > 0.08:
+                        add(n, "overlap", f"{ta[:16]} / {tb[:16]}", f"text boxes overlap by {share:.0%}", (ta[:16], tb[:16]))
     return out
 
 

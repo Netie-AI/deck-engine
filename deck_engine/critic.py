@@ -163,6 +163,105 @@ def _is_claim(title: str) -> bool:
     return len(t.split()) >= 6
 
 
+
+_UNIT_FAMILIES = (
+    ("percent", re.compile(r"%|百分|占比|比率|rate|ratio|margin|share|pct", re.I)),
+    ("currency", re.compile(r"\$|¥|€|£|\bUSD\b|\bRMB\b|\bSGD\b|\bRM\b|万元|亿元|元|营收|收入|金额|revenue|cost|price|arr|mrr", re.I)),
+    ("time", re.compile(r"\b(ms|sec|secs|min|mins|hours?|days?|weeks?|months?)\b|天|小时|分钟|周期", re.I)),
+    ("distance", re.compile(r"\b(km|m|mm|cm|miles?)\b|公里|千米", re.I)),
+)
+
+
+def _unit_family(text: str) -> str:
+    t = str(text or "").strip()
+    if not t:
+        return ""
+    for fam, rx in _UNIT_FAMILIES:
+        if rx.search(t):
+            return fam
+    return ""
+
+
+def _chart_mixed_units(block: dict) -> str:
+    """Return an explanation if a single chart axis mixes incompatible unit families (e.g. % and $)."""
+    if not isinstance(block, dict) or block.get("type") != "chart":
+        return ""
+    if block.get("dual_axis") or block.get("y2_label") or block.get("secondary_axis"):
+        return ""
+    series = block.get("series") or []
+    cats = block.get("categories") or block.get("labels") or []
+    axis_fams: dict[str, set[str]] = {}
+    for s in series:
+        if not isinstance(s, dict):
+            continue
+        ax = str(s.get("axis") or s.get("y_axis") or "left")
+        label = " ".join(str(s.get(k) or "") for k in ("unit", "format", "name", "label"))
+        fam = _unit_family(label)
+        if fam:
+            axis_fams.setdefault(ax, set()).add(fam)
+        for v in s.get("values") or s.get("data") or []:
+            if isinstance(v, str):
+                vf = _unit_family(v)
+                if vf:
+                    axis_fams.setdefault(ax, set()).add(vf)
+    for ax, fams in axis_fams.items():
+        if len(fams) >= 2:
+            return f"chart axis '{ax}' mixes units ({', '.join(sorted(fams))}); use one unit per axis or split into two charts"
+    # Single-series or multi-series chart whose category labels themselves encode different units (e.g. 'Margin (%)' vs 'Revenue ($k)')
+    if cats:
+        cat_fams = {_unit_family(c) for c in cats if isinstance(c, str)} - {""}
+        if len(cat_fams) >= 2 and ("percent" in cat_fams and "currency" in cat_fams):
+            return f"chart categories mix incompatible units ({', '.join(sorted(cat_fams))}) on one axis"
+    return ""
+
+
+def _canvas_box_issues(slide: dict) -> list[dict]:
+    """Fail gates on canvas boxes: overlapping text/KPI/title/badge boxes and squished narrow columns."""
+    out: list[dict] = []
+    boxes = [b for b in (slide.get("boxes") or []) if isinstance(b, dict)]
+    if not boxes:
+        return out
+    text_boxes = []
+    for b in boxes:
+        role = str(b.get("role") or "").lower()
+        if role in ("picture", "image", "bg", "background", "decor", "decoration", "accent", "line", "divider"):
+            continue
+        if b.get("image") and not b.get("text") and not b.get("block"):
+            continue
+        try:
+            x, y, w, h = float(b["x"]), float(b["y"]), float(b["w"]), float(b["h"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if w <= 0 or h <= 0 or (w * h) > 0.72:
+            continue
+        txt = plain(" ".join(_strings(b.get("text") or b.get("block") or b.get("title") or ""))).strip()
+        if not txt:
+            continue
+        # Minimum column width gate (~115px on 1920px canvas)
+        if w < 0.06 and len(txt) >= 4:
+            out.append({
+                "rule": "narrow_column",
+                "severity": "fail",
+                "msg": f"box '{b.get('id') or role or 'text'}' width {w:.3f} is below 0.06 floor for '{txt[:24]}'",
+            })
+        text_boxes.append((b, x, y, w, h, txt))
+    for idx, (ba, ax, ay, aw, ah, ta) in enumerate(text_boxes):
+        for bb, bx, by, bw, bh, tb in text_boxes[idx + 1:]:
+            iw = min(ax + aw, bx + bw) - max(ax, bx)
+            ih = min(ay + ah, by + bh) - max(ay, by)
+            if iw > 0 and ih > 0:
+                share = (iw * ih) / max(1e-9, min(aw * ah, bw * bh))
+                if share > 0.05:
+                    out.append({
+                        "rule": "box_overlap",
+                        "severity": "fail",
+                        "msg": f"boxes '{ba.get('id') or ta[:18]}' and '{bb.get('id') or tb[:18]}' overlap by {share:.0%}",
+                    })
+                    if len(out) >= 6:
+                        return out
+    return out
+
+
 def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
     spec = info.get("_adapted_spec") or spec
     slides = spec.get("slides") or []
@@ -310,6 +409,19 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
             if isinstance(b, dict) and empty_block(b):
                 issues.append({"rule": "empty_block", "severity": "fail",
                                "msg": f"the {b.get('type')} block has no items; fill it or drop it"})
+            if isinstance(b, dict):
+                if mixed := _chart_mixed_units(b):
+                    issues.append({"rule": "mixed_chart_units", "severity": "fail", "msg": mixed})
+                if b.get("type") == "table":
+                    cols = b.get("headers") or b.get("columns") or ((b.get("rows") or [[]])[0] if isinstance((b.get("rows") or [None])[0], (list, dict)) else [])
+                    if isinstance(cols, (list, dict)) and len(cols) > 10:
+                        issues.append({"rule": "narrow_column", "severity": "fail",
+                                       "msg": f"table has {len(cols)} columns; split or trim to avoid squished columns"})
+        for box in s.get("boxes") or []:
+            if isinstance(box, dict) and isinstance(box.get("block"), dict):
+                if mixed := _chart_mixed_units(box["block"]):
+                    issues.append({"rule": "mixed_chart_units", "severity": "fail", "msg": mixed})
+        issues.extend(_canvas_box_issues(s))
         for miss in ungrounded.get(i, []):
             issues.append({"rule": "ungrounded", "severity": "fail",
                            "msg": miss.get("text") or "data slide has no SQL result id"})

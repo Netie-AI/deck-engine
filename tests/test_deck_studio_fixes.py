@@ -76,3 +76,73 @@ def test_fix2_fit_dense_keeps_blocks_never_dumps_notes_and_splits_overflow(monke
     assert [b["type"] for b in out_split["slides"][1]["blocks"]] == ["kpis"]
     assert [b["type"] for b in out_split["slides"][2]["blocks"]] == ["cards"]
     assert "（续）" in out_split["slides"][2]["title"]
+
+
+def test_fix3_critic_and_page_flaws_fail_overlap_narrow_column_and_mixed_units():
+    """Fix 3: governance must fail box/title/KPI overlap, narrow columns, and mixed-unit charts."""
+    import io
+    from pptx import Presentation
+    from pptx.util import Inches
+    from deck_engine.studio import page_flaws
+
+    spec = {
+        "meta": {"lang": "en"},
+        "style": {"pack": "consult", "density": "normal"},
+        "slides": [
+            {
+                "layout": "canvas",
+                "title": "Q2 KPI summary",
+                "source": "Finance",
+                "boxes": [
+                    {"id": "title", "role": "title", "x": 0.05, "y": 0.05, "w": 0.45, "h": 0.12, "text": "Q2 Revenue Growth"},
+                    {"id": "badge", "role": "badge", "x": 0.35, "y": 0.06, "w": 0.20, "h": 0.10, "text": "On Track"},
+                    {"id": "squish", "role": "body", "x": 0.85, "y": 0.25, "w": 0.04, "h": 0.30, "text": "Quarterly notes column"},
+                ],
+                "blocks": [
+                    {
+                        "type": "chart",
+                        "kind": "bar",
+                        "categories": ["Q1", "Q2"],
+                        "series": [
+                            {"name": "Margin (%)", "values": [3.8, 4.2]},
+                            {"name": "Revenue ($k)", "values": [890, 940]},
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    info = {
+        "style": {"pack": "consult", "density": "normal"},
+        "coverage_target": 0.45,
+        "slides": [
+            {"i": 0, "layout": "canvas", "family": "dashboard", "title": "Q2 KPI summary", "blocks": []},
+        ],
+    }
+    measured = [
+        {"issues": [], "metrics": {"title_lines": 1, "coverage": 0.6, "min_font": 18, "min_prose": 18, "empty_square_px": 0, "text_rects": []}},
+    ]
+    rep = critic.review(info, measured, [], spec)
+    fail_rules = {iss["rule"] for iss in rep["slides"][0]["issues"] if iss["severity"] == "fail"}
+    assert rep["ok"] is False
+    assert "box_overlap" in fail_rules
+    assert "narrow_column" in fail_rules
+    assert "mixed_chart_units" in fail_rules
+
+    # PPTX-level page_flaws must also catch overlapping text boxes and narrow columns
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+    tb1 = sl.shapes.add_textbox(Inches(1.0), Inches(1.0), Inches(4.0), Inches(1.0))
+    tb1.text_frame.text = "88 RMB Ticket"
+    tb2 = sl.shapes.add_textbox(Inches(2.0), Inches(1.1), Inches(3.0), Inches(1.0))
+    tb2.text_frame.text = "Early bird discount details"
+    tb3 = sl.shapes.add_textbox(Inches(11.5), Inches(2.0), Inches(0.5), Inches(2.0))
+    tb3.text_frame.text = "Squished narrow column text"
+    buf = io.BytesIO()
+    prs.save(buf)
+    found = page_flaws.flaws(buf.getvalue())
+    kinds = {f["kind"] for f in found}
+    assert "overlap" in kinds
+    assert "narrow_col" in kinds
