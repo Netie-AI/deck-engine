@@ -230,11 +230,15 @@ def _canvas_box_issues(slide: dict) -> list[dict]:
             continue
         try:
             x, y, w, h = float(b["x"]), float(b["y"]), float(b["w"]), float(b["h"])
+            opacity = b.get("opacity", 1)
+            opacity = 1.0 if opacity is None or opacity == "" else float(opacity)
+            size = b.get("size")
+            size = 0.0 if size is None or size == "" else float(size)
         except (KeyError, TypeError, ValueError):
             continue
         if w <= 0 or h <= 0 or (w * h) > 0.72:
             continue
-        if float(b.get("opacity", 1) or 1) < 0.85 or float(b.get("size") or 0) >= 100:
+        if opacity < 0.85 or size >= 100:
             continue
         txt = plain(" ".join(_strings(b.get("text") or b.get("block") or b.get("title") or ""))).strip()
         if not txt:
@@ -254,11 +258,9 @@ def _canvas_box_issues(slide: dict) -> list[dict]:
             if iw > 0 and ih > 0:
                 area_a, area_b = aw * ah, bw * bh
                 share = (iw * ih) / max(1e-9, min(area_a, area_b))
-                encloses = ((ax <= bx + 0.005 and ay <= by + 0.005 and ax + aw >= bx + bw - 0.005 and ay + ah >= by + bh - 0.005)
-                            or (bx <= ax + 0.005 and by <= ay + 0.005 and bx + bw >= ax + aw - 0.005 and by + bh >= ay + ah - 0.005))
-                contained = encloses or (share >= 0.92 and max(area_a, area_b) >= 1.5 * min(area_a, area_b))
+                # Both boxes carry text, so one inside the other is text on text.
                 tiny_badge_pair = max(len(ta), len(tb)) <= 6 and min(area_a, area_b) < 0.015
-                if share > 0.08 and not contained and not tiny_badge_pair:
+                if share > 0.08 and not tiny_badge_pair:
                     out.append({
                         "rule": "box_overlap",
                         "severity": "fail",
@@ -266,6 +268,37 @@ def _canvas_box_issues(slide: dict) -> list[dict]:
                     })
                     if len(out) >= 6:
                         return out
+    return out
+
+
+
+def _truncated_repeat(title: str, text: str) -> bool:
+    """True when a card title is a cut-off copy of the sentence printed under it."""
+    a = " ".join(str(title or "").split())
+    b = " ".join(str(text or "").split())
+    if len(a) < 8 or len(b) < len(a) + 4 or not b.startswith(a):
+        return False
+    if a[-1] in "。.!！?？;；:：" and not (a[-1] == "." and len(a) > 1 and a[-2].isdigit()):
+        return False
+    return True
+
+
+def _repeat_card_issues(slide: dict) -> list[dict]:
+    out: list[dict] = []
+    blocks = list(slide.get("blocks") or [])
+    for box in slide.get("boxes") or []:
+        if isinstance(box, dict) and isinstance(box.get("block"), dict):
+            blocks.append(box["block"])
+    for b in blocks:
+        if not isinstance(b, dict):
+            continue
+        for it in b.get("items") or []:
+            if isinstance(it, dict) and _truncated_repeat(it.get("title") or "", it.get("text") or ""):
+                out.append({
+                    "rule": "repeated_card_text",
+                    "severity": "fail",
+                    "msg": f"card title '{str(it.get('title') or '')[:28]}' is a truncated copy of the text under it",
+                })
     return out
 
 
@@ -429,6 +462,7 @@ def _review_inner(info: dict, measured: list[dict], fits: list[dict], spec: dict
                 if mixed := _chart_mixed_units(box["block"]):
                     issues.append({"rule": "mixed_chart_units", "severity": "fail", "msg": mixed})
         issues.extend(_canvas_box_issues(s))
+        issues.extend(_repeat_card_issues(s))
         for miss in ungrounded.get(i, []):
             issues.append({"rule": "ungrounded", "severity": "fail",
                            "msg": miss.get("text") or "data slide has no SQL result id"})
@@ -536,19 +570,20 @@ def _fallback_report(info: dict, spec: dict, exc: Exception) -> dict:
         "layout": r.get("layout", "unknown") if isinstance(r, dict) else "unknown",
         "family": r.get("family", "") if isinstance(r, dict) else "",
         "title": plain(r.get("title", ""))[:90] if isinstance(r, dict) else "",
-        "score": 100,
+        "score": 0,
         "issues": [],
         "metrics": {},
     } for i, r in enumerate(slides_in)]
     msg = f"critic skipped after internal error: {type(exc).__name__}: {exc}"
     _LOG.warning(msg)
-    fails = 0
+    fails = 1
     return {
-        "ok": fails == 0,
-        "score": 100.0,
+        "ok": False,
+        "score": 0.0,
         "fails": fails,
-        "warns": 1,
-        "deck_issues": [{"rule": "critic_error", "severity": "warn", "msg": msg}],
+        "warns": 0,
+        "unreviewed": True,
+        "deck_issues": [{"rule": "critic_error", "severity": "fail", "msg": msg}],
         "ghost_deck": [],
         "story_structure": None,
         "visual_share": 0.0,
@@ -563,10 +598,3 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
     except Exception as exc:
         return _fallback_report(info, spec, exc)
 
-
-def safe_review(info, measured, fits, spec, craft_doms=None, pngs=None) -> dict:
-    """Backwards-compatible wrapper around review()."""
-    try:
-        return review(info, measured, fits, spec, craft_doms=craft_doms, pngs=pngs)
-    except Exception as exc:
-        return _fallback_report(info, spec, exc)

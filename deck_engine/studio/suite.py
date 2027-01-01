@@ -41,13 +41,13 @@ HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 DESIGN = """You are the art director of a house that makes dense work presentations. Design N looks for ONE deck; the person picks one and every page of the deck is drawn in it.
 The request tells the occasion, the reader and the mood. Each look answers it in its own way; no two share a colour or a ground.
-"accent": one #RRGGBB, strong enough that white words read on it. Unless the request says otherwise the first look is #C7000B, the house red.
+"accent": one #RRGGBB, strong enough that white words read on it. Unless the request asks for Huawei or a red brand, do not use #C7000B and do not pick a Huawei pack.
 "ground": what stands behind the content: GROUNDS
 "cover": page:window (a picture with a white sheet reaching into it) | page:bleed (a picture from edge to edge) | page:poster (the title as large as the page) | split | wash
 "pack": minimal-light | consulting-light | mixed-slate | pitch-light | huawei-red | hw-report | huawei-review | hw-vivid
 "zh", "en": a short name that says how it feels, 2 to 6 Chinese characters, 1 to 3 English words. No company names.
 "scene": what a picture for the cover shows, 6 to 14 English words, no people's names, no words in the picture.
-JSON only: {"looks": [{"zh": "", "en": "", "accent": "#C7000B", "ground": "mast", "cover": "page:window", "pack": "huawei-red", "scene": ""}]}"""
+JSON only: {"looks": [{"zh": "", "en": "", "accent": "#1F4E79", "ground": "mast", "cover": "page:window", "pack": "minimal-light", "scene": ""}]}"""
 
 
 def scenes(text: str) -> set[str]:

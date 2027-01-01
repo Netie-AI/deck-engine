@@ -4,7 +4,7 @@ from __future__ import annotations
 from deck_engine import critic
 
 
-def test_fix1_critic_handles_none_blocks_and_never_aborts(monkeypatch):
+def test_fix1_critic_handles_none_blocks_and_never_aborts():
     """Fix 1: blocks=None must not raise TypeError, and critic errors must not abort a finished deck."""
     spec = {
         "meta": {"lang": "en"},
@@ -30,13 +30,13 @@ def test_fix1_critic_handles_none_blocks_and_never_aborts(monkeypatch):
     assert isinstance(rep, dict)
     assert len(rep["slides"]) == 2
 
-    def boom(*_a, **_kw):
-        raise RuntimeError("simulated critic crash")
-
-    monkeypatch.setattr(critic, "review", boom)
-    fallback = critic.safe_review(info, measured, [], spec)
-    assert fallback["ok"] is True
-    assert any(x["rule"] == "critic_error" for x in fallback["deck_issues"])
+    broken = {k: v for k, v in info.items() if k != "coverage_target"}
+    fallback = critic.review(broken, measured, [], spec)
+    assert fallback["ok"] is False
+    assert fallback["unreviewed"] is True
+    assert fallback["score"] == 0.0
+    assert fallback["fails"] >= 1
+    assert any(x["rule"] == "critic_error" and x["severity"] == "fail" for x in fallback["deck_issues"])
 
 
 def test_fix2_fit_dense_keeps_blocks_never_dumps_notes_and_splits_overflow(monkeypatch):
@@ -306,3 +306,191 @@ def test_fix8_brand_neutral_default_packs_and_huawei_opt_in():
     hw_dense = SU.draw(2, seed=42, request="华为密排详细工作计划汇报")
     assert hw_dense[0]["style"]["pack"] == "hw-report"
     assert hw_dense[0]["accent"] == SU.RED
+
+
+def _review_inputs(spec):
+    slides = []
+    measured = []
+    for i, sl in enumerate(spec["slides"]):
+        slides.append({"i": i, "layout": sl.get("layout", "cards"), "family": "grid", "title": sl.get("title", ""), "blocks": sl.get("blocks") or []})
+        measured.append({"issues": [], "metrics": {"title_lines": 1, "coverage": 0.6, "min_font": 18, "min_prose": 18, "empty_square_px": 0, "text_rects": []}})
+    info = {"style": spec.get("style") or {"pack": "consult"}, "coverage_target": 0.45, "slides": slides}
+    return info, measured
+
+
+def test_opacity_text_that_is_not_a_number_does_not_skip_review():
+    """A bad opacity string must not crash the critic into an unreviewed pass."""
+    spec = {
+        "meta": {"lang": "en"},
+        "style": {"pack": "consult", "density": "normal"},
+        "slides": [{
+            "layout": "canvas",
+            "title": "Overlap check",
+            "boxes": [
+                {"id": "a", "role": "body", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.2, "text": "Quarterly revenue grew", "opacity": "80%"},
+                {"id": "b", "role": "body", "x": 0.15, "y": 0.22, "w": 0.3, "h": 0.2, "text": "Margin fell in the quarter"},
+            ],
+        }],
+    }
+    info, measured = _review_inputs(spec)
+    rep = critic.review(info, measured, [], spec)
+    assert rep.get("unreviewed") is not True
+    assert not any(i.get("rule") == "critic_error" for i in rep.get("deck_issues") or [])
+
+
+def test_text_inside_another_text_box_fails_overlap():
+    spec = {
+        "meta": {"lang": "en"},
+        "style": {"pack": "consult", "density": "normal"},
+        "slides": [{
+            "layout": "canvas",
+            "title": "Nested text",
+            "boxes": [
+                {"id": "outer", "role": "body", "x": 0.10, "y": 0.20, "w": 0.50, "h": 0.40, "text": "Outer paragraph covering the card"},
+                {"id": "inner", "role": "body", "x": 0.18, "y": 0.28, "w": 0.20, "h": 0.12, "text": "Inner sentence printed on top"},
+            ],
+        }],
+    }
+    info, measured = _review_inputs(spec)
+    rep = critic.review(info, measured, [], spec)
+    assert any(i.get("rule") == "box_overlap" and i.get("severity") == "fail" for i in rep["slides"][0]["issues"])
+
+
+def test_truncated_card_title_repeated_in_body_fails_governance():
+    import io
+    from pptx import Presentation
+    from pptx.util import Inches
+    from deck_engine.studio import page_flaws
+
+    spec = {
+        "meta": {"lang": "zh"},
+        "style": {"pack": "minimal-light", "density": "dense"},
+        "slides": [{
+            "layout": "stack",
+            "title": "苏州、宁波已全面投产",
+            "blocks": [{
+                "type": "cards",
+                "items": [{
+                    "title": "苏州一号仓面积4.8万㎡，已全面投产，日均单量52,000单，差错率0.",
+                    "text": "苏州一号仓面积4.8万㎡，已全面投产，日均单量52,000单，差错率0.09%，单件成本1.72元。",
+                }],
+            }],
+        }],
+    }
+    info, measured = _review_inputs(spec)
+    rep = critic.review(info, measured, [], spec)
+    assert any(i.get("rule") == "repeated_card_text" and i.get("severity") == "fail" for i in rep["slides"][0]["issues"])
+    assert rep["ok"] is False
+
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+    top = sl.shapes.add_textbox(Inches(0.8), Inches(2.2), Inches(2.8), Inches(1.4))
+    top.text_frame.text = "The safety system includes automatic"
+    body = sl.shapes.add_textbox(Inches(0.8), Inches(3.8), Inches(2.8), Inches(1.8))
+    body.text_frame.text = "The safety system includes automatic obstacle halt within 0.4s and geofenced aisle corridors."
+    buf = io.BytesIO()
+    prs.save(buf)
+    kinds = {f["kind"] for f in page_flaws.flaws(buf.getvalue())}
+    assert "repeated_card_text" in kinds
+
+
+def test_fit_dense_still_checks_below_floor():
+    from deck_engine.studio.work import front as FR
+    from deck_engine.studio import dense_mode
+
+    spec = {
+        "style": {"pack": "hw-report", "density": "dense"},
+        "slides": [
+            {"layout": "cover", "title": "季度汇报"},
+            {"layout": "stack", "title": "进展", "blocks": [{"type": "cards", "items": [{"title": "上线", "text": "已完成"}]}]},
+        ],
+    }
+    assert dense_mode.below_floor(spec["slides"][1], "zh")
+    notes = "\n".join(f"仓库{i}已经完成上线验收，日均处理订单保持稳定，差错率和单件成本都比上季度下降，现场复核记录已经归档。" for i in range(1, 16))
+    out = FR.fit_dense(spec, notes, "zh")
+    body = out["slides"][1]
+    assert not dense_mode.below_floor(body, "zh")
+    assert "|" not in str(body)
+
+
+def test_bare_reference_word_does_not_bind_same_format(tmp_path):
+    from deck_engine.studio.work import brief as B
+
+    files = [{"id": "f1", "name": "notes.txt", "head": "Q3 revenue rose 18%"}]
+    got = B.rules("参考资料如下，请做一份工作汇报胶片", files, [], tmp_path)
+    assert got["way"] == "new"
+    assert not B.SAME.search("仅供参考")
+    assert B.SAME.search("参考这个模板")
+
+
+def test_english_kb_image_under_assets_is_kept_on_english_deck(tmp_path):
+    from deck_engine.studio.work import front as FR
+
+    spec = {
+        "meta": {"lang": "en", "title": "Drone Launch"},
+        "style": {"pack": "minimal-light"},
+        "slides": [{
+            "layout": "canvas",
+            "title": "Flight endurance",
+            "ref": "kb+/seed/english",
+            "boxes": [
+                {"id": "pic", "role": "picture", "x": 0.6, "y": 0.2, "w": 0.3, "h": 0.5, "image": {"src": "assets/drone_photo.jpg", "alt": "warehouse drone"}},
+            ],
+        }],
+    }
+    kept = FR._strip_wrong_lang_images(spec)
+    pics = [b for b in kept["slides"][0].get("boxes") or [] if b.get("image")]
+    assert len(pics) == 1
+    assert pics[0]["image"]["src"] == "assets/drone_photo.jpg"
+    zh = {
+        "meta": {"lang": "en"},
+        "slides": [{
+            "layout": "canvas",
+            "title": "Flight endurance",
+            "ref": "kb+/seed/zh",
+            "boxes": [{"id": "kbpic", "role": "picture", "image": {"src": "assets/zh_diagram.jpg", "alt": "仓储架构图"}}],
+        }],
+    }
+    stripped = FR._strip_wrong_lang_images(zh)
+    assert [b for b in stripped["slides"][0].get("boxes") or [] if b.get("image")] == []
+
+
+def test_suite_design_prompt_does_not_default_to_huawei_red():
+    from deck_engine.studio import suite as SU
+
+    assert "house red" not in SU.DESIGN
+    assert '"pack": "huawei-red"' not in SU.DESIGN
+    assert "huawei-red" not in SU.DESIGN.split("JSON only:")[-1]
+
+
+def test_plan_only_stub_is_replaced_with_full_facts():
+    from deck_engine.studio.work import desk
+
+    facts = [
+        {"id": "F1", "type": "data", "text": "Throughput rose 24% to 1200 units in Q2 after the new pick path opened.", "when": "", "src": ["R1"]},
+    ]
+    stub = {
+        "title": "Throughput rose 24%",
+        "message": "",
+        "takeaway": "",
+        "plan_stub": True,
+        "facts": ["F1"],
+        "blocks": [{"type": "cards", "items": [{"title": facts[0]["text"][:36], "text": facts[0]["text"][:140]}]}],
+    }
+    written = {
+        "title": "Throughput rose 24%",
+        "message": "The pick path opened in April.",
+        "plan_stub": True,
+        "own": {"boxes": []},
+        "ref": "kb+/seed/x",
+        "facts": ["F1"],
+        "blocks": [{"type": "cards", "items": [{"title": "Pick path", "text": "Opened in April"}]}],
+    }
+    out, changed = desk.fill_plan_stubs([stub, written], facts)
+    assert changed is True
+    assert out[0]["plan_stub"] is False
+    assert facts[0]["text"] in str(out[0]["blocks"])
+    assert out[0]["message"]
+    assert out[1]["blocks"][0]["items"][0]["title"] == "Pick path"

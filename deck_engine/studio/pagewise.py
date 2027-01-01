@@ -607,6 +607,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
                 "facts": [f["id"] for f in mine],
                 "shows": list(p.get("shows") or []),
                 "k": seed + i,
+                "plan_stub": True,
             })
         for pg in made:
             _how(pg, had, lang)

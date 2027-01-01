@@ -605,7 +605,7 @@ def _strip_wrong_lang_images(spec: dict) -> dict:
         img = sl.get("image")
         if isinstance(img, dict) and img.get("licence") != "own":
             meta = " ".join(str(img.get(k) or "") for k in ("alt", "title", "credit", "src"))
-            if _image_lang_conflicts(meta, deck_lang) or ("/assets/" in str(img.get("src") or "") or str(img.get("src") or "").startswith("assets/")):
+            if _image_lang_conflicts(meta, deck_lang):
                 sl.pop("image", None)
         # Check canvas boxes
         if sl.get("boxes"):
@@ -616,8 +616,7 @@ def _strip_wrong_lang_images(spec: dict) -> dict:
                     is_own = bimg.get("licence") == "own" or str(b.get("id") or "").startswith("own-")
                     if not is_own:
                         meta = " ".join(str(bimg.get(k) or "") for k in ("alt", "title", "credit", "src")) + " " + str(b.get("mark") or "")
-                        src_s = str(bimg.get("src") or "")
-                        if _image_lang_conflicts(meta, deck_lang) or ("/assets/" in src_s or src_s.startswith("assets/") or "kb" in str(sl.get("ref") or "").lower()):
+                        if _image_lang_conflicts(meta, deck_lang):
                             continue
                 new_boxes.append(b)
             sl["boxes"] = new_boxes
@@ -627,8 +626,7 @@ def _strip_wrong_lang_images(spec: dict) -> dict:
             for b in sl.get("blocks") or []:
                 if isinstance(b, dict) and b.get("type") == "image" and b.get("licence") != "own":
                     meta = " ".join(str(b.get(k) or "") for k in ("caption", "alt", "title", "credit", "src"))
-                    src_s = str(b.get("src") or "")
-                    if _image_lang_conflicts(meta, deck_lang) or ("/assets/" in src_s or src_s.startswith("assets/")):
+                    if _image_lang_conflicts(meta, deck_lang):
                         continue
                 new_blocks.append(b)
             sl["blocks"] = new_blocks
@@ -1522,10 +1520,30 @@ def _split_dense_slide(slide: dict, lang: str) -> list[dict]:
     return [slide]
 
 
+
+def _shorten_repeated_card_titles(slide: dict) -> dict:
+    """A lifted card title must not be a cut-off copy of the sentence under it."""
+    blocks = []
+    for b in slide.get("blocks") or []:
+        if not isinstance(b, dict) or not isinstance(b.get("items"), list):
+            blocks.append(b)
+            continue
+        items = []
+        for it in b["items"]:
+            if isinstance(it, dict):
+                title = str(it.get("title") or "")
+                text = str(it.get("text") or "")
+                if len(title) >= 8 and text.startswith(title) and len(text) > len(title) + 3:
+                    it = {**it, "title": title[:6]}
+            items.append(it)
+        blocks.append({**b, "items": items})
+    return {**slide, "blocks": blocks}
+
+
 def fit_dense(spec: dict, notes: str = "", lang: str = "zh") -> dict:
     """Keep structured blocks on dense slides and split overflowing pages instead of dumping raw notes."""
     from .. import dense_mode
-    _ = notes  # Never paste raw notes onto slides
+    # Never paste raw notes onto slides. Thin pages are lifted from prose lines only.
     style = spec.get("style") or {}
     out_slides: list[dict] = []
     for s in [dict(x) for x in spec.get("slides") or []]:
@@ -1550,7 +1568,16 @@ def fit_dense(spec: dict, notes: str = "", lang: str = "zh") -> dict:
             out_slides.append(shrunk)
             continue
         out_slides.append(s)
-    return settle_spec({**spec, "slides": out_slides})
+    clean_notes = "\n".join(ln for ln in (notes or "").splitlines() if "|" not in ln)
+    lifted_slides = []
+    for s in out_slides:
+        if s.get("layout") not in dense_mode.NOT_CONTENT and dense_mode.below_floor(s, lang):
+            lifted = dense_mode.lift_page(s, clean_notes, lang)
+            lifted = _shorten_repeated_card_titles(lifted)
+            if not _page_overflows(lifted, style):
+                s = lifted
+        lifted_slides.append(s)
+    return settle_spec({**spec, "slides": lifted_slides})
 
 
 def settle_spec(spec: dict, originals: list[dict] | None = None) -> dict:

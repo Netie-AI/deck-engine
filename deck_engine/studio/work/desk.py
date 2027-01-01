@@ -42,6 +42,34 @@ ANSWER = """You answer a question about somebody's project from the facts and wh
 JSON only: {"answer": "", "src": ["H3"]}"""
 
 
+
+def fill_plan_stubs(pages: list[dict], facts: list[dict]) -> tuple[list[dict], bool]:
+    """Replace plan_only placeholders that were never written. A stub must not ship."""
+    by_id = {str(f.get("id")): str(f.get("text") or "").strip() for f in facts if isinstance(f, dict)}
+    changed = False
+    out = []
+    for pg in pages:
+        if not isinstance(pg, dict) or not pg.get("plan_stub") or pg.get("own") or str(pg.get("ref") or "").startswith("kb+/"):
+            out.append(pg)
+            continue
+        texts = [by_id[str(i)] for i in (pg.get("facts") or []) if by_id.get(str(i))]
+        if not texts:
+            texts = [str(pg.get("title") or "").strip()]
+        items = []
+        for text in texts[:6]:
+            label = text[:6].strip(" ，,。.;；:：")
+            items.append({"title": label, "text": text})
+        out.append({
+            **pg,
+            "message": texts[0],
+            "takeaway": "",
+            "blocks": [{"type": "cards", "items": items, "facts": list(pg.get("facts") or [])}],
+            "plan_stub": False,
+        })
+        changed = True
+    return out, changed
+
+
 class BudgetExceeded(RuntimeError):
     """Raised when a deck generation hits its call or wall-time budget."""
 
@@ -1027,6 +1055,12 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
                 r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, budget=budget)
             except BudgetExceeded as e:
                 log(f"预算上限，保留当前结果：{e}")
+        if use_kb_pick_first and r.get("pages"):
+            pages, stubbed = fill_plan_stubs(list(r.get("pages") or []), facts)
+            if stubbed:
+                r["pages"] = pages
+                rebuilt = pagewise.finish(pages, r["plan"], b["lang"], run_look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
+                r = {**r, **rebuilt, "report": {**(r.get("report") or {}), **rebuilt["report"]}}
         own_pics = _pictures(d, p)
         r["spec"] = FR.place_own_pictures(r["spec"], own_pics)
         r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d, has_own=bool(own_pics)))

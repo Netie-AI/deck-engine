@@ -68,7 +68,7 @@ def flaws(blob: bytes, own: set | None = None) -> list[dict]:
     sh_h = float(prs.slide_height or 6858000)
     for n, sl in enumerate(prs.slides, 1):
         L._slide_ctx(ctx, sl)
-        tboxes: list[tuple[float, float, float, float, str]] = []
+        tboxes: list[tuple[float, float, float, float, str, bool]] = []
         for sh, _ in _all(sl.shapes):
             if getattr(sh, "has_table", False) and sh.has_table:
                 rows = [[c for c in r.cells] for r in sh.table.rows]
@@ -102,7 +102,7 @@ def flaws(blob: bytes, own: set | None = None) -> list[dict]:
                     if w_frac < 0.055 and len(txt) >= 6 and h_frac <= 0.6:
                         add(n, "narrow_col", txt, f"text box width {w_frac:.3f} is below 0.055 floor", round(w_frac, 3))
                     if (w_frac * h_frac) < 0.65:
-                        tboxes.append((float(sh.left or 0) / sw, float(sh.top or 0) / sh_h, w_frac, h_frac, txt))
+                        tboxes.append((float(sh.left or 0) / sw, float(sh.top or 0) / sh_h, w_frac, h_frac, txt, sh.shape_type == 1))
             elif getattr(sh, "has_chart", False) and sh.has_chart:
                 from ..critic import _unit_family
                 fams: set[str] = set()
@@ -118,8 +118,8 @@ def flaws(blob: bytes, own: set | None = None) -> list[dict]:
                     fams = set()
                 if "percent" in fams and "currency" in fams:
                     add(n, "mixed_units", "chart", "chart axis mixes percent and currency units", "percent+currency")
-        for idx, (ax, ay, aw, ah, ta) in enumerate(tboxes):
-            for bx, by, bw, bh, tb in tboxes[idx + 1:]:
+        for idx, (ax, ay, aw, ah, ta, a_shape) in enumerate(tboxes):
+            for bx, by, bw, bh, tb, b_shape in tboxes[idx + 1:]:
                 iw = min(ax + aw, bx + bw) - max(ax, bx)
                 ih = min(ay + ah, by + bh) - max(ay, by)
                 if iw > 0 and ih > 0:
@@ -127,9 +127,27 @@ def flaws(blob: bytes, own: set | None = None) -> list[dict]:
                     share = (iw * ih) / max(1e-9, min(area_a, area_b))
                     encloses = ((ax <= bx + 0.005 and ay <= by + 0.005 and ax + aw >= bx + bw - 0.005 and ay + ah >= by + bh - 0.005)
                                 or (bx <= ax + 0.005 and by <= ay + 0.005 and bx + bw >= ax + aw - 0.005 and by + bh >= ay + ah - 0.005))
-                    contained = encloses or (share >= 0.95 and max(area_a, area_b) >= 1.8 * min(area_a, area_b))
-                    if share > 0.08 and not contained:
+                    outer_is_shape = a_shape if (aw * ah) >= (bw * bh) else b_shape
+                    # A filled auto-shape is a card or lane. Text fully inside it is not text printed on text.
+                    container = encloses and outer_is_shape
+                    if share > 0.08 and not container:
                         add(n, "overlap", f"{ta[:16]} / {tb[:16]}", f"text boxes overlap by {share:.0%}", (round(ax, 2), round(ay, 2), round(bx, 2), round(by, 2)))
+        # A card title that is a cut-off copy of the body under it is printed twice.
+        for i, (ax, ay, aw, ah, ta, _a_shape) in enumerate(tboxes):
+            a = " ".join(ta.split())
+            if len(a) < 8 or a[-1] in "。.!！?？;；:：":
+                continue
+            for j, (bx, by, bw, bh, tb, _b_shape) in enumerate(tboxes):
+                if i == j:
+                    continue
+                b = " ".join(tb.split())
+                if len(b) < len(a) + 4 or not b.startswith(a):
+                    continue
+                same_col = min(ax + aw, bx + bw) - max(ax, bx) > 0.5 * min(aw, bw)
+                stacked = by >= ay + ah - 0.02 or ay >= by + bh - 0.02 or (ay <= by <= ay + ah)
+                if same_col and stacked:
+                    add(n, "repeated_card_text", a[:24], "card title is a truncated copy of the text under it", (round(ax, 2), round(ay, 2)))
+                    break
     return out
 
 
