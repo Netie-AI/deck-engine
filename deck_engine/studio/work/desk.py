@@ -42,10 +42,42 @@ ANSWER = """You answer a question about somebody's project from the facts and wh
 JSON only: {"answer": "", "src": ["H3"]}"""
 
 
-def _ask(record: list):
+class BudgetExceeded(RuntimeError):
+    """Raised when a deck generation hits its call or wall-time budget."""
+
+
+class DeckBudget:
+    """Per-deck call and wall-time cap so a deck always returns best-so-far instead of hanging."""
+
+    def __init__(self, record: list, t0: float, max_calls: int | None = None, max_seconds: float | None = None):
+        self.record = record
+        self.t0 = t0
+        self.max_calls = int(os.environ.get("DECK_STUDIO_MAX_CALLS", "20")) if max_calls is None else max_calls
+        self.max_seconds = float(os.environ.get("DECK_STUDIO_MAX_SECONDS", "180")) if max_seconds is None else max_seconds
+
+    def remaining_calls(self) -> int:
+        return max(0, self.max_calls - len(self.record))
+
+    def remaining_seconds(self) -> float:
+        return max(0.0, self.max_seconds - (time.time() - self.t0))
+
+    def exhausted(self) -> bool:
+        return len(self.record) >= self.max_calls or (time.time() - self.t0) >= self.max_seconds
+
+    def check(self, need: str = "") -> None:
+        if len(self.record) >= self.max_calls:
+            raise BudgetExceeded(f"deck call budget reached ({len(self.record)}/{self.max_calls}) before {need or 'call'}")
+        elapsed = time.time() - self.t0
+        if elapsed >= self.max_seconds:
+            raise BudgetExceeded(f"deck time budget reached ({elapsed:.1f}s/{self.max_seconds:.0f}s) before {need or 'call'}")
+
+
+def _ask(record: list, budget: DeckBudget | None = None):
     """JSON asker. One model call, no tool loop.
     Search/judge needs a short answer; the deck writer still gets a long one."""
     def ask(system: str, prompt: str, need: str, images=None) -> dict:
+        if budget is not None:
+            budget.check(need)
         ok, why = ai.ready()
         if not ok:
             raise Err(f"需要模型来写：{why}")
@@ -932,23 +964,32 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         elif re.search(r"hw-report|华为汇报|按华为汇报|红头汇报", want, re.I):
             look = {**look, "pack": "hw-report"}
         run_look = {**look, "density": "dense"} if b.get("dense") else look
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), run_look, seed, log, like, dense=bool(b.get("dense")))
+        budget = DeckBudget(record, t0)
+        ask_b = _ask(record, budget)
+        from . import hand
+        use_kb_pick_first = bool(not like and hand.kb_first(store) and not run_look.get("expressive"))
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, ask_b, b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), run_look, seed, log, like, dense=bool(b.get("dense")), plan_only=use_kb_pick_first)
         r["cover"] = look.get("cover")
         if not like and r.get("pages"):
             notes = "\n".join(t for _, t in same._texts(d, p))
             find = FR._finder(d) if FR.wants_pictures(want) else None
-            from . import hand
             kb_done = False
-            if hand.kb_first(store):
-                r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render)
-                kb_done = True
+            if use_kb_pick_first and not budget.exhausted():
+                try:
+                    r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, budget=budget)
+                    kb_done = True
+                except BudgetExceeded as e:
+                    log(f"预算上限，保留当前结果：{e}")
             pages = list(r.get("pages") or [])
             idx = [i for i, pg in enumerate(pages) if not str(pg.get("ref") or "").startswith("kb+/")]
             dressed = {"how": "kb" if kb_done and not idx else "formbank", "forms": [], "fills": [], "fallbacks": []}
-            if idx:
-                filled, dressed = FR.dress_written([pages[i] for i in idx], notes, _ask(record), seed, b["lang"], find, log, run_look)
-                for i, pg in zip(idx, filled):
-                    pages[i] = pg
+            if idx and not budget.exhausted() and not run_look.get("expressive"):
+                try:
+                    filled, dressed = FR.dress_written([pages[i] for i in idx], notes, ask_b, seed, b["lang"], find, log, run_look)
+                    for i, pg in zip(idx, filled):
+                        pages[i] = pg
+                except BudgetExceeded as e:
+                    log(f"预算上限，跳过剩余套版：{e}")
             r["pages"] = pages
             rebuilt = pagewise.finish(pages, r["plan"], b["lang"], run_look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
             kb_pages = sum(1 for pg in pages if str(pg.get("ref") or "").startswith("kb+/"))
@@ -964,7 +1005,11 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         if not p.get("look"):
             change_project(store, pid, look=SU.only(look))
         r["report"]["asks"] = [*asks, *(r["report"].get("asks") or [])]
-        r = r if (not like and (r.get("report") or {}).get("kb")) else (_kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r)
+        if not like and not run_look.get("expressive") and not (r.get("report") or {}).get("kb") and not budget.exhausted():
+            try:
+                r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, budget=budget)
+            except BudgetExceeded as e:
+                log(f"预算上限，保留当前结果：{e}")
         r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
         r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
         r["spec"] = FR.spread_layouts(r["spec"], seed)
@@ -983,9 +1028,16 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         from ..learnkit import hook as LK
         r = LK.after_kb_first(store, r, seed, b["lang"])
         rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(run_look), "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
-        if not like:
-            rid = _better(store, pid, rid, facts, lines, _ask(record), record, log, render)
-            suites(store, pid, rid, log, render, ask=_ask(record))
+        if not like and budget.remaining_calls() >= 3 and budget.remaining_seconds() >= 30:
+            try:
+                rid = _better(store, pid, rid, facts, lines, ask_b, record, log, render)
+            except BudgetExceeded as e:
+                log(f"预算上限，跳过二次润色：{e}")
+            if budget.remaining_calls() >= 2 and budget.remaining_seconds() >= 20:
+                try:
+                    suites(store, pid, rid, log, render, ask=ask_b)
+                except BudgetExceeded as e:
+                    log(f"预算上限，跳过额外风格变体：{e}")
         return rid
     if b["make"] == "sheet":
         from . import workbook
@@ -1155,7 +1207,7 @@ def _kb_missing_once(store: Path, log) -> None:
     flag.write_text("1", encoding="utf-8")
 
 
-def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render) -> dict:
+def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render, budget: DeckBudget | None = None) -> dict:
     """The pages of a new deck on designs of the knowledge base, before anything is drawn. A page no design carries keeps its own layout,
     and when something goes wrong the deck stays as it was written."""
     from . import hand
@@ -1167,7 +1219,7 @@ def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: s
         log("套用资料库版式")
         pages = json.loads(json.dumps(r["pages"], default=str))
         first = r["first"] + 1
-        done, kb, kept = hand.dress(pages, list(range(len(pages))), first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log)
+        done, kb, kept = hand.dress(pages, list(range(len(pages))), first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record, budget), render, log)
         if not done:
             return r
         out = pagewise.finish(pages, r["plan"], lang, {**{k: v for k, v in r["spec"]["style"].items() if k in SU.KEEP}, **({"cover": r["cover"]} if r.get("cover") else {})}, seed, source, log, None, 0, False, 0)

@@ -523,7 +523,7 @@ def _pages_from_facts(facts: list[dict], request: str, lang: str) -> list[dict]:
 
 
 def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", facts: list[dict] | None = None, known: str = "", guide: str = "", pages: int | None = None,
-          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2, dense: bool = False) -> dict:
+          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2, dense: bool = False, plan_only: bool = False) -> dict:
     """{"spec", "pages", "plan", "report"}. known: what is remembered about the person and the project. guide: the skill for this kind of deck.
     like: a deck made before ({"pages", "plan"}): the same pages in the same order with the same visuals, for new papers."""
     from doc_studio.like import number
@@ -588,6 +588,28 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         p["shows"] = want
         main.append(want[0])
     whole, had = " / ".join(f"{i}. {p['title']}" for i, p in enumerate(todo, 1)), {f["id"]: f for f in facts}
+    if plan_only and not like:
+        made = []
+        for i, p in enumerate(todo):
+            mine = [had[h] for h in p.get("facts") or [] if h in had] or facts[:8]
+            f_items = [{"title": str(f.get("text") or "")[:36], "text": str(f.get("text") or "")[:140]} for f in mine[:4] if str(f.get("text") or "").strip()]
+            made.append({
+                "title": _plain_title(str(p.get("title") or ""), request),
+                "subtitle": str(p.get("point") or ""),
+                "message": "",
+                "blocks": [{"type": "cards", "items": f_items or [{"title": str(p.get("title") or ""), "text": request[:100]}], "facts": [f["id"] for f in mine]}],
+                "takeaway": "",
+                "notes": "",
+                "chapter": str(p.get("chapter") or ""),
+                "facts": [f["id"] for f in mine],
+                "shows": list(p.get("shows") or []),
+                "k": seed + i,
+            })
+        for pg in made:
+            _how(pg, had, lang)
+        out = finish(made, plan, lang, style, seed, _source(files, lang), log, None, 0, vary=False)
+        out["report"].update(facts=len(facts), lines=len(lines), cut=cut, asks=plan.get("asks") or [], dropped=[], pictures_unused=[])
+        return {**out, "plan": plan}
     done = [0]
     spare = [f for f in facts if not any(f["id"] in (p.get("facts") or []) for p in todo)]
 

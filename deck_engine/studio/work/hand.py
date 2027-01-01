@@ -378,7 +378,10 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
             except provider.NobodyAnswers as e:            # the next design would find nobody either: the page keeps its own layout
                 log(f"第 {page} 页：{e.said()[:80]}")
                 return None
-            except RuntimeError as e:                      # the model gave no usable page: the next design
+            except RuntimeError as e:                      # the model gave no usable page: the next design (or stop on budget)
+                if type(e).__name__ == "BudgetExceeded":
+                    log(f"第 {page} 页：达到预算上限，保留当前结果")
+                    return None
                 log(f"第 {page} 页：{str(e)[:80]}")
                 break
             except Exception as e:                          # a page the engine cannot read or draw costs this try, never the deck
@@ -435,14 +438,14 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
             kb_picks = [t for t in order if t.get("ref") in polished_refs]
             if kb_picks:
                 rest = [t for t in polished if t["ref"] not in {x["ref"] for x in kb_picks}]
-                order = [*kb_picks, *rest][:4]
+                order = [*kb_picks, *rest][:2]
             else:
                 rankable = [t for t in polished if isinstance(t.get("slots"), dict) and all(k in t for k in ("what", "path", "skeleton", "quality", "fidelity"))]
                 ranked = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, rankable, shelf, "", prev) if rankable else []
-                order = (ranked or polished)[:4]
+                order = (ranked or polished)[:2]
         elif not order:
             order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, avail, shelf, "", prev)
-            order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]
+            order = sorted(order[:12], key=lambda t: not t.get("polished"))[:2]
         if order:
             taken.add(order[0]["ref"])
         prev = (prev + order[:1])[-3:]

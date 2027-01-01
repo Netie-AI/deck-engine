@@ -146,3 +146,53 @@ def test_fix3_critic_and_page_flaws_fail_overlap_narrow_column_and_mixed_units()
     kinds = {f["kind"] for f in found}
     assert "overlap" in kinds
     assert "narrow_col" in kinds
+
+
+def test_fix4_deck_budget_and_plan_only_single_write():
+    """Fix 4: DeckBudget enforces call/time caps and pagewise.write(plan_only=True) plans in 1 call."""
+    import time
+    import pytest
+    from deck_engine.studio import pagewise
+    from deck_engine.studio.work import desk
+
+    record = [{"for": "x"}] * 20
+    budget = desk.DeckBudget(record, time.time(), max_calls=20, max_seconds=180.0)
+    assert budget.exhausted() is True
+    with pytest.raises(desk.BudgetExceeded):
+        budget.check("slide")
+
+    old_budget = desk.DeckBudget([], time.time() - 200.0, max_calls=20, max_seconds=180.0)
+    assert old_budget.exhausted() is True
+    with pytest.raises(desk.BudgetExceeded):
+        old_budget.check("slide")
+
+    # pagewise.write with plan_only=True must make only 1 model call (PLAN) and skip per-page write calls
+    calls = []
+
+    def fake_ask(system, prompt, need, images=None):
+        calls.append(need)
+        return {
+            "title": "Q2 Operations Plan",
+            "pages": [
+                {"title": "Throughput rose 24%", "chapter": "Ops", "shows": ["chart"], "facts": ["F1"]},
+                {"title": "Lead time dropped to 30 days", "chapter": "Delivery", "shows": ["table"], "facts": ["F2"]},
+            ],
+        }
+
+    facts = [
+        {"id": "F1", "type": "data", "text": "Throughput rose 24% to 1200 units in Q2.", "when": "2027 Q2", "src": ["R1"]},
+        {"id": "F2", "type": "data", "text": "Average lead time dropped from 45 days to 30 days.", "when": "2027 Q2", "src": ["R2"]},
+    ]
+    out = pagewise.write(
+        [("notes.txt", "Throughput rose 24% to 1200 units in Q2. Average lead time dropped from 45 days to 30 days.")],
+        [],
+        "Q2 operations plan",
+        fake_ask,
+        lang="en",
+        facts=facts,
+        style={"pack": "consult"},
+        plan_only=True,
+    )
+    assert calls == ["pages"]
+    assert len(out["pages"]) == 2
+    assert all(pg["blocks"] for pg in out["pages"])
