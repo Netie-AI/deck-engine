@@ -219,3 +219,36 @@ def test_fix5_attached_reference_pptx_auto_binds_as_sample(tmp_path):
     got2 = B.rules("Make a deck using this pptx style", files2, [], tmp_path)
     assert got2["way"] == "same"
     assert got2["sample"] == "f3"
+
+
+def test_fix6_user_photos_go_on_cover_first_and_wrong_lang_kb_images_blocked(tmp_path):
+    """Fix 6: user uploads take priority (cover included), and Chinese KB images are blocked on English decks."""
+    from deck_engine.studio.work import front as FR
+
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    spec = {
+        "meta": {"lang": "en", "title": "Drone Launch"},
+        "style": {"pack": "consult"},
+        "slides": [
+            {"layout": "cover", "title": "AeroX Drone Launch", "image": {"src": "assets/中文架构图.jpg", "alt": "架构图"}},
+            {
+                "layout": "canvas",
+                "title": "Flight endurance",
+                "ref": "kb+/zh_slide_01",
+                "boxes": [
+                    {"id": "t1", "role": "title", "x": 0.05, "y": 0.05, "w": 0.5, "h": 0.1, "text": "Flight endurance"},
+                    {"id": "kbpic", "role": "picture", "x": 0.6, "y": 0.2, "w": 0.3, "h": 0.5, "image": {"src": "assets/zh_diagram.jpg", "alt": "华为架构图"}},
+                ],
+            },
+        ],
+    }
+    after_own = FR.place_own_pictures(spec, [("drone.png", png_bytes, "AeroX carbon fiber drone")])
+    assert after_own["slides"][0]["image"]["licence"] == "own"
+    assert after_own["slides"][0]["image"]["src"].startswith("data:image/png;base64,")
+
+    after_photos = FR.place_photos(after_own, "Launch deck with photos", tmp_path, has_own=True)
+    # User cover photo stays intact
+    assert after_photos["slides"][0]["image"]["licence"] == "own"
+    # Chinese KB diagram box on English slide 2 is stripped
+    s2_pics = [b for b in after_photos["slides"][1]["boxes"] if b.get("image")]
+    assert s2_pics == []

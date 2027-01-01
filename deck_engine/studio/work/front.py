@@ -576,7 +576,67 @@ def _photo_uri(path: Path) -> str:
     return f"data:{mime};base64," + base64.b64encode(blob).decode()
 
 
-def find_topic_photo(d: Path, query: str) -> dict | None:
+def _has_cjk(text: str) -> bool:
+    return bool(re.search(r"[\u3400-\u9fff]", str(text or "")))
+
+
+def _image_lang_conflicts(meta_text: str, deck_lang: str) -> bool:
+    """Block KB/stock images whose metadata/path language conflicts with an English deck."""
+    if str(deck_lang or "").lower().startswith("en") and _has_cjk(meta_text):
+        return True
+    return False
+
+
+def _strip_wrong_lang_images(spec: dict) -> dict:
+    """Remove non-user KB/stock images whose metadata/path or Chinese KB asset conflicts with the deck language."""
+    deck_lang = str((spec.get("meta") or {}).get("lang") or "").lower()
+    if not deck_lang:
+        titles = " ".join(str(s.get("title") or "") for s in spec.get("slides") or [] if isinstance(s, dict))
+        deck_lang = "zh" if _has_cjk(titles) else "en"
+    if not deck_lang.startswith("en"):
+        return spec
+    slides = []
+    for s in spec.get("slides") or []:
+        if not isinstance(s, dict):
+            slides.append(s)
+            continue
+        sl = dict(s)
+        # Check slide-level image
+        img = sl.get("image")
+        if isinstance(img, dict) and img.get("licence") != "own":
+            meta = " ".join(str(img.get(k) or "") for k in ("alt", "title", "credit", "src"))
+            if _image_lang_conflicts(meta, deck_lang) or ("/assets/" in str(img.get("src") or "") or str(img.get("src") or "").startswith("assets/")):
+                sl.pop("image", None)
+        # Check canvas boxes
+        if sl.get("boxes"):
+            new_boxes = []
+            for b in sl.get("boxes") or []:
+                if isinstance(b, dict) and isinstance(b.get("image"), dict):
+                    bimg = b["image"]
+                    is_own = bimg.get("licence") == "own" or str(b.get("id") or "").startswith("own-")
+                    if not is_own:
+                        meta = " ".join(str(bimg.get(k) or "") for k in ("alt", "title", "credit", "src")) + " " + str(b.get("mark") or "")
+                        src_s = str(bimg.get("src") or "")
+                        if _image_lang_conflicts(meta, deck_lang) or ("/assets/" in src_s or src_s.startswith("assets/") or "kb" in str(sl.get("ref") or "").lower()):
+                            continue
+                new_boxes.append(b)
+            sl["boxes"] = new_boxes
+        # Check blocks
+        if sl.get("blocks"):
+            new_blocks = []
+            for b in sl.get("blocks") or []:
+                if isinstance(b, dict) and b.get("type") == "image" and b.get("licence") != "own":
+                    meta = " ".join(str(b.get(k) or "") for k in ("caption", "alt", "title", "credit", "src"))
+                    src_s = str(b.get("src") or "")
+                    if _image_lang_conflicts(meta, deck_lang) or ("/assets/" in src_s or src_s.startswith("assets/")):
+                        continue
+                new_blocks.append(b)
+            sl["blocks"] = new_blocks
+        slides.append(sl)
+    return {**spec, "slides": slides}
+
+
+def find_topic_photo(d: Path, query: str, lang: str = "") -> dict | None:
     """One on-topic free photo, or None. Off-topic hits are dropped. A short fallback query is tried next."""
     queries = photo_queries(query) if query and (" " in query or len(query) > 8 or re.search(r"[\u3400-\u9fff]{5,}", query or "")) else ([query] if query else [])
     if query and query not in queries:
@@ -589,7 +649,7 @@ def find_topic_photo(d: Path, query: str) -> dict | None:
             hits = photos.search(q, 6) or []
         except Exception:
             hits = []
-        ranked = [h for h in hits if topic_hit(q, h) or topic_hit(query, h)]
+        ranked = [h for h in hits if (topic_hit(q, h) or topic_hit(query, h)) and not _image_lang_conflicts(f"{h.get('title') or ''} {h.get('credit') or ''}", lang)]
         hit = ranked[0] if ranked else None
         if hit:
             used = q
@@ -637,15 +697,20 @@ def _fit_cover_title(boxes: list[dict], title: str) -> None:
         b["h"] = need
 
 
-def place_photos(spec: dict, request: str, d: Path) -> dict:
-    """Put an on-topic photo on the cover and one content page when the request asks for pictures."""
+def place_photos(spec: dict, request: str, d: Path, has_own: bool = False) -> dict:
+    """Put an on-topic photo on the cover and one content page when the request asks for pictures.
+    User uploads always take priority, and KB/stock images whose language differs from the deck are blocked."""
+    spec = _strip_wrong_lang_images(spec)
+    deck_lang = str((spec.get("meta") or {}).get("lang") or "")
+    if has_own:
+        return {**spec, "meta": {**(spec.get("meta") or {}), "cover_photo": False}}
     if not wants_pictures(request) and not wants_pictures(str((spec.get("meta") or {}).get("title") or "")):
         title = str((spec.get("meta") or {}).get("title") or "")
         if topic_query(request, title) and (spec.get("meta") or {}).get("cover_photo"):
             spec = {**spec, "meta": {**(spec.get("meta") or {}), "cover_photo": False}}
         return spec
     query = topic_query(request, str((spec.get("meta") or {}).get("title") or ""))
-    photo = find_topic_photo(d, query or request)
+    photo = find_topic_photo(d, query or request, lang=deck_lang)
     meta = {**(spec.get("meta") or {}), "cover_photo": False}
     slides = [dict(s) for s in spec.get("slides") or []]
     if photo and slides:
@@ -713,16 +778,43 @@ def _free_box(boxes: list[dict]) -> dict:
 
 
 def place_own_pictures(spec: dict, pictures: list[tuple[str, bytes, str]]) -> dict:
-    """Put each uploaded picture on the page whose words match what it shows. Unused pictures stay unused."""
+    """Put uploaded pictures first (cover included), then match remaining uploads to content slides."""
     if not pictures:
         return spec
     slides = [dict(s) for s in spec.get("slides") or []]
     blob = json.dumps(spec, ensure_ascii=False)
     used_pages: set[int] = set()
     style = spec.get("style") or {}
+    cover_done = False
     for name, raw, about in pictures:
         uri = _pic_uri(raw)
         if uri in blob:
+            continue
+        # User upload takes priority on the cover first
+        if not cover_done and slides and slides[0].get("layout") in ("cover", "canvas", "hero_image"):
+            cover = dict(slides[0])
+            photo_obj = {"src": uri, "licence": "own", "alt": (about or name)[:80], "title": (about or name)[:80]}
+            if cover.get("layout") == "canvas" or cover.get("boxes"):
+                cover.pop("image", None)
+                boxes = [dict(b) for b in cover.get("boxes") or []]
+                pic = next((b for b in boxes if b.get("role") in ("picture", "photo") or b.get("image")), None)
+                if pic:
+                    pic["id"] = f"own-{Path(name).stem}"
+                    pic["image"] = {"fit": "cover", **photo_obj}
+                    if float(pic.get("w") or 1) > 0.5:
+                        pic.update(x=0.58, y=0.16, w=0.36, h=0.68)
+                    _fit_cover_title(boxes, str(cover.get("title") or ""))
+                else:
+                    _fit_cover_title(boxes, str(cover.get("title") or ""))
+                    boxes.append({"id": f"own-{Path(name).stem}", "role": "picture", "x": 0.58, "y": 0.16, "w": 0.36, "h": 0.68,
+                                  "image": {"fit": "cover", **photo_obj}})
+                cover["boxes"] = boxes
+            else:
+                cover["image"] = {**photo_obj, "hero": True}
+            slides[0] = cover
+            used_pages.add(0)
+            cover_done = True
+            blob = json.dumps({"slides": slides}, ensure_ascii=False)
             continue
         blob_about = f"{about or ''} {Path(name).stem}"
         keys = [w for w in re.findall(r"[A-Za-z]{3,}", blob_about) if w.lower() not in TOPIC_STOP]

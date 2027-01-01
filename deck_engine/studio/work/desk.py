@@ -1017,8 +1017,9 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
                 r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, budget=budget)
             except BudgetExceeded as e:
                 log(f"预算上限，保留当前结果：{e}")
-        r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d))
-        r["spec"] = FR.place_own_pictures(r["spec"], _pictures(d, p))
+        own_pics = _pictures(d, p)
+        r["spec"] = FR.place_own_pictures(r["spec"], own_pics)
+        r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d, has_own=bool(own_pics)))
         r["spec"] = FR.spread_layouts(r["spec"], seed)
         originals = [dict(s) for s in (r.get("spec") or {}).get("slides") or []]
         r["spec"] = FR.settle_spec(r["spec"], originals)
