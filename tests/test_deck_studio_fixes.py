@@ -804,7 +804,7 @@ def test_each_page_gets_a_kb_attempt_before_retries_when_the_budget_stops(tmp_pa
     hand.dress(pages, [0, 1, 2], 1, "Capacity", "en", {"pack": "consult", "seed": 1}, {},
                tmp_path, ask, None, lambda t: None)
     assert order, "KB layout was never attempted"
-    assert all(n == "layout" for n, _ in order)
+    assert all(n == "slide" for n, _ in order)
     first = [page for _, page in order[:3]]
     assert sorted(first) == ["Capacity 0", "Capacity 1", "Capacity 2"], order
 

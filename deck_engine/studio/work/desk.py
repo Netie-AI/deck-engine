@@ -108,7 +108,8 @@ def _ask(record: list, budget: DeckBudget | None = None):
     Search/judge needs a short answer; the deck writer still gets a long one."""
     def ask(system: str, prompt: str, need: str, images=None) -> dict:
         if budget is not None:
-            budget.check(need)
+            # KB adapt keeps need "slide" so the prompt schema stays valid, but it may use the calls reserved for layouts.
+            budget.check("layout" if system.startswith("You adapt finished slides exactly") else need)
         ok, why = ai.ready()
         if not ok:
             raise Err(f"需要模型来写：{why}")

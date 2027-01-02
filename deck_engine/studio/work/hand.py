@@ -354,7 +354,7 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
             try:
                 got = ask("You adapt finished slides exactly. JSON only.", K.ADAPT.format(deck=title, no=page, of=of, moment=t["moment"], title=p["title"], points="; ".join(body[:40]), facts="; ".join(facts[:40]) or "see the materials",
                           missing="nothing", materials="\n".join(body + facts), page=json.dumps(t["native"], ensure_ascii=False), lang="Chinese (keep product names)" if zh else "English",
-                          icons=", ".join(sorted(icons.NAMES)[:140]), label="", notes=notes, slots=K.slot_context(t)), "layout")
+                          icons=", ".join(sorted(icons.NAMES)[:140]), label="", notes=notes, slots=K.slot_context(t)), "slide")
                 new, issues = K.adapt(t, got)
                 try:
                     from ..learnkit.pack import restore_chrome, reuse_pictures
