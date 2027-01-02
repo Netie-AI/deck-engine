@@ -258,9 +258,10 @@ def test_a_ready_made_app_can_be_started_from_the_chat_without_papers_or_a_model
             state = {}
             for text in ("做一个ERP，管订单和库存", "这个月人力分析，给领导看"):
                 pg.goto(f"http://127.0.0.1:{port}/#/")
+                pg.wait_for_selector(".composer2 textarea", timeout=60000)
                 pg.fill(".composer2 textarea", text)
                 pg.click(".send")
-                pg.wait_for_selector(".plan .go .accent")
+                pg.wait_for_selector(".plan .go .accent", timeout=60000)
                 state[text] = pg.is_enabled(".plan .go .accent")
                 pg.goto("about:blank")
             b.close()

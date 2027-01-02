@@ -51,7 +51,7 @@ Language: LANG. Plain words, result first, no slogans, no long dashes.
 You get the page as JSON. "<=24" means a text of at most 24 characters (a Chinese character counts 1, a Latin letter or digit half). 0 means a number.
 - Return the same JSON with every box filled from the facts. Keep keys and nesting. A list may be shorter than shown, never longer. A table row is a list in the order of the columns.
 - Every figure stands in the facts or is a plain sum, share or difference of them. No figure for a box: leave the box out. Never invent one.
-- "title" is a full sentence with the result; put ==marks== round the one figure that matters.
+- "title" is a full sentence with the result; put ==marks== round the one figure that matters. Keep the page title's subject and both ends of every from-to figure. Never cut a title or a KPI foot in the middle of a phrase.
 - "icon": one of the names listed. "highlight": positions in the list, from 0. "delta" {"from","to"}: positions of two columns. "notes": [{"at", "text"}]. "target": {"value", "label"}, only a target the facts state.
 - "totals": positions of the bars that are totals, from 0. "total" of a table: a list in the order of the columns.
 - a status column has "tones": {the word in the cell: "good" | "warn" | "bad" | "neutral"}.
@@ -301,12 +301,21 @@ def write(name: str | dict, facts: str, ask, sets: dict | None = None, brief: st
     """Ask, fill, send back what is wrong; the round with the fewest faults is kept, and what is still wrong is returned."""
     system = SYSTEM.replace("LANG", lang) + "\nIcons: " + ", ".join(sorted(ICONS))
     empty = json.dumps(blank(form(name)), ensure_ascii=False)
-    got = ask(system, f"This page: {what or FORMS[name][1]}\n\nForm:\n{empty}\n\nFacts:\n{facts}") or {}
+    head = f"This page: {what or (FORMS[name][1] if isinstance(name, str) and name in FORMS else 'a filled page')}"
+    if brief:
+        head += f"\nPage title: {brief}\nKeep this title's subject and figures on the page."
+    got = ask(system, f"{head}\n\nForm:\n{empty}\n\nFacts:\n{facts}") or {}
     best = check(name, got, sets, brief)
     for _ in range(rounds):
         if not best[1]:
             break
-        got = ask(system, f"Your page:\n{json.dumps(got, ensure_ascii=False)}\n\nWrong, change only this:\n- " + "\n- ".join(best[1][:12]) + f"\n\nForm:\n{empty}\n\nFacts:\n{facts}") or got
+        try:
+            got = ask(system, f"Your page:\n{json.dumps(got, ensure_ascii=False)}\n\nWrong, change only this:\n- " + "\n- ".join(best[1][:12]) + f"\n\nForm:\n{empty}\n\nFacts:\n{facts}") or got
+        except RuntimeError as e:
+            # Keep the first filled answer when there is no budget left for a correction.
+            if type(e).__name__ != "BudgetExceeded":
+                raise
+            break
         now = check(name, got, sets, brief)
         if len(now[1]) < len(best[1]):
             best = now

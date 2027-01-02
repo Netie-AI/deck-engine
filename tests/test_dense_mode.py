@@ -173,6 +173,21 @@ def test_every_section_and_table_gets_a_page(monkeypatch):
     assert shown == len(inv["tables"])
 
 
+def test_write_page_keeps_shared_metrics_unchanged():
+    inv = _inv(COLD)
+    ms = _ms(inv)
+    ex = _ex(inv, ms)
+    M = {m["id"]: m for m in ms}
+    before = dict(M)
+    ranking = next(s for s in inv["secs"] if s["tables"])
+    p = {"chapter": "x", "title": ranking["head"], "secs": [ranking["id"]], "lines": list(ranking["lines"]),
+         "exhibits": list(ranking["exhibits"][:1]), "form": "evidence", "recipe": "ranking"}
+    ask, _ = _stub()
+    D.write_page(p, inv, ex, M, "zh", ask, "deck", 0)
+    assert M == before
+    assert any(mid.startswith(ranking["tables"][0] + ".") for mid in p["_mids"])
+
+
 # ------------------------------------------------------------------ writer contract / faults
 
 
@@ -327,16 +342,22 @@ def test_shapes_offer_icon_on_tiles_cards_bullets_and_process():
 
 def test_dense_uses_hw_report(monkeypatch):
     r, _ = _write(CLINIC, pages=10, monkeypatch=monkeypatch)
-    assert r["spec"]["style"]["pack"] == "hw-report"
+    packs = {d["pack"] for d in D.DENSE_DESIGNS}
+    assert r["spec"]["style"]["pack"] in packs
+    asked = D.write([("notes.md", CLINIC)], "按华为汇报做一份密排", _stub()[0], "zh", 10, seed=3, log=lambda t: None)
+    assert asked["spec"]["style"]["pack"] == "hw-report"
     pack = json.loads((ROOT / "deck_engine" / "packs" / "hw-report.json").read_text("utf-8"))
     assert pack["type"]["title"] == 46 and pack["type"]["body"] == 21
+    other = D.style_for(3, "make a dense review")
+    assert other["pack"] == D.DENSE_DESIGNS[3]["pack"]
+    assert other["variety"] is True
 
 
 def test_front_page_has_a_dense_option():
     js = (ROOT / "deck_engine" / "studio" / "static" / "work.js").read_text("utf-8")
     assert "密排" in js and "b.dense" in js
     desk = (ROOT / "deck_engine" / "studio" / "work" / "desk.py").read_text("utf-8")
-    assert '"dense"' in desk and "dense_mode" in desk
+    assert '"dense"' in desk and "dense_mode.write" not in desk
 
 
 def test_writer_is_told_the_dense_budget_and_writer_fields():

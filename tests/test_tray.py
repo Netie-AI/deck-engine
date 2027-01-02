@@ -50,3 +50,8 @@ def test_only_the_next_start_can_stop_it_and_never_in_the_middle_of_a_job(tmp_pa
     import time
     time.sleep(.6)
     assert stopped == [1]
+
+
+def test_quit_does_not_wait_forever_for_open_connections():
+    boot = (Path(__file__).resolve().parents[1] / "packaging" / "netiedeck.py").read_text("utf-8")
+    assert "timeout_graceful_shutdown=8" in boot

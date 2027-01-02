@@ -183,16 +183,16 @@ def test_what_a_person_types_under_a_deck_goes_to_the_tools(web, tmp_path, monke
 
 
 def test_blue_shelf_holds_when_the_weekly_report_was_fitted_to_fold(web, tmp_path, monkeypatch):  # noqa: F811
-    """Seed 0 deals huawei-review fold. Asking only for blue and shelf must not re-roll the title into a 3px table overflow."""
+    """Seed 0 deals the neutral mixed-slate fold. Asking only for blue and shelf must not re-roll the title into a 3px table overflow."""
     import random
     from tests.test_suite import make
     c = web
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
     real = random.randrange
     monkeypatch.setattr(random, "randrange", lambda n, *a, **k: 0 if n == 1000 and not a and not k else real(n, *a, **k))
-    pid, cid, rid, _ = make(c, PAPER, "变更周报.md")
+    pid, cid, rid, _ = make(c, PAPER, "变更周报.md", change={"seed": 0})
     g = json.loads((tmp_path / "same" / "projects" / pid / "runs" / rid / "pages.json").read_text("utf-8"))
-    assert g["seed"] == 0 and g["style"].get("pack") == "huawei-review" and g["style"].get("stage") == "fold"
+    assert g["seed"] == 0 and g["style"].get("pack") == "mixed-slate" and g["style"].get("stage") == "fold"
 
     def hand(s, p, n, need):
         return {"calls": [{"tool": "design", "args": {"accent": "#0B4F9E", "ground": "shelf"}}], "say": "换成了蓝色长台", "done": True} if need == "calls" else model(s, p, n, need)

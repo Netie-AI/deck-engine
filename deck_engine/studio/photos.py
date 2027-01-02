@@ -16,6 +16,7 @@ import io
 import json
 import os
 import re
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -23,7 +24,9 @@ from pathlib import Path
 UA = "DeckStudio/0.7 (https://netie.ai; contact@netie.ai) python-urllib"   # Wikimedia refuses files to clients without a contact (HTTP 403)
 COMMONS = "https://commons.wikimedia.org/w/api.php"
 PEXELS = "https://api.pexels.com/v1/search"
+OPENVERSE = "https://api.openverse.org/v1/images/"
 HOSTS = ("upload.wikimedia.org", "thumb.wikimedia.org", "images.pexels.com")
+_SEEN_HOSTS: set[str] = set()
 FREE = re.compile(r"^(CC0|Public domain|PD\b|PDM)", re.I)
 MAX_BYTES = 20 * 1024 * 1024
 TIMEOUT = 25
@@ -34,15 +37,22 @@ class PhotoError(Exception):
 
 
 def _get(url: str, headers: dict | None = None, limit: int = MAX_BYTES) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
-    try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            blob = r.read(limit + 1)
-    except Exception as e:  # network, DNS, HTTP errors: the studio works without photos
-        raise PhotoError(f"photo search is offline ({type(e).__name__})") from None
-    if len(blob) > limit:
-        raise PhotoError("photo too large")
-    return blob
+    last = None
+    for attempt in range(3):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+                blob = r.read(limit + 1)
+            if len(blob) > limit:
+                raise PhotoError("photo too large")
+            return blob
+        except PhotoError:
+            raise
+        except Exception as e:  # network, DNS, HTTP errors: retry, then the studio works without photos
+            last = e
+            if attempt < 2:
+                time.sleep(0.4 * (2 ** attempt))
+    raise PhotoError(f"photo search is offline ({type(last).__name__})") from None
 
 
 def _strip(html: str) -> str:
@@ -61,7 +71,30 @@ def search(query: str, n: int = 8) -> list[dict]:
         except PhotoError:
             pass
     if len(out) < n:
-        out += _commons(q, n - len(out))
+        got = []
+        for attempt in range(3):
+            try:
+                got = _commons(q, n - len(out))
+                if got:
+                    break
+            except PhotoError:
+                got = []
+            if attempt < 2:
+                time.sleep(0.4 * (2 ** attempt))
+        out += got
+    if len(out) < n:
+        got = []
+        for attempt in range(3):
+            try:
+                got = _openverse(q, n - len(out))
+                if got:
+                    break
+            except PhotoError:
+                got = []
+            if attempt < 2:
+                time.sleep(0.4 * (2 ** attempt))
+        out += got
+    _remember(out)
     return out[:n]
 
 
@@ -70,6 +103,8 @@ def _commons(q: str, n: int) -> list[dict]:
               "gsrlimit": "50", "prop": "imageinfo", "iiprop": "url|extmetadata|size", "iiurlwidth": "480",
               "iiextmetadatafilter": "LicenseShortName|Artist", "format": "json"}
     d = json.loads(_get(COMMONS + "?" + urllib.parse.urlencode(params), limit=4_000_000))
+    if d.get("error"):
+        raise PhotoError(str((d.get("error") or {}).get("info") or "commons error"))
     pages = sorted((d.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
     out = []
     for p in pages:
@@ -116,16 +151,49 @@ def _pexels(q: str, n: int) -> list[dict]:
     return out
 
 
+def _remember(hits: list[dict]) -> None:
+    for h in hits:
+        for key in ("full", "thumb"):
+            host = urllib.parse.urlparse(h.get(key) or "").hostname
+            if host:
+                _SEEN_HOSTS.add(host)
+
+
+def _openverse(q: str, n: int) -> list[dict]:
+    """A second free source: Openverse, CC0 and public-domain only."""
+    url = OPENVERSE + "?" + urllib.parse.urlencode({"q": q, "license": "cc0,pdm", "page_size": str(min(max(n * 2, 8), 20))})
+    d = json.loads(_get(url, limit=4_000_000))
+    out = []
+    for ph in d.get("results") or []:
+        lic = str(ph.get("license") or "").lower()
+        if lic not in ("cc0", "pdm", "cc0 1.0"):
+            continue
+        full = str(ph.get("url") or "")
+        thumb = str(ph.get("thumbnail") or full)
+        if not full.startswith("https://"):
+            continue
+        w, h = int(ph.get("width") or 0), int(ph.get("height") or 0)
+        if w and h and (w < 800 or w < h):
+            continue
+        out.append({"id": "ov-" + str(ph.get("id") or hashlib.sha1(full.encode()).hexdigest()[:12]),
+                    "title": (ph.get("title") or q)[:90], "thumb": thumb, "full": full,
+                    "page": ph.get("foreign_landing_url") or "", "credit": f"Photo: {ph.get('creator') or 'Openverse'}, CC0",
+                    "licence": "CC0", "provider": "Openverse", "w": w, "h": h})
+        if len(out) >= n:
+            break
+    return out
+
+
 def _host_ok(url: str) -> bool:
     u = urllib.parse.urlparse(url)
-    return u.scheme == "https" and u.hostname in HOSTS
+    return u.scheme == "https" and bool(u.hostname) and (u.hostname in HOSTS or u.hostname in _SEEN_HOSTS)
 
 
 def save(url: str, out: Path, max_w: int = 2400) -> dict:
     """Download a photo from an allowed host, re-encode it as JPEG and say whether it is light or dark
     on its left half (where the cover text sits)."""
     if not _host_ok(url):
-        raise PhotoError("photos come from Wikimedia Commons or Pexels only")
+        raise PhotoError("photos come from Wikimedia Commons, Openverse or Pexels only")
     from PIL import Image, ImageStat
     blob = _get(url)
     try:

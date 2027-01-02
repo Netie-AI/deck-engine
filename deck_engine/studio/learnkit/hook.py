@@ -120,8 +120,13 @@ def note_change(store: Path | None, pages, changed, action: str, parent: str = "
     """changed pages go down; other pages of this run that kept their design go up."""
     changed = changed if isinstance(changed, list) else [changed]
     note_feedback(store, changed, action, parent=parent, child=child)
-    refs = {p.get("ref") for p in changed if isinstance(p, dict)}
-    others = [p for p in (pages or []) if isinstance(p, dict) and p.get("ref") and p.get("ref") not in refs]
+    def _ref(p):
+        if not isinstance(p, dict):
+            return ""
+        return p.get("ref") or ((p.get("front") or {}).get("id") if isinstance(p.get("front"), dict) else "")
+
+    refs = {_ref(p) for p in changed if _ref(p)}
+    others = [p for p in (pages or []) if _ref(p) and _ref(p) not in refs]
     note_feedback(store, others, "keep", parent=parent, child=child)
 
 

@@ -20,7 +20,7 @@ from ..style import load_pack
 from ..util import contrast, hex_rgb
 
 RED = "#C7000B"
-KEEP = ("pack", "stage", "brand", "palette", "title_style", "card", "msg_style", "callout_style", "chart_style", "bg_tone", "interlude", "cover", "suite", "variety")
+KEEP = ("pack", "stage", "brand", "palette", "title_style", "card", "msg_style", "callout_style", "chart_style", "bg_tone", "interlude", "cover", "suite", "variety", "density")
 # name, colour, the moods it suits. Red leads: it is the house colour, and the others are for other occasions.
 COLOURS = {"red": ("中国红", "Red", RED, "review report bold"), "sea": ("深海蓝", "Deep sea", "#0B4F9E", "technical customer calm report"), "pine": ("松石绿", "Pine", "#0B6B4F", "calm people energy customer"),
            "slate": ("石墨灰", "Slate", "#37424F", "technical review calm"), "plum": ("绛紫", "Plum", "#5B3FA8", "people training bold"), "copper": ("赤铜", "Copper", "#A2480C", "people customer energy"),
@@ -29,7 +29,11 @@ GROUNDS = {"mast": ("天幕", "Curtain"), "side": ("侧岸", "Bank"), "shelf": (
 SCENES = (("review", r"评审|汇报|答辩|述职|经营|复盘|月报|周报|review|report|defen[cs]e|board"), ("technical", r"技术|架构|方案|集群|交付|网络|算力|机房|部署|technical|architecture|cluster|deploy|design"),
           ("customer", r"客户|投标|售前|建议书|合作|customer|bid|proposal|partner|pitch"), ("training", r"培训|课程|学习|新人|讲解|training|course|learn|onboard"),
           ("people", r"团队|文化|员工|活动|年会|感谢|team|culture|event|people"), ("energy", r"绿色|能源|环保|节能|碳|energy|green|carbon|sustain"))
-PACKS = ("huawei-red", "hw-report", "huawei-review", "hw-vivid")
+NEUTRAL_PACKS = ("minimal-light", "consulting-light", "mixed-slate", "pitch-light")
+HUAWEI_PACKS = ("huawei-red", "hw-report", "huawei-review", "hw-vivid")
+PACKS = (*NEUTRAL_PACKS, *HUAWEI_PACKS)
+HUAWEI_WANT = re.compile(r"hw-report|huawei|华为|红头汇报", re.I)
+DENSE_WANT = re.compile(r"密排|详细|\bdense\b|\bdetailed\b", re.I)
 COVERS = ("page:window", "page:bleed", "page:poster", "split", "wash")
 TITLES = ("rule", "bar", "rail", "number", "kicker", "plain", "band")
 CARDS = ("strip", "filled", "top", "outline", "lift", "halo", "fade", "glass", "none")
@@ -37,20 +41,20 @@ HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 DESIGN = """You are the art director of a house that makes dense work presentations. Design N looks for ONE deck; the person picks one and every page of the deck is drawn in it.
 The request tells the occasion, the reader and the mood. Each look answers it in its own way; no two share a colour or a ground.
-"accent": one #RRGGBB, strong enough that white words read on it. Unless the request says otherwise the first look is #C7000B, the house red.
+"accent": one #RRGGBB, strong enough that white words read on it. Unless the request asks for Huawei or a red brand, do not use #C7000B and do not pick a Huawei pack.
 "ground": what stands behind the content: GROUNDS
 "cover": page:window (a picture with a white sheet reaching into it) | page:bleed (a picture from edge to edge) | page:poster (the title as large as the page) | split | wash
-"pack": huawei-red | hw-report | huawei-review | hw-vivid
+"pack": minimal-light | consulting-light | mixed-slate | pitch-light | huawei-red | hw-report | huawei-review | hw-vivid
 "zh", "en": a short name that says how it feels, 2 to 6 Chinese characters, 1 to 3 English words. No company names.
 "scene": what a picture for the cover shows, 6 to 14 English words, no people's names, no words in the picture.
-JSON only: {"looks": [{"zh": "", "en": "", "accent": "#C7000B", "ground": "mast", "cover": "page:window", "pack": "huawei-red", "scene": ""}]}"""
+JSON only: {"looks": [{"zh": "", "en": "", "accent": "#1F4E79", "ground": "mast", "cover": "page:window", "pack": "minimal-light", "scene": ""}]}"""
 
 
 def scenes(text: str) -> set[str]:
     return {k for k, p in SCENES if re.search(p, text or "", re.I)} or {"report"}
 
 
-def make(colour: str, ground: str, pack: str, cover: str, zh: str = "", en: str = "", rng: random.Random | None = None, scene: str = "") -> dict:
+def make(colour: str, ground: str, pack: str, cover: str, zh: str = "", en: str = "", rng: random.Random | None = None, scene: str = "", seed: int | None = None) -> dict:
     """A suite from its parts. colour: a name of COLOURS or #RRGGBB."""
     named = COLOURS.get(colour)
     hx = named[2] if named else colour
@@ -59,8 +63,17 @@ def make(colour: str, ground: str, pack: str, cover: str, zh: str = "", en: str 
     r = rng or random.Random(f"{hx}{ground}{pack}")
     p = load_pack(pack)                           # a pack says what goes with it: a card style of another pack has labels nobody can read
     may = lambda key, floor: [v for v in p.get(key) or floor if v in floor] or list(floor)
-    style = {"pack": pack, "stage": ground, "cover": cover, "title_style": "bar" if ground in ("mast", "scene") and "bar" in may("title_styles", TITLES) else r.choice(may("title_styles", ("bar", "rule", "kicker"))),
-             "card": r.choice(may("cards", CARDS)), "msg_style": r.choice(may("msg_styles", ("bar", "rail", "line"))), "bg_tone": "white", "callout_style": r.choice(may("callout_styles", ("", "note", "soft"))),
+    titles = may("title_styles", ("bar", "rule", "kicker"))
+    tones = may("bg_tones", ("white", "warm", "cool"))
+    if seed is None:
+        title_style, bg_tone = r.choice(titles), r.choice(tones)
+    else:
+        pairs = [(t, tone) for t in titles for tone in tones]
+        alt = [p for p in pairs if p != ("bar", "white")] or pairs
+        title_style, bg_tone = alt[int(seed) % len(alt)]
+    style = {"pack": pack, "stage": ground, "cover": cover, "title_style": title_style,
+             "card": r.choice(may("cards", CARDS)), "msg_style": r.choice(may("msg_styles", ("bar", "rail", "line"))),
+             "bg_tone": bg_tone, "callout_style": r.choice(may("callout_styles", ("", "note", "soft"))),
              "chart_style": r.choice(may("chart_styles", ("", "focus", "labels")))}
     if pack == "hw-vivid":
         style["palette"] = "vivid"
@@ -81,11 +94,19 @@ def draw(n: int = 4, seed: int = 0, request: str = "", avoid: tuple = (), taste:
         return sorted(pool, key=lambda k: -(rng.random() ** (1 / max(.05, w(k)))))
     grounds = deal([g for g in GROUNDS if g != "none"], like)
     others = deal([c for c in COLOURS if c != "red"], lambda c: like(c) * (3 if want & set(COLOURS[c][3].split()) else 1))
-    covers, packs = deal(list(COVERS[:3]), like), deal(list(PACKS), like)
+    wants_hw = bool(HUAWEI_WANT.search(request or ""))
+    wants_dense_hw = wants_hw and bool(DENSE_WANT.search(request or ""))
+    pack_pool = list(HUAWEI_PACKS) if wants_hw else list(NEUTRAL_PACKS)
+    covers, packs = deal(list(COVERS[:3]), like), deal(pack_pool, like)
+    if wants_dense_hw and "hw-report" in packs:
+        packs = ["hw-report", *[p for p in packs if p != "hw-report"]]
     out = []
     for i in range(n * 3):
-        colour = "red" if i % 2 == 0 else others[(i // 2) % len(others)]
-        x = make(colour, grounds[i % len(grounds)], packs[i % len(packs)], covers[i % len(covers)], rng=rng)
+        if wants_hw:
+            colour = "red" if i % 2 == 0 else others[(i // 2) % len(others)]
+        else:
+            colour = others[i % len(others)]
+        x = make(colour, grounds[i % len(grounds)], packs[i % len(packs)], covers[i % len(covers)], rng=rng, seed=seed + i)
         if x["id"] not in avoid:
             out.append(x)
         if len(out) == n:
@@ -113,9 +134,15 @@ def only(style: dict | None) -> dict:
     return {k: copy.deepcopy(v) for k, v in (style or {}).items() if k in KEEP}
 
 
+def holds_geometry(style: dict | None) -> bool:
+    """Dense pages keep the geometry they were fitted to. A later suite may change colour, cover and depth."""
+    st = style or {}
+    return st.get("variety") is False or st.get("density") == "dense"
+
+
 def packed(style: dict, now: dict) -> dict:
     """A design for pages that are packed to the edge (dense_mode.py): the colour, the cover and the depth of it. The rest is geometry the pages were fitted to."""
-    return {**only(now), **{k: copy.deepcopy(style[k]) for k in ("brand", "cover", "stage", "suite") if k in style}} if now.get("variety") is False else style
+    return {**only(now), **{k: copy.deepcopy(style[k]) for k in ("brand", "cover", "stage", "suite") if k in style}} if holds_geometry(now) else style
 
 
 def check(style: dict) -> list[str]:
@@ -124,7 +151,8 @@ def check(style: dict) -> list[str]:
         return ["style: not an object"]
     bad = [f"style.{k}: not known" for k in style if k not in KEEP]
     one = {"pack": PACKS, "cover": COVERS, "title_style": TITLES, "card": CARDS, "msg_style": ("bar", "rail", "line", "plain"),
-           "callout_style": ("", "note", "soft", "outline"), "chart_style": ("", "grid", "focus", "labels"), "bg_tone": ("white", "warm", "cool"), "palette": ("vivid",), "interlude": (True, False), "variety": (True, False)}
+           "callout_style": ("", "note", "soft", "outline"), "chart_style": ("", "grid", "focus", "labels"), "bg_tone": ("white", "warm", "cool"), "palette": ("vivid",), "interlude": (True, False), "variety": (True, False),
+           "density": ("dense", "standard", "packed", "airy")}
     bad += [f"style.{k}: {str(style[k])[:30]}" for k, v in one.items() if k in style and style[k] not in v]
     if "brand" in style:
         b = style["brand"]

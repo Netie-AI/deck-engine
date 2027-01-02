@@ -110,24 +110,25 @@ b{font-weight:700}
 .p-take-mark{flex:none;width:9px;height:9px;margin-top:.5em;background:var(--accent)}
 .p-take-text{font-size:calc(var(--t-small) * var(--fit,1));font-weight:700;color:var(--ink);line-height:1.4}
 /* key message */
-.msg{position:absolute;display:flex;align-items:center;gap:18px;padding:0 24px 0 18px;background:var(--accent-soft);border-left:6px solid var(--accent);overflow:hidden}
+.msg{position:absolute;z-index:4;display:flex;align-items:center;gap:18px;padding:0 24px 0 18px;background:var(--accent-soft);border-left:6px solid var(--accent);overflow:hidden}
+.stg,.stg-sheet{z-index:0}
 .msg-label{flex:none;min-width:126px;white-space:nowrap;font-weight:700;font-size:var(--t-small);color:var(--accent-on-soft,var(--accent));line-height:1.3}
 .msg-text{flex:1;min-width:0;font-size:calc(var(--t-body) * var(--fit,1));font-weight:700;line-height:1.4;color:var(--ink)}
 /* kpis */
 .kpis{position:relative}
-.kpi{position:absolute;top:0;display:flex;flex-direction:column;padding:18px 22px 16px}
+.kpi{position:absolute;top:0;display:flex;flex-direction:column;padding:18px 22px 16px;overflow:hidden}
 .kpi-card{background:var(--card-bg);border-radius:var(--radius)}
 .kpi-glass{background:rgba(16,23,38,.78);border:1px solid rgba(255,255,255,.24);border-radius:max(var(--radius),12px)}
 .panel-outline-kpi,.kpi-card.outline{border:1px solid var(--card-line)}
 .kpi-rule{border-top:3px solid var(--accent);padding:14px 4px 6px}
-.kpi-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.kpi-label{font-size:var(--t-small);font-weight:600;color:var(--muted)}
+.kpi-top{display:flex;justify-content:space-between;align-items:center;gap:10px;min-width:0}
+.kpi-label{flex:1;min-width:3.5em;overflow:hidden;font-size:var(--t-small);font-weight:600;color:var(--muted);line-height:1.3}
 .kpi-mid{flex:1;display:flex;align-items:flex-end;justify-content:space-between;gap:10px;min-height:0}
 .kpi-val{font-family:var(--f-num);font-weight:700;line-height:1.18;color:var(--ink);letter-spacing:-.02em;white-space:nowrap}
 .kpi-unit{font-size:.36em;font-weight:600;color:var(--muted);margin-left:6px;letter-spacing:0}
 .kpi-foot{font-size:var(--t-foot);color:var(--muted);margin-top:8px}
 .kpi.kpi-side{flex-direction:row;align-items:center;gap:22px;padding:8px 22px}
-.kpi-side .kpi-val{flex:none}.kpi-side .kpi-words{min-width:0;flex:1}.kpi-side .kpi-top{justify-content:flex-start}.kpi-side .kpi-foot{margin-top:4px}
+.kpi-side .kpi-val{flex:none}.kpi-side .kpi-words{min-width:7.5em;flex:1}.kpi-side .kpi-top{justify-content:flex-start}.kpi-side .kpi-foot{margin-top:4px}
 .pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:var(--t-foot);font-weight:700;white-space:nowrap;line-height:1.5}
 .tbl-grown .pill{font-size:max(var(--t-foot),.84em)}
 .pill-good{background:var(--good-soft);color:var(--good-ink)}
@@ -143,6 +144,8 @@ b{font-weight:700}
 .tbl.tbl-house th{background:var(--table-header);color:var(--table-header-ink,#FFFFFF);text-transform:none;letter-spacing:0;
   border-bottom:none;text-align:center;vertical-align:middle;padding-bottom:0}
 .tbl td{border-bottom:1px solid var(--line);padding:0 10px;vertical-align:middle;overflow:hidden}
+.tbl td:first-child{white-space:normal}
+.tbl td.numcell,.tbl td.barcell,.tbl td.heatcell,.tbl td.pillcell{white-space:nowrap;word-break:normal}
 .tbl td:first-child,.tbl th:first-child{padding-left:4px}
 .tbl tr.tr-hl td{background:var(--accent-soft)}
 /* glass: translucent header and banded cells with white gaps (fact tables on real decks) */
@@ -408,9 +411,9 @@ td{font-variant-numeric:tabular-nums}
 .sc-num{font-family:var(--f-num);font-weight:700;font-size:150px;line-height:1;color:var(--accent);margin-bottom:18px}
 /* statement */
 /* page shape choices (style.msg_style, callout_style, card top, interlude) */
-.slide .msg.msg-rail{background:none;border-left:8px solid var(--accent);border-radius:0}
-.slide .msg.msg-line{background:none;border-left:0;border-radius:0;padding-left:0;border-bottom:2px solid var(--accent)}
-.slide .msg.msg-plain{background:none;border-left:0;border-radius:0;padding-left:0}
+.slide .msg.msg-rail{background:var(--paper);border-left:8px solid var(--accent);border-radius:0}
+.slide .msg.msg-line{background:var(--paper);border-left:0;border-radius:0;padding-left:0;border-bottom:2px solid var(--accent)}
+.slide .msg.msg-plain{background:var(--paper);border-left:0;border-radius:0;padding-left:0}
 .slide .msg.msg-plain .msg-label,.slide .msg.msg-line .msg-label{width:auto;flex:none;letter-spacing:.14em}
 .slide .co-note{background:none;color:var(--ink);border-left:6px solid var(--accent);border-radius:0;padding-left:22px}
 .slide .co-note .co-label{background:none;color:var(--accent-text,var(--accent));padding:0}

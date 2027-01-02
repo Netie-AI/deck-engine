@@ -348,7 +348,8 @@ def main() -> int:
     try:
         import uvicorn
         app = studio.create_app()
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+        # Quit must finish. uvicorn waits forever for open connections unless this timeout is set.
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=8))
 
         def stop():
             server.should_exit = True

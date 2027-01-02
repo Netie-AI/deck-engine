@@ -66,6 +66,7 @@ THE PAGE
 - "title": one full sentence with the result, at most 30 Chinese characters or 14 English words. "subtitle": scope, period or unit in one short line. "message": why it matters, one sentence of at most 45 characters.
 - "blocks": 2 to 4 blocks, the main visual first. The main visual is one of the forms under MAIN. The others add what it does not say: key figures, reading notes, a table, cards. Never the same facts twice.
 - Together 250 to 450 Chinese characters (or 130 to 230 English words) on the page: full, but every line short. A label has at most 10 characters, a point at most 24, the text of a card 20 to 55, a table cell at most 22.
+- On a dense work report the same page holds 500 to 700 Chinese characters and 3 to 6 blocks, still in short lines.
 - "takeaway": one sentence with what follows from the page.
 - "notes": what the speaker says, 2 to 4 sentences.
 - A fact marked [data] is drawn with all its figures: a chart when it has one or two columns of numbers, a table when it has more.
@@ -124,7 +125,46 @@ def _clean(o):
         return {k: _clean(v) for k, v in o.items() if v is not None}
     if isinstance(o, list):
         return [_clean(v) for v in o if v is not None]
+    if isinstance(o, str):
+        if o.startswith("data:") or ";base64," in o[:48]:
+            return o
+        return o.replace("==", "").replace("**", "")
     return o
+
+
+_DATE_ONLY = re.compile(r"^(今天是\s*)?\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?。?$")
+_LINE_ID = re.compile(r"^(?:L|H|M|E|S)\d+\s*")
+
+
+def _date_only(text: str) -> bool:
+    return bool(_DATE_ONLY.match(re.sub(r"\s+", "", str(text or ""))))
+
+
+def _plain_title(text: str, fallback: str = "") -> str:
+    """A page title stays a whole phrase. English is counted in words, never cut at 30 characters."""
+    t = _LINE_ID.sub("", str(text or "")).strip()
+    t = re.sub(r"^(?:[-*]\s+|\d+[.)、]\s*)", "", t).strip()
+    zh = bool(re.search(r"[\u3400-\u9fff]", t))
+    t = re.sub(r"\s+", "", t) if zh else re.sub(r"\s+", " ", t)
+    if not t or _date_only(t):
+        t = _LINE_ID.sub("", str(fallback or "")).strip()
+        zh = bool(re.search(r"[\u3400-\u9fff]", t))
+        t = re.sub(r"\s+", "", t) if zh else re.sub(r"\s+", " ", t)
+    if not t:
+        return fallback or "按资料推进"
+    if zh:
+        if len(t) <= 30:
+            return t
+        cut = t[:30]
+        for mark in "。；;，,、":
+            i = cut.rfind(mark)
+            if i >= 8:
+                return cut[:i]
+        return t
+    words = t.split()
+    if len(words) <= 14:
+        return t
+    return " ".join(words[:14])
 
 
 def prove(pg: dict, pr: deck_like.Proof, where: str, last: bool) -> list[str]:
@@ -452,8 +492,38 @@ def _budgets(i: int, spec: dict, report: dict, lang: str) -> list[str]:
     return out
 
 
+def _pages_from_facts(facts: list[dict], request: str, lang: str) -> list[dict]:
+    """When the planner returns no pages, still make a deck from the facts on hand."""
+    rows = [f for f in facts if str(f.get("text") or "").strip() and not _date_only(str(f.get("text") or ""))]
+    if not rows:
+        said = (request or "").strip()
+        if said:
+            rows = [{"id": "H1", "text": said}]
+        else:
+            return []
+    shows = ("points", "trend", "cause", "process", "roles", "decision")
+    fallback = "按资料推进" if lang == "zh" else "From the papers"
+    out = []
+    step = max(1, (len(rows) + 2) // 3)
+    for i in range(0, len(rows), step):
+        chunk = rows[i:i + step]
+        title = _plain_title(str(chunk[0].get("text") or request), request or fallback)
+        out.append({"chapter": "", "title": title, "point": title, "facts": [f["id"] for f in chunk],
+                    "shows": [shows[len(out) % len(shows)]], "pics": []})
+        if len(out) >= 8:
+            break
+    while len(out) < 3:
+        src = rows[len(out) % len(rows)]
+        title = _plain_title(str(src.get("text") or request), request or fallback)
+        if any(p["title"] == title for p in out) and request:
+            title = _plain_title(f"{request} {len(out) + 1}", request)
+        out.append({"chapter": "", "title": title, "point": title, "facts": [src["id"]],
+                    "shows": [shows[len(out) % len(shows)]], "pics": []})
+    return out
+
+
 def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], request: str, ask, lang: str = "zh", facts: list[dict] | None = None, known: str = "", guide: str = "", pages: int | None = None,
-          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2) -> dict:
+          style: dict | None = None, seed: int = 0, log=lambda t: None, like: dict | None = None, rounds: int = 2, dense: bool = False, plan_only: bool = False) -> dict:
     """{"spec", "pages", "plan", "report"}. known: what is remembered about the person and the project. guide: the skill for this kind of deck.
     like: a deck made before ({"pages", "plan"}): the same pages in the same order with the same visuals, for new papers."""
     from doc_studio.like import number
@@ -461,10 +531,32 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
     style = pack_for(request, style)
     lines, cut = number(files, "")
     if sum(map(len, lines.values())) < 20:
-        raise deck_like.DeckLikeError("add your own papers first: reports, a spreadsheet, notes")
+        said = (request or "").strip()
+        if said:
+            lines = {**lines, "R0": said}
+        else:
+            raise deck_like.DeckLikeError("add your own papers first: reports, a spreadsheet, notes")
     facts = facts or deck_like.collect(lines, request, ask, log)
+    facts = [f for f in facts if not _date_only(str(f.get("text") or ""))]
+    if not facts:
+        # A short request still has the person's own lines. Use those rather than refuse the deck.
+        facts = [{"id": f"H{i}", "type": "info", "text": t.strip(), "when": "", "src": [k]}
+                 for i, (k, t) in enumerate(lines.items(), 1) if len((t or "").strip()) >= 4 and not _date_only(t)]
+    if not facts and (request or "").strip():
+        facts = [{"id": "H1", "type": "info", "text": request.strip(), "when": "", "src": ["R0"]}]
+        lines = {**lines, "R0": request.strip()}
     if not facts:
         raise deck_like.DeckLikeError("nothing in these papers fits the request: say in one line what the deck is for")
+    from .learnkit.variety import is_expressive
+    expressive_write = bool((style or {}).get("expressive")) or is_expressive(request)
+    dense_write = (bool(dense) or bool(re.search(r"密排|详细|\bdense\b|\bdetailed\b", request or "", re.I))) and not expressive_write
+    write_sys = WRITE
+    if expressive_write:
+        write_sys = WRITE + "\n\nExpressive / poster-style presentation: keep text punchy and visual, use cards, highlights, and key event details rather than corporate bar/tornado charts or dense data tables."
+    if dense_write:
+        write_sys = WRITE.replace("2 to 4 blocks", "3 to 6 blocks").replace(
+            "Together 250 to 450 Chinese characters (or 130 to 230 English words)",
+            "Together 500 to 700 Chinese characters (or 250 to 360 English words)")
     tongue, pr, pics = LANGS[lang], deck_like.Proof(facts, lines, lang), deck_like.pictures(photos)
     for p in pics.values():
         p["uri"] = _uri(p["blob"])
@@ -482,6 +574,11 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         n = f"Write {pages} content pages." if pages else "Write 6 to 14 content pages: as many as the facts carry, never a page that is half empty."
     plan = ask(PLAN.replace("LANG", tongue).replace("FAMILIES", visuals.families_told()).replace("PAGES", n), f"Request: {request}{about}\n\nFacts:\n{told}\n\nPictures:\n{shown}", "pages")
     todo = [p for p in plan.get("pages") or [] if isinstance(p, dict) and p.get("title")][:MOST]
+    for p in todo:
+        p["title"] = _plain_title(str(p.get("title") or ""), request)
+    if not todo or all(_date_only(str(p.get("title") or "")) for p in todo):
+        todo = _pages_from_facts(facts, request, lang)
+        plan = {**plan, "pages": todo, "title": plan.get("title") or request}
     if not todo:
         raise deck_like.DeckLikeError("the plan has no pages: try again")
     if not like and not pages:
@@ -494,6 +591,29 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         p["shows"] = want
         main.append(want[0])
     whole, had = " / ".join(f"{i}. {p['title']}" for i, p in enumerate(todo, 1)), {f["id"]: f for f in facts}
+    if plan_only and not like:
+        made = []
+        for i, p in enumerate(todo):
+            mine = [had[h] for h in p.get("facts") or [] if h in had] or facts[:8]
+            f_items = [{"text": str(f.get("text") or "")[:140]} for f in mine[:4] if str(f.get("text") or "").strip()]
+            made.append({
+                "title": _plain_title(str(p.get("title") or ""), request),
+                "subtitle": str(p.get("point") or ""),
+                "message": "",
+                "blocks": [{"type": "cards", "items": f_items or [{"title": str(p.get("title") or ""), "text": request[:100]}], "facts": [f["id"] for f in mine]}],
+                "takeaway": "",
+                "notes": "",
+                "chapter": str(p.get("chapter") or ""),
+                "facts": [f["id"] for f in mine],
+                "shows": list(p.get("shows") or []),
+                "k": seed + i,
+                "plan_stub": True,
+            })
+        for pg in made:
+            _how(pg, had, lang)
+        out = finish(made, plan, lang, style, seed, _source(files, lang), log, None, 0, vary=False)
+        out["report"].update(facts=len(facts), lines=len(lines), cut=cut, asks=plan.get("asks") or [], dropped=[], pictures_unused=[])
+        return {**out, "plan": plan}
     done = [0]
     spare = [f for f in facts if not any(f["id"] in (p.get("facts") or []) for p in todo)]
 
@@ -503,13 +623,13 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
         avoid = [visuals.PER_FAMILY[main[i - 1]][0]] if i and main[i - 1] in visuals.PER_FAMILY else []
         forms = visuals.told(p["shows"][:2], avoid).split("\n")
         lead = [ln for ln in forms if any(ln.startswith(f"- {f}:") for k in p["shows"][:2] for f in visuals.PER_FAMILY[k])]
-        system = WRITE.replace("LANG", tongue).replace("@MAIN@", "MAIN\n" + "\n".join(lead)).replace("@OTHERS@", "OTHERS\n" + "\n".join(ln for ln in forms if ln not in lead))
+        system = write_sys.replace("LANG", tongue).replace("@MAIN@", "MAIN\n" + "\n".join(lead)).replace("@OTHERS@", "OTHERS\n" + "\n".join(ln for ln in forms if ln not in lead))
         if house:
             system = system + "\n" + house
         old = like["pages"][i] if like and i < len(like["pages"]) else None
         if old:
             lead, forms = [], [ln for ln in visuals.told([], (), True).split("\n") if any(ln.startswith(f"- {visuals.form(b)}:") for b in old["blocks"])] or forms
-            system = WRITE.replace("LANG", tongue).replace("@MAIN@", "The same blocks as last time, in this order: " + "; ".join(f"{visuals.form(b)} \"{b.get('title') or ''}\"" for b in old["blocks"])).replace("@OTHERS@", "\n".join(forms))
+            system = write_sys.replace("LANG", tongue).replace("@MAIN@", "The same blocks as last time, in this order: " + "; ".join(f"{visuals.form(b)} \"{b.get('title') or ''}\"" for b in old["blocks"])).replace("@OTHERS@", "\n".join(forms))
             if house:
                 system = system + "\n" + house
         got_pics = [f"{q} {pics[q]['name']} ({pics[q]['size']}): {pics[q]['about']}" for q in p.get("pics") or [] if q in pics]
@@ -540,7 +660,7 @@ def write(files: list[tuple[str, str]], photos: list[tuple[str, bytes, str]], re
                 blocks[blocks.index(body[0])] = {**new, "facts": keep}
         done[0] += 1
         log(f"写好 {done[0]} / {len(todo)} 页" if lang == "zh" else f"wrote {done[0]} of {len(todo)} pages")
-        return {"title": str(got.get("title") or p["title"]), "subtitle": str(got.get("subtitle") or ""), "message": str(got.get("message") or ""), "blocks": blocks, "takeaway": str(got.get("takeaway") or ""),
+        return {"title": _plain_title(str(got.get("title") or p["title"]), p["title"]), "subtitle": str(got.get("subtitle") or ""), "message": str(got.get("message") or ""), "blocks": blocks, "takeaway": str(got.get("takeaway") or ""),
                 "notes": str(got.get("notes") or ""), "chapter": str(p.get("chapter") or ""), "facts": [f["id"] for f in mine], "k": old["k"] if old else seed + i}
     pr_before = 0
     made = [pg for pg in deck_like.together(one, list(enumerate(todo))) if pg["blocks"]]
@@ -698,7 +818,7 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
         if p.get("own"):
             continue
         p["blocks"] = [{**n, "facts": b.get("facts")} for b in p["blocks"] if (n := drawable({k: v for k, v in b.items() if k != "facts"}))]
-    pages = [p for p in pages if p["blocks"]]
+    pages = [p for p in pages if p.get("blocks") or (p.get("own") or {}).get("boxes")]
     changed = []
     if vary:
         boxed, free = [], [p for p in pages if not p.get("own")]
@@ -749,7 +869,14 @@ def finish(pages: list[dict], plan: dict, lang: str, style: dict | None, seed: i
             def mend(i):
                 room = _budgets(i + first, bspec, brep, lang)
                 wrong = [f"{x.get('rule')}: {x.get('msg')}" for x in bbad.get(i, [])][:6] + room[:12]
-                return repair(cand[i], wrong) if wrong else cand[i]
+                if not wrong:
+                    return cand[i]
+                try:
+                    return repair(cand[i], wrong)
+                except RuntimeError as e:
+                    if type(e).__name__ != "BudgetExceeded":
+                        raise
+                    return cand[i]
             for i, new in zip(todo, deck_like.together(mend, todo)):
                 cand[i] = new
         try:

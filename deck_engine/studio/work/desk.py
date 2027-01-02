@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -41,10 +42,74 @@ ANSWER = """You answer a question about somebody's project from the facts and wh
 JSON only: {"answer": "", "src": ["H3"]}"""
 
 
-def _ask(record: list):
+
+def fill_plan_stubs(pages: list[dict], facts: list[dict]) -> tuple[list[dict], bool]:
+    """Replace plan_only placeholders that were never written. A stub must not ship."""
+    by_id = {str(f.get("id")): str(f.get("text") or "").strip() for f in facts if isinstance(f, dict)}
+    changed = False
+    out = []
+    for pg in pages:
+        if not isinstance(pg, dict) or not pg.get("plan_stub") or pg.get("own") or str(pg.get("ref") or "").startswith("kb+/"):
+            out.append(pg)
+            continue
+        texts = [by_id[str(i)] for i in (pg.get("facts") or []) if by_id.get(str(i))]
+        if not texts:
+            texts = [str(pg.get("title") or "").strip()]
+        items = []
+        for text in texts[:6]:
+            # Do not label a stub card with a cut-off copy of its own sentence.
+            items.append({"text": text})
+        out.append({
+            **pg,
+            "message": texts[0],
+            "takeaway": "",
+            "blocks": [{"type": "cards", "items": items, "facts": list(pg.get("facts") or [])}],
+            "plan_stub": False,
+        })
+        changed = True
+    return out, changed
+
+
+class BudgetExceeded(RuntimeError):
+    """Raised when a deck generation hits its call or wall-time budget."""
+
+
+class DeckBudget:
+    """Per-deck call and wall-time cap so a deck always returns best-so-far instead of hanging."""
+
+    def __init__(self, record: list, t0: float, max_calls: int | None = None, max_seconds: float | None = None):
+        self.record = record
+        self.t0 = t0
+        self.max_calls = int(os.environ.get("DECK_STUDIO_MAX_CALLS", "20")) if max_calls is None else max_calls
+        self.max_seconds = float(os.environ.get("DECK_STUDIO_MAX_SECONDS", "180")) if max_seconds is None else max_seconds
+
+    def remaining_calls(self) -> int:
+        return max(0, self.max_calls - len(self.record))
+
+    def remaining_seconds(self) -> float:
+        return max(0.0, self.max_seconds - (time.time() - self.t0))
+
+    def exhausted(self) -> bool:
+        return len(self.record) >= self.max_calls or (time.time() - self.t0) >= self.max_seconds
+
+    def check(self, need: str = "") -> None:
+        # Keep some calls for form fills. Page writing and repairs otherwise spend all 20,
+        # and a seed whose first forms overflow then leaves every page without a template form.
+        cap = self.max_calls if need == "layout" else max(1, self.max_calls - 6)
+        if len(self.record) >= cap:
+            raise BudgetExceeded(f"deck call budget reached ({len(self.record)}/{cap}) before {need or 'call'}")
+        elapsed = time.time() - self.t0
+        if elapsed >= self.max_seconds:
+            raise BudgetExceeded(f"deck time budget reached ({elapsed:.1f}s/{self.max_seconds:.0f}s) before {need or 'call'}")
+
+
+def _ask(record: list, budget: DeckBudget | None = None):
     """JSON asker. One model call, no tool loop.
     Search/judge needs a short answer; the deck writer still gets a long one."""
     def ask(system: str, prompt: str, need: str, images=None) -> dict:
+        if budget is not None:
+            # KB adapt keeps need "slide" so the prompt schema stays valid, but it may use the calls reserved for layouts.
+            budget.check("layout" if system.startswith("You adapt finished slides exactly") else need)
         ok, why = ai.ready()
         if not ok:
             raise Err(f"需要模型来写：{why}")
@@ -335,7 +400,12 @@ def send(store: Path, pid: str, cid: str, text: str, files: list[str], log=lambd
         b["questions"] = b["questions"][:3]
     from ..learnkit import hook as LK
     LK.after_brief(store, b, d)
-    if b["make"] == "poster":           # the words are the poster: nothing has to be read, asked or put into a project first
+    _poster_only = (
+        b.get("make") == "deck"
+        and bool(re.search(r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|\b(?:poster|flyer)\b", str(b.get("said") or b.get("request") or ""), re.I))
+        and not re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b|presentation|keynote|\d+\s*页", str(b.get("said") or b.get("request") or ""), re.I)
+    )
+    if b["make"] == "poster" or _poster_only:           # the words are the poster: nothing has to be read, asked or put into a project first
         b.update(way="new", questions=[], kind="", kind_name="", wants_project=bool(b["here"]), said=lanes.poster_words(text), title=b["title"] if ready() and not b.get("no_model") else lanes.poster_title(text) or b["title"])
         b["title"] = b["title"] if b["said"] else B.MAKES["poster"]
     elif b["make"] == "film":
@@ -448,7 +518,95 @@ def answer(store: Path, pid: str, cid: str, text: str, log=lambda t: None, witho
 
 def _pictures(d: Path, p: dict) -> list[tuple[str, bytes, str]]:
     out = {f["id"] for f in p["files"] if f.get("role") == "sample"}
-    return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(), q["about"]) for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
+    return [(q["name"], (d / "pictures" / f"{q['id']}{q['ext']}").read_bytes(),
+             " ".join(x for x in (q.get("about"), q.get("seen_about")) if x))
+            for q in p["pictures"] if q["use"] and q["file"] not in out][:40]
+
+
+def _may_see() -> bool:
+    """Restricted pictures go only to Ascend. A patched or wrapped see does not open this gate."""
+    try:
+        from intake.reach import check
+        ok, _ = check()
+        return ok
+    except Exception:
+        return False
+
+
+def describe_pictures(store: Path, pid: str, log=lambda t: None) -> None:
+    """Ask what each picture shows. The about line is what the writer uses to place it."""
+    d = _dir(store, "projects", pid)
+    p = _read(d / "project.json")
+    pics = p.get("pictures") or []
+    if not pics:
+        return
+    if not _may_see():
+        log("图片没有送给外网模型看：只在昇腾上看受限图片")
+        return
+    from .. import model
+    import base64
+    changed = False
+    for q in pics:
+        if not q.get("use"):
+            continue
+        if q.get("seen") and q.get("seen_about"):
+            continue
+        path = d / "pictures" / f"{q['id']}{q['ext']}"
+        if not path.is_file():
+            continue
+        blob = path.read_bytes()
+        mime = "image/png" if blob[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+        uri = f"data:{mime};base64," + base64.b64encode(blob).decode()
+        near = q.get("about") or ""
+        if re.search(r"[\u3400-\u9fff]", near + str(q.get("name") or "")):
+            prompt = f"这张图里是什么？用一句短话写出主体。不要用文件名当答案。旁边的字：{near}"
+        else:
+            prompt = f"What does this picture show? Name the subject in one short line. File name is not the answer. Nearby: {near}"
+        try:
+            text, _ = model.see(prompt, [uri], max_tokens=400)
+            about = ""
+            try:
+                about = str(json.loads(text).get("about") or "")
+            except Exception:
+                about = str(text or "").strip()
+            about = re.sub(r"\s+", " ", about)[:160]
+            if about and about not in (q.get("name"), Path(q.get("name") or "").stem):
+                q["seen_about"] = about
+                q["seen"] = True
+                changed = True
+        except Exception as e:
+            q["see_error"] = f"{type(e).__name__}: {e}"[:120]
+            changed = True
+    if changed:
+        _write(d / "project.json", p)
+
+
+def picture_notes(d: Path, p: dict, r: dict) -> tuple[list[str], list[str]]:
+    """Every picture is on a page or named with a reason. Silent drop is not allowed."""
+    unused, notes = [], []
+    spec = r.get("spec") or {}
+    blob = json.dumps(spec, ensure_ascii=False)
+    for q in p.get("pictures") or []:
+        name = q.get("name") or q.get("id")
+        path = d / "pictures" / f"{q['id']}{q['ext']}"
+        placed = False
+        if path.is_file():
+            import base64
+            raw = path.read_bytes()
+            mime = "image/png" if raw[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+            placed = (f"data:{mime};base64," + base64.b64encode(raw).decode()) in blob
+        if placed:
+            continue
+        unused.append(name)
+        if q.get("see_error"):
+            notes.append(f"{name}: 没有看懂这张图（{q['see_error']}），所以没有放上页")
+        elif not q.get("use"):
+            notes.append(f"{name}: 这张图没有选用")
+        elif not _may_see() and not q.get("seen"):
+            notes.append(f"{name}: 受限图片只在昇腾上看，这台没有看图，所以没有放上页")
+        else:
+            notes.append(f"{name}: 看过了（{q.get('seen_about') or q.get('about') or '没有说明'}），这一页没有合适的位置")
+    return unused, notes
 
 
 def _guide(store: Path, kind: str, make: str = "deck", request: str = "", lang: str = "zh") -> str:
@@ -473,7 +631,7 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     m = next((m for m in c["messages"] if m["id"] == mid and m.get("kind") == "plan"), None)
     if not m:
         raise Err("这张卡片已经不在了，请重新说一遍")
-    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks", "recipe", "dense", "seed")}}
+    b = {**m["brief"], **{k: v for k, v in change.items() if k in ("make", "kind", "way", "sample", "like_run", "lang", "pages", "request", "title", "answers", "sample_lib", "script", "aspect", "said", "web", "find", "learn", "looks", "recipe", "dense", "seed", "user")}}
     b["pages"] = B.page_count(b.get("pages"))
     if b.get("looks") or B.LOOKS.search(str(b.get("said") or b.get("request") or "")):
         b["make"], b["sure"], b["looks"] = "deck", True, True
@@ -481,6 +639,8 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
     LK.after_answers(store, b)
     _edit(store, pid, cid, mid, state="done", brief=b)
     p = _read(d / "project.json")
+    if not b.get("user"):
+        b["user"] = str(change.get("user") or p.get("user") or os.environ.get("DECK_STUDIO_USER") or "")
     if b["way"] == "same" and b.get("sample"):
         role(store, pid, b["sample"], "sample")
     if not p.get("about") and (b.get("about") or b.get("request")):
@@ -493,9 +653,15 @@ def go(store: Path, pid: str, cid: str, mid: str, change: dict, log=lambda t: No
         p = _read(d / "project.json")
     if not same._papers(p) and b["make"] not in ("poster", "film") and not (b["make"] == "app" and b.get("ready")):
         said_ok = len(_matter(said)) >= 12
-        if not ((b["way"] == "same" and (said_ok or b.get("sample") or b.get("sample_lib"))) or b.get("looks") or KU.pick(store, p, f"{said}\n{b.get('request') or ''}", b["lang"])):      # the process itself can be the content
+        vague_deck = b.get("make") == "deck" and bool(str(said or b.get("request") or "").strip())
+        if not ((b["way"] == "same" and (said_ok or b.get("sample") or b.get("sample_lib"))) or b.get("looks") or vague_deck or KU.pick(store, p, f"{said}\n{b.get('request') or ''}", b["lang"])):      # the process itself can be the content
             raise Err(("上网没有查到内容：" + "；".join(net["failed"])[:300] + "。" if net and net["failed"] else "还没有资料。") + "把周报、纪要、方案、表格或照片拖进来，再点开始")
-        _own_words(store, pid, said)                        # a form or a letter, or one sentence for four looks
+        words = said if said_ok or b.get("looks") else (said or b.get("request") or "")
+        if vague_deck and not said_ok:
+            assume = b.get("assumed") or ("按工作汇报来做，给主管看，不编数字。" if (b.get("lang") or "zh") == "zh" else "A work report for a manager, no invented figures.")
+            words = f"{words}\n{assume}"
+            b["assumed"] = assume
+        _own_words(store, pid, words)                        # a form or a letter, or one sentence for four looks
         p = _read(d / "project.json")
     b["answers"] = [a for a in b.get("answers") or [] if isinstance(a, dict)]
     told = "\n".join(f"- {a['q']} {a['a']}" for a in b["answers"] if a.get("a"))
@@ -607,7 +773,10 @@ def _faults(R: dict) -> list[str]:
         if t:
             groups.setdefault(kind, []).append(t)
 
-    for x in R.get("fails") or []:
+    fails = R.get("fails") or []
+    if isinstance(fails, int):
+        fails = [f"{fails} checks failed"] if fails else []
+    for x in fails:
         t = str(x)
         if "leftover" in t or "template" in t or "残留" in t:
             add("模板残留", t)
@@ -681,9 +850,14 @@ def _done(r: dict) -> str:
     return f"做好了{'：' + n if n else ''}，用了 {r['seconds']} 秒。" + extra + miss
 
 
-def _seed(b: dict) -> int:
-    """The design is dealt by chance, unless the caller names the seed (compare.py: the same for every key)."""
-    return b["seed"] % 1000 if isinstance(b.get("seed"), int) else random.randrange(1000)
+def _seed(b: dict, pid: str = "") -> int:
+    """The design seed. A named seed wins. Else the same user, project and request keep one seed; another person or project gets another."""
+    if isinstance(b.get("seed"), int):
+        return b["seed"] % 1000
+    key = f"{b.get('user') or ''}|{b.get('project') or pid}|{b.get('said') or b.get('request') or ''}"
+    if key.strip("|"):
+        return int(hashlib.sha256(key.encode()).hexdigest(), 16) % 1000
+    return random.randrange(1000)
 
 
 def _make(store: Path, pid: str, b: dict, told: str, log, render) -> str:
@@ -745,7 +919,12 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         return rid
     if b["make"] == "app":
         return _app(store, pid, b, want, meta, log)
-    if b["make"] == "poster":
+    _poster_only_made = (
+        b.get("make") == "deck"
+        and bool(re.search(r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|\b(?:poster|flyer)\b", want, re.I))
+        and not re.search(r"胶片|幻灯|\bpptx?\b|\bslides?\b|\bdeck\b|presentation|keynote|\d+\s*页", want, re.I)
+    )
+    if b["make"] == "poster" or _poster_only_made:
         t0, rd = time.time(), _new_run(store, pid)
         try:
             r = lanes.poster(store, rd, _words(b), b["lang"], log, pic=lanes.photo(d, p, [f["id"] for f in same._papers(p) if f["kind"] == "picture"]))
@@ -770,6 +949,13 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         t0 = time.time()
         r = lanes.make_book(store, d, p, b, want, log, asked="What the person wants changed" not in told)
         return _file(store, pid, "xlsx", r["xlsx"], r["report"], meta, b["request"], [], t0, log)
+    if b.get("make") == "deck" and not b.get("sample") and not b.get("sample_lib"):
+        pptx_attached = [f for f in (p.get("files") or []) if str(f.get("name") or "").lower().endswith(".pptx")]
+        ref_pptx = next((f for f in pptx_attached if B.FORMAT_NAME.search(str(f.get("name") or ""))), None)
+        if not ref_pptx and len(pptx_attached) == 1 and (b.get("way") == "same" or B.SAME.search(want)):
+            ref_pptx = pptx_attached[0]
+        if ref_pptx:
+            b = {**b, "way": "same", "sample": ref_pptx["id"]}
     if b["way"] == "same" and (b.get("sample") or b.get("sample_lib")):
         if b.get("sample"):
             f = next(f for f in p["files"] if f["id"] == b["sample"])
@@ -791,13 +977,6 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
     record, t0 = [], time.time()
     if b["make"] in ("doc", "sheet") and (form := _form_of(b)):
         return _form(store, pid, form, b, want, known, meta, record, t0, log, render, how)
-    if b["make"] == "deck" and b["way"] != "same" and not b.get("recipe") and (b.get("dense") or os.environ.get("DECK_STUDIO_DENSE") == "1"):
-        from .. import dense_mode                           # the long way: every section and every table of the papers gets a page, packed like the house examples
-        p, seed = _held(store, pid, b), _seed(b)
-        r = dense_mode.write(same._texts(d, p), want, _ask(record), b["lang"], B.page_count(b.get("pages")), seed, log)
-        rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(dense_mode.STYLE), "lang": b["lang"], "source": r["spec"]["meta"]["source"]}, meta, b["request"], record, t0, log, render)
-        suites(store, pid, rid, log, render, ask=_ask(record))
-        return rid
     if b["make"] != "doc" or not how:
         try:
             facts, lines = _facts(store, pid, log, record, skip=skip_f)
@@ -810,34 +989,121 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
     if b["make"] == "deck":
         last = d / "runs" / (b.get("like_run") or "-") / "pages.json"
         like = _read(last) if b["way"] == "same" else None
-        seed = like["seed"] if like else _seed(b)
+        seed = like["seed"] if like else _seed({**b, "project": b.get("project") or pid}, pid)
         look = (like or {}).get("style") or b.get("look") or p.get("look")
         asks: list[str] = []
         if b.get("recipe"):                                 # a way of working: its design, its pages, and which paper feeds which page
             rc, mine, where = RC.load(store, b["recipe"]), RC.files_of(d, p), RC.lines_of(d, p)
             m = RC.match(rc, mine)
             like, asks = RC.like(rc, m, facts, where), RC.questions(rc, m, b["lang"])
-            seed, look = _seed(b), rc["style"]
+            seed, look = _seed({**b, "project": b.get("project") or pid}, pid), rc["style"]
         if not like:
             from . import front as FR
             got = FR.try_deck(d, p, papers, want, _ask(record), b, seed, log)
             if got:
                 return _deck(store, pid, got, {"seed": seed, "style": {"pack": got["spec"]["style"]["pack"]}, "lang": b["lang"], "source": "front", "front": got.get("front")}, meta, b["request"], record, t0, log, render)
         from . import front as FR
+        describe_pictures(store, pid, log)
+        p = _held(store, pid, b)
         if not look:                                        # one design for the whole deck, dealt by the request and the seed
             look = SU.draw(1, seed, want, taste=FR.load_taste().get("suites"))[0]["style"]
-        r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, _ask(record), b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), look, seed, log, like)
+        from ..learnkit.variety import is_expressive
+        if is_expressive(want):
+            look = {**look, "pack": "editorial", "expressive": True, "density": "airy", "cover": "page:poster"}
+        elif re.search(r"hw-report|华为汇报|按华为汇报|红头汇报", want, re.I):
+            look = {**look, "pack": "hw-report"}
+        run_look = {**look, "density": "dense"} if b.get("dense") else look
+        budget = DeckBudget(record, t0)
+        ask_b = _ask(record, budget)
+        from . import hand
+        use_kb_pick_first = bool(not like and hand.kb_first(store) and not run_look.get("expressive"))
+        r = pagewise.write(same._texts(d, p), _pictures(d, p), ruled, ask_b, b["lang"], facts, known, _guide(store, b.get("kind"), "deck", b.get("request") or "", b["lang"]), B.page_count(b.get("pages")), run_look, seed, log, like, dense=bool(b.get("dense")), plan_only=use_kb_pick_first)
         r["cover"] = look.get("cover")
+        if not like and r.get("pages"):
+            notes = "\n".join(t for _, t in same._texts(d, p))
+            find = FR._finder(d) if FR.wants_pictures(want) else None
+            kb_done = False
+            if use_kb_pick_first and not budget.exhausted():
+                try:
+                    r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, budget=budget)
+                    kb_done = True
+                except BudgetExceeded as e:
+                    log(f"预算上限，保留当前结果：{e}")
+            pages = list(r.get("pages") or [])
+            idx = [i for i, pg in enumerate(pages) if not str(pg.get("ref") or "").startswith("kb+/")]
+            dressed = {"how": "kb" if kb_done and not idx else "formbank", "forms": [], "fills": [], "fallbacks": []}
+            if idx and not budget.exhausted() and not run_look.get("expressive"):
+                try:
+                    filled, dressed = FR.dress_written([pages[i] for i in idx], notes, ask_b, seed, b["lang"], find, log, run_look)
+                    for i, pg in zip(idx, filled):
+                        pages[i] = pg
+                except BudgetExceeded as e:
+                    log(f"预算上限，跳过剩余套版：{e}")
+            r["pages"] = pages
+            rebuilt = pagewise.finish(pages, r["plan"], b["lang"], run_look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
+            kb_pages = sum(1 for pg in pages if str(pg.get("ref") or "").startswith("kb+/"))
+            r = {**r, **rebuilt, "report": {**r["report"], **rebuilt["report"], "how": dressed.get("how") or "formbank",
+                                          "forms": dressed.get("forms") or [], "fills": dressed.get("fills") or [],
+                                          "fallbacks": dressed.get("fallbacks") or [],
+                                          "kb": (r.get("report") or {}).get("kb") or {"pages": kb_pages, "of": len(pages)}}}
+            originals = [dict(s) for s in (r.get("spec") or {}).get("slides") or []]
+            r["spec"] = FR.settle_spec(r["spec"], originals)
+        elif not like and r.get("spec"):
+            originals = [dict(s) for s in r["spec"].get("slides") or []]
+            r["spec"] = FR.settle_spec(r["spec"], originals)
         if not p.get("look"):
             change_project(store, pid, look=SU.only(look))
         r["report"]["asks"] = [*asks, *(r["report"].get("asks") or [])]
-        r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render) if not like else r
+        if not like and not run_look.get("expressive") and not (r.get("report") or {}).get("kb") and not budget.exhausted():
+            try:
+                r = _kb_first(store, r, b["lang"], {f["id"]: f["text"] for f in facts}, seed, pagewise._source(same._texts(d, p), b["lang"]), record, log, render, budget=budget)
+            except BudgetExceeded as e:
+                log(f"预算上限，保留当前结果：{e}")
+        if use_kb_pick_first and r.get("pages"):
+            pages, stubbed = fill_plan_stubs(list(r.get("pages") or []), facts)
+            if stubbed:
+                r["pages"] = pages
+                rebuilt = pagewise.finish(pages, r["plan"], b["lang"], run_look, seed, pagewise._source(same._texts(d, p), b["lang"]), log, None, 0, False, 0)
+                r = {**r, **rebuilt, "report": {**(r.get("report") or {}), **rebuilt["report"]}}
+        own_pics = _pictures(d, p)
+        r["spec"] = FR.place_own_pictures(r["spec"], own_pics)
+        r["spec"] = FR.strip_marks(FR.place_photos(r["spec"], want, d, has_own=bool(own_pics)))
+        r["spec"] = FR.spread_layouts(r["spec"], seed)
+        originals = [dict(s) for s in (r.get("spec") or {}).get("slides") or []]
+        r["spec"] = FR.settle_spec(r["spec"], originals)
+        notes = "\n".join(t for _, t in same._texts(d, p))
+        if b.get("dense"):
+            r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
+            r["report"] = {**(r.get("report") or {}), "dense": True}
+        source = str(b.get("request") or "") + "\n" + notes
+        r["spec"] = FR.restore_title_subjects(r["spec"])
+        r["spec"] = FR.clean_slide_notes(r["spec"], b["lang"])
+        r["spec"] = FR.keep_source_facts(r["spec"], source, b["lang"])
+        missed = FR.missing_facts(source, r["spec"])
+        if missed:
+            r["report"] = {**(r.get("report") or {}), "missing_facts": missed}
+        r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
+        r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
+        unused, notes_pic = picture_notes(d, p, r)
+        r["report"]["pictures_unused"] = unused
+        r["report"]["pictures_left_out"] = notes_pic
+        r["report"]["picture_notes"] = notes_pic
         from ..learnkit import hook as LK
         r = LK.after_kb_first(store, r, seed, b["lang"])
-        rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(look), "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
+        rid = _deck(store, pid, r, {"seed": seed, "style": SU.only(run_look), "lang": b["lang"], "source": pagewise._source(same._texts(d, p), b["lang"])}, meta, b["request"], record, t0, log, render)
+        if not like and budget.remaining_calls() >= 3 and budget.remaining_seconds() >= 30:
+            try:
+                rid = _better(store, pid, rid, facts, lines, ask_b, record, log, render)
+            except BudgetExceeded as e:
+                log(f"预算上限，跳过二次润色：{e}")
         if not like:
-            rid = _better(store, pid, rid, facts, lines, _ask(record), record, log, render)
-            suites(store, pid, rid, log, render, ask=_ask(record))
+            # Suite offers are local renders. A spent model budget must not hide the other designs.
+            use_ask = ask_b if budget.remaining_calls() >= 1 and budget.remaining_seconds() >= 20 else None
+            try:
+                suites(store, pid, rid, log, render, ask=use_ask)
+            except BudgetExceeded as e:
+                log(f"预算上限，跳过额外风格变体：{e}")
+                suites(store, pid, rid, log, render, ask=None)
         return rid
     if b["make"] == "sheet":
         from . import workbook
@@ -997,17 +1263,29 @@ def edit_deck(store: Path, spec: dict, instruction: str, *, lang: str = "en",
     return {"ok": True, **rec}
 
 
-def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render) -> dict:
+def _kb_missing_once(store: Path, log) -> None:
+    """Say once that this machine has no local pack. Later decks stay quiet."""
+    flag = Path(store) / "work" / "kb-missing-said"
+    if flag.is_file():
+        return
+    log("这台机器上还没有资料库，用了自带版式")
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    flag.write_text("1", encoding="utf-8")
+
+
+def _kb_first(store: Path, r: dict, lang: str, known: dict, seed: int, source: str, record: list, log, render, budget: DeckBudget | None = None) -> dict:
     """The pages of a new deck on designs of the knowledge base, before anything is drawn. A page no design carries keeps its own layout,
     and when something goes wrong the deck stays as it was written."""
     from . import hand
     try:
         if not hand.kb_first(store):
+            r.setdefault("report", {})["kb"] = {"pages": 0, "of": 0, "why": "这台机器上还没有资料库，用了自带版式"}
+            _kb_missing_once(store, log)
             return r
         log("套用资料库版式")
         pages = json.loads(json.dumps(r["pages"], default=str))
         first = r["first"] + 1
-        done, kb, kept = hand.dress(pages, list(range(len(pages))), first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record), render, log)
+        done, kb, kept = hand.dress(pages, list(range(len(pages))), first, r["plan"].get("title") or "", lang, r["spec"]["style"], known, store, _ask(record, budget), render, log)
         if not done:
             return r
         out = pagewise.finish(pages, r["plan"], lang, {**{k: v for k, v in r["spec"]["style"].items() if k in SU.KEEP}, **({"cover": r["cover"]} if r.get("cover") else {})}, seed, source, log, None, 0, False, 0)
@@ -1051,14 +1329,126 @@ def pptx(rd: Path, render=None) -> Path:
     return f
 
 
+def _as_drawn(p: dict, s: dict) -> dict:
+    """One saved page that rebuilds as the slide that was drawn."""
+    skip = {"title", "subtitle", "message", "blocks", "source", "notes"}
+    own = {**(p.get("own") or {}), **{k: copy.deepcopy(v) for k, v in s.items() if k not in skip}}
+    blocks = copy.deepcopy(s.get("blocks") or p.get("blocks") or [])
+    old = p.get("blocks") or []
+    for i, b in enumerate(blocks):
+        if i < len(old) and old[i].get("facts") and not b.get("facts"):
+            b["facts"] = copy.deepcopy(old[i]["facts"])
+    if s.get("restored_facts"):
+        # A restored-facts page is a new plain page, not another fill of the previous form.
+        p = {k: v for k, v in p.items() if k not in ("front", "ref", "own")}
+        p.update(subtitle="", message="", takeaway="", notes="")
+        own = {k: copy.deepcopy(v) for k, v in s.items() if k not in skip}
+    return {**p, "title": s.get("title") or p.get("title") or "", "subtitle": s.get("subtitle") or p.get("subtitle") or "",
+            "message": s.get("message") or p.get("message") or "", "blocks": blocks, "own": own}
+
+
+def _cont(title: str) -> bool:
+    t = str(title or "")
+    return t.endswith("（续）") or t.endswith(" (cont.)")
+
+
+def _fitted_pages(pages: list[dict], spec: dict) -> list[dict]:
+    """Keep the pages that were drawn. A later design rebuilds from pages.json, so an unfit table must not come back.
+    A dense split adds a continuation slide; those drawn slides are kept too, or the unsplit page comes back and overflows."""
+    slides = list((spec or {}).get("slides") or [])
+    start = 1 if slides else 0
+    if len(slides) > 1 and slides[1].get("layout") == "agenda":
+        start = 2
+    body = slides[start:]
+    if not pages or len(body) < len(pages):
+        return pages
+    if len(body) > len(pages):
+        out, i = [], 0
+        for p in pages:
+            if i >= len(body):
+                break
+            group = [body[i]]
+            i += 1
+            while i < len(body) and _cont(body[i].get("title")):
+                group.append(body[i])
+                i += 1
+            out.extend(_as_drawn(p, s) for s in group)
+        content_match = all(
+            x.get("front") == p.get("front")
+            for s, x in zip(body, out)
+            for p in pages
+            if not s.get("restored_facts") and p.get("blocks") and p.get("blocks") == s.get("blocks") and p.get("title") == s.get("title")
+            and sum(1 for q in pages if q.get("blocks") == s.get("blocks")) == 1
+        )
+        if i == len(body) and len(out) == len(body) and content_match:
+            return out
+        # Existing continuation pages make the greedy grouping lose later continuations.
+        # Align saved pages to drawn slides in order; every drawn slide must be saved.
+        def base(title):
+            return re.sub(r"(?:（续）| \(cont\.\))$", "", str(title or "")).strip()
+        n, m = len(pages), len(body)
+        inf = float("inf")
+        dp = [[inf] * (m + 1) for _ in range(n + 1)]
+        prev: list[list[int]] = [[0] * (m + 1) for _ in range(n + 1)]
+        dp[0][0] = 0
+        for x in range(n):
+            for y in range(m):
+                if dp[x][y] == inf:
+                    continue
+                first, own = str(body[y].get("title") or ""), str(pages[x].get("title") or "")
+                cost = 0 if first == own else 1 if base(first) == base(own) else 4
+                # Repeated continuation titles are ambiguous; the original page content identifies its owner.
+                if pages[x].get("blocks") and pages[x].get("blocks") != body[y].get("blocks"):
+                    cost += 0.5
+                if body[y].get("restored_facts"):
+                    cost += 0.5
+                elif any(q.get("blocks") == body[y].get("blocks") for q in pages) and pages[x].get("blocks") != body[y].get("blocks"):
+                    cost += 2
+                for z in range(y + 1, m + 1):
+                    if z > y + 1:
+                        t = str(body[z - 1].get("title") or "")
+                        cost += 0 if _cont(t) and base(t) == base(own) else 3 if _cont(t) else 8
+                    if cost >= 8 and z > y + 1 and not _cont(body[z - 1].get("title")) and base(body[z - 1].get("title")) != base(own):
+                        break
+                    if dp[x][y] + cost < dp[x + 1][z]:
+                        dp[x + 1][z] = dp[x][y] + cost
+                        prev[x + 1][z] = y
+        if dp[n][m] == inf:
+            return pages
+        groups = []
+        z = m
+        for x in range(n, 0, -1):
+            y = prev[x][z]
+            groups.append([_as_drawn(pages[x - 1], sl) for sl in body[y:z]])
+            z = y
+        return [sl for group in reversed(groups) for sl in group]
+    out = []
+    for p, s in zip(pages, body):
+        drawn = pagewise.slide(p, p.get("k") or 0, (spec or {}).get("meta", {}).get("source") or "")
+        if (p.get("blocks") or []) == (s.get("blocks") or []) and drawn.get("layout") == s.get("layout"):
+            out.append(p)
+            continue
+        out.append(_as_drawn(p, s))
+    return out
+
+
 def _deck(store: Path, pid: str, r: dict, how: dict, meta: dict, request: str, record: list, t0: float, log, render, only: list[int] | None = None) -> str:
     """Draws the pages and keeps everything needed to change them later without reading the papers again.
     only: the pages (from 1) that differ from the parent; the pictures of the others are taken over and the file follows."""
     log("画出来")
+    if r.get("spec"):
+        from . import front as FR
+        r["spec"] = FR.fit_kpi_tiles(r["spec"])
+        r["spec"] = FR.drop_truncated_card_titles(r["spec"])
+    if r.get("pages") and r.get("spec"):
+        r["pages"] = _fitted_pages(r["pages"], r["spec"])
     n, was = len(r["spec"]["slides"]), _dir(store, "projects", pid) / "runs" / (meta.get("parent") or "-")
     keep = [i for i in range(1, n + 1) if only and i not in only and (was / f"p{i:02d}.jpg").is_file()]
     with render or contextlib.nullcontext():
-        shots = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)["images"]
+        drawn = engine.preview(r["spec"], [i - 1 for i in range(1, n + 1) if i not in keep], 1600)
+        shots = drawn["images"]
+        gov = drawn.get("report") or {}
+        r["report"] = {**(r.get("report") or {}), **{k: gov[k] for k in ("ok", "score", "fails", "warns", "slides", "deck_issues") if k in gov}}
     rd = _new_run(store, pid)
     for i, blob in shots.items():
         (rd / f"p{i + 1:02d}.jpg").write_bytes(blob)
@@ -1306,6 +1696,22 @@ def preview(store: Path, pid: str, rid: str, page: int, block: str, form: str, r
     return f.read_bytes()
 
 
+def _pages_from_spec(spec: dict, pages: list[dict]) -> list[dict]:
+    """Keep the pages a later change starts from in step with the slides that were actually drawn."""
+    slides = (spec.get("slides") or [])[1:]
+    out = []
+    for i, s in enumerate(slides):
+        prev = pages[i] if i < len(pages) else {}
+        out.append({"title": s.get("title") or "", "subtitle": s.get("subtitle") or "", "message": s.get("message") or "",
+                    "takeaway": prev.get("takeaway") or "", "chapter": prev.get("chapter") or "", "notes": prev.get("notes") or "",
+                    "blocks": s.get("blocks") or [], "k": prev.get("k", i), "facts": prev.get("facts") or [],
+                    "source": s.get("source", prev.get("source", "")),
+                    "own": {"kicker": "", **{x: v for x, v in s.items() if x not in ("title", "subtitle", "message", "blocks", "source")}},
+                    **({"front": prev["front"]} if prev.get("front") else {}),
+                    **({"ref": prev["ref"]} if prev.get("ref") else {})})
+    return out
+
+
 def _own(pages: list[dict], head: dict) -> dict:
     """A deck whose pages keep the layout they were given (a finished example), with whatever was changed in them."""
     slides = [head["cover"]] + [{**(p.get("own") or {"layout": "auto"}), **{k: p[k] for k in ("title", "subtitle", "message") if p.get(k)}, **({"blocks": [{k: v for k, v in b.items() if k != "facts"} for b in p["blocks"]]} if p["blocks"] else {})} for p in pages]
@@ -1359,6 +1765,122 @@ def _again(store: Path, pid: str, rid: str, pages: list[dict], g: dict, r: dict,
     return rid2
 
 
+def _rebuilt(pages: list[dict], g: dict) -> dict:
+    body = [{**p, "stage": None} for p in pages if p.get("blocks")]
+    return pagewise.build_spec(body, g["plan"], g["lang"], g.get("style"), g["seed"], g.get("source") or "")
+
+
+def _bad_slides(spec: dict) -> set[int]:
+    try:
+        rep = engine.preview(spec, shots=[])["report"]
+    except Exception:
+        return set()
+    return {int(sl.get("i") or 0) for sl in rep.get("slides") or [] if any(x.get("severity") == "fail" for x in sl.get("issues") or [])}
+
+
+def _body_start(spec: dict) -> int:
+    slides = spec.get("slides") or []
+    return 2 if len(slides) > 1 and slides[1].get("layout") == "agenda" else 1
+
+
+def _refit_pages(pages: list[dict], g: dict) -> list[dict]:
+    """A saved page that already overflows is fitted or split before other designs are judged.
+    Otherwise every design inherits that page and restyle has nothing to offer.
+    The page is measured in the rebuilt deck: the same slide alone can pass."""
+    from . import front as FR
+    pages = copy.deepcopy(pages)
+    lang = g.get("lang") or "zh"
+    guard = 0
+    skipped: list[dict] = []
+    while guard < 24:
+        guard += 1
+        spec = _rebuilt(pages, g)
+        bad = _bad_slides(spec)
+        start = _body_start(spec)
+        body_i = [i for i, p in enumerate(pages) if p.get("blocks")]
+        hit = next((n for n, i in enumerate(body_i) if start + n in bad and pages[i] not in skipped), None)
+        if hit is None:
+            break
+        pi = body_i[hit]
+        p = pages[pi]
+        s = spec["slides"][start + hit]
+        held = FR._held_form({**s, "front": p.get("front"), "ref": p.get("ref"), "own": p.get("own")})
+        if held:
+            skipped.append(copy.deepcopy(pages[pi]))
+            continue
+        from deck_engine import critic
+        if critic._spec_visuals(s)["total"] == 0:
+            iconed = FR._add_visuals(s)
+            trial_pages = copy.deepcopy(pages)
+            trial_pages[pi] = _as_drawn(p, iconed)
+            trial = _rebuilt(trial_pages, g)
+            if len(trial["slides"]) == len(spec["slides"]) and start + hit not in _bad_slides(trial):
+                pages = trial_pages
+                continue
+        fixed = None
+        for layout in ("stack", "panels", "auto", "columns", "grid", "split"):
+            if layout == s.get("layout"):
+                continue
+            trial_pages = copy.deepcopy(pages)
+            trial_pages[pi] = _as_drawn(p, {**s, "layout": layout})
+            trial = _rebuilt(trial_pages, g)
+            if start + hit not in _bad_slides(trial) and len(trial["slides"]) == len(spec["slides"]):
+                fixed = trial_pages
+                break
+        if fixed is not None:
+            pages = fixed
+            continue
+        parts = FR._split_dense_slide(s, lang)
+        if len(parts) > 1:
+            trial_pages = copy.deepcopy(pages)
+            trial_pages[pi:pi + 1] = [_as_drawn(p, part) for part in parts]
+            trial = _rebuilt(trial_pages, g)
+            if not (_bad_slides(trial) & set(range(start + hit, start + hit + len(parts)))):
+                pages = trial_pages
+                continue
+        cards = next((b for b in s.get("blocks") or [] if isinstance(b, dict) and b.get("type") == "cards" and len(b.get("items") or []) >= 2), None)
+        if cards:
+            items = list(cards["items"])
+            suffix = "（续）" if str(lang).startswith("zh") else " (cont.)"
+            title = str(s.get("title") or "")
+            for keep in range(len(items) - 1, 0, -1):
+                first_blocks, second_blocks = [], []
+                for b in s.get("blocks") or []:
+                    if b is cards:
+                        first_blocks.append({**b, "items": items[:keep]})
+                        second_blocks.append({**b, "items": items[keep:]})
+                    else:
+                        second_blocks.append(b)
+                first = {**s, "blocks": first_blocks}
+                second = {**s, "title": title if title.endswith(suffix) else title + suffix, "blocks": second_blocks}
+                trial_pages = copy.deepcopy(pages)
+                trial_pages[pi:pi + 1] = [_as_drawn(p, first), _as_drawn(p, second)]
+                trial = _rebuilt(trial_pages, g)
+                if not (_bad_slides(trial) & {start + hit, start + hit + 1}):
+                    pages = trial_pages
+                    fixed = trial_pages
+                    break
+            if fixed is not None:
+                continue
+        small = FR._small_refit_pages(s, lang)
+        if len(small) > 1:
+            new_pages = [_as_drawn(p, {k: v for k, v in part.items() if k != "text_scale"}) for part in small]
+            for j, q in enumerate(new_pages):
+                q["own"].pop("text_scale", None)
+                q["text_scale"] = 1.0
+                if j:
+                    q["subtitle"] = q["message"] = ""
+            trial_pages = [*pages[:pi], *new_pages, *pages[pi + 1:]]
+            new_bad = _bad_slides(_rebuilt(trial_pages, g))
+            failing = [j for j in range(len(small)) if start + hit + j in new_bad]
+            if len(failing) < len(small) and len(new_bad) <= len(bad):
+                pages = trial_pages
+                skipped.extend(copy.deepcopy(new_pages[j]) for j in failing)
+                continue
+        skipped.append(copy.deepcopy(pages[pi]))
+    return pages
+
+
 def suites(store: Path, pid: str, rid: str, log=lambda t: None, render=None, n: int = 4, ask=None) -> list[dict]:
     """Other designs for this whole deck, drawn on its own pages and checked. The words are not touched. A model, when there is
     one, designs some of them for the request; the rest are dealt."""
@@ -1376,6 +1898,10 @@ def suites(store: Path, pid: str, rid: str, log=lambda t: None, render=None, n: 
             own = SU.ask_for(ask, want, 2, g["lang"])
         except Exception as e:                              # the dealt ones are as good a start: a slow model costs nothing here
             log(f"模型没有给出风格，用现成的：{type(e).__name__}")
+    fitted = _refit_pages(g["pages"], g)
+    if fitted != g["pages"]:
+        g["pages"] = fitted
+        _write(rd / "pages.json", g)
     pages = [p for p in g["pages"] if p.get("blocks")]
     build = lambda st: pagewise.build_spec([{**p, "stage": None} for p in pages], g["plan"], g["lang"], st, g["seed"], g["source"])
     now = json.dumps(g["style"].get("suite") or {}, ensure_ascii=False)
@@ -1423,17 +1949,23 @@ def restyle(store: Path, pid: str, cid: str | None, rid: str, i: int, log=lambda
     from . import front as FR
     rd, r = _run(store, pid, rid)
     g, had = _read(rd / "pages.json"), (r.get("report") or {}).get("suites") or []
+    if g and not had:
+        suites(store, pid, rid, log, render)
+        rd, r = _run(store, pid, rid)
+        g, had = _read(rd / "pages.json"), (r.get("report") or {}).get("suites") or []
     if not g or not 0 <= int(i) < len(had):
         raise Err("没有这个风格")
     x, t0 = had[int(i)], time.time()
     for p in g["pages"]:
         p.pop("stage", None)
+    g["pages"] = _refit_pages(g["pages"], g)
     t = FR.load_taste()
     SU.learned(t.setdefault("suites", {}), x)
     FR.save_taste(t)
-    if g["style"].get("variety") is not False:                 # what fits a packed page is not a design for every deck
+    held = SU.holds_geometry(g["style"])
+    if not held:                                              # what fits a packed page is not a design for every deck
         change_project(store, pid, look=x["style"])
-    return _tell(store, pid, cid, _again(store, pid, rid, g["pages"], g, r, f"整份换成「{x['zh']}」", [], t0, log, render, style=x["style"], tries=0, loud=g["style"].get("variety") is not False), f"整份换成了「{x['zh']}」。字和数字没有变，这个项目以后的胶片也用它。")
+    return _tell(store, pid, cid, _again(store, pid, rid, g["pages"], g, r, f"整份换成「{x['zh']}」", [], t0, log, render, style=x["style"], tries=0, loud=not held), f"整份换成了「{x['zh']}」。字和数字没有变，这个项目以后的胶片也用它。")
 
 
 def _better(store: Path, pid: str, rid: str, facts: list, lines: dict, ask, record: list, log, render) -> str:

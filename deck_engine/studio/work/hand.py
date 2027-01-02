@@ -342,15 +342,15 @@ def _moment(p: dict) -> str:
     return next((m for fs, m in MOMENT if fs & (have - {"tiles", "rings", "cards", "bullets"})), None) or next((m for fs, m in MOMENT if fs & have), "business_insight")
 
 
-def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: list[str], lang: str, style: dict, ask, render, log) -> tuple[dict, dict] | None:
+def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: list[str], lang: str, style: dict, ask, render, log, first_only: bool = False) -> tuple[dict, dict] | None:
     """The content of a page on the first design that carries it without a fault."""
     from ... import icons
     body = _lines(p)
     ok = K.Figures("\n".join(body), "\n".join(facts))
     zh = lang == "zh"
-    for t in cands:
+    for t in (cands[:1] if first_only else cands):
         notes = ""
-        for _ in range(2):
+        for _ in range(1 if first_only else 2):
             try:
                 got = ask("You adapt finished slides exactly. JSON only.", K.ADAPT.format(deck=title, no=page, of=of, moment=t["moment"], title=p["title"], points="; ".join(body[:40]), facts="; ".join(facts[:40]) or "see the materials",
                           missing="nothing", materials="\n".join(body + facts), page=json.dumps(t["native"], ensure_ascii=False), lang="Chinese (keep product names)" if zh else "English",
@@ -378,7 +378,11 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
             except provider.NobodyAnswers as e:            # the next design would find nobody either: the page keeps its own layout
                 log(f"第 {page} 页：{e.said()[:80]}")
                 return None
-            except RuntimeError as e:                      # the model gave no usable page: the next design
+            except RuntimeError as e:                      # the model gave no usable page: the next design (or stop on budget)
+                from .desk import BudgetExceeded
+                if isinstance(e, BudgetExceeded):
+                    log(f"第 {page} 页：达到预算上限，保留当前结果")
+                    return None
                 log(f"第 {page} 页：{str(e)[:80]}")
                 break
             except Exception as e:                          # a page the engine cannot read or draw costs this try, never the deck
@@ -428,23 +432,44 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
                     if isinstance(slots, dict) and isinstance(cs, list):
                         extra["catalog_slots"] = cs
                     order.append(extra)
-        if not order:
+        polished = [t for t in avail if t.get("polished") or str(t.get("ref") or "").startswith("kb+/")]
+        if polished and os.environ.get("DECK_STUDIO_KB_FIRST", "1") != "0":
+            # Catalog picks stay when they are already a polished design. Otherwise rank the polished pages that carry rank fields.
+            polished_refs = {t["ref"] for t in polished}
+            kb_picks = [t for t in order if t.get("ref") in polished_refs]
+            if kb_picks:
+                rest = [t for t in polished if t["ref"] not in {x["ref"] for x in kb_picks}]
+                order = [*kb_picks, *rest][:2]
+            else:
+                rankable = [t for t in polished if isinstance(t.get("slots"), dict) and all(k in t for k in ("what", "path", "skeleton", "quality", "fidelity"))]
+                ranked = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, rankable, shelf, "", prev) if rankable else []
+                order = (ranked or polished)[:2]
+        elif not order:
             order = K.rank({"moment": _moment(base), "title": base["title"], "keywords": " ".join(visuals.form(b) for b in base["blocks"]), "points": base["blocks"]}, avail, shelf, "", prev)
-            order = sorted(order[:12], key=lambda t: not t.get("polished"))[:3]
-        taken |= {t["ref"] for t in order}
+            order = sorted(order[:12], key=lambda t: not t.get("polished"))[:2]
+        if order:
+            taken.add(order[0]["ref"])
         prev = (prev + order[:1])[-3:]
         plan.append((i, base, order))
     n = [0]
 
-    def one(x):
+    def one(x, first_only=False):
         i, base, order = x
         ids = {f for b in base["blocks"] for f in b.get("facts") or []} | set(base.get("facts") or [])
-        got = _onto(base, i + first, len(pages) + first - 1, title, order, [known[f] for f in sorted(ids) if f in known], lang, style, ask, render, log)
+        own = [known[f] for f in sorted(ids) if f in known]
+        rest = [known[f] for f in sorted(known) if f not in ids]
+        got = _onto(base, i + first, len(pages) + first - 1, title, order, own + rest, lang, style, ask, render, log, first_only)
         n[0] += 1
         log(f"写好 {n[0]} / {len(todo)} 页")
         return i, got, [t["ref"] for t in order]
     done, kb, kept = [], 0, []
-    for i, got, refs in deck_like.together(one, plan):
+    # One KB attempt on every page before any page retries or tries another design.
+    first_pass = list(deck_like.together(lambda x: one(x, True), plan))
+    failed = [job for job, (i, got, refs) in zip(plan, first_pass) if not got]
+    later = {r[0]: r for r in deck_like.together(one, failed)} if failed else {}
+    for i, got, refs in first_pass:
+        if not got and i in later:
+            i, got, refs = later[i]
         if got:
             q, t = got
             q["tried"] = ((pages[i].get("tried") or []) + [t["ref"]])[-30:]
@@ -480,6 +505,6 @@ def redesign(store: Path, pid: str, cid: str | None, rid: str, only: list[int] |
     skipped = set(todo)
     LK.note_feedback(store, [pages[i] for i in range(len(pages)) if i not in skipped], "keep",
                      parent=rid, child=out)
-    say = f"{len(done)} 页换上了新版式" + (f"，其中 {kb} 页来自你的资料库" if kb else "，来自自带的版式库（这台机器上还没有资料库）" if not any(t.get("polished") for t in designs(store)) else "") + "。"
+    say = f"{len(done)} 页换上了新版式" + (f"，其中 {kb} 页来自你的资料库" if kb else "，来自自带的版式库" if not any(t.get("polished") for t in designs(store)) else "") + "。"
     ask_keep = desk._ask_keep(store, pid, "old layout", "knowledge-base layout", "pages use a knowledge-base layout")
     return desk._tell(store, pid, cid, out, say + (f"第 {'、'.join(map(str, kept))} 页没有合适的，保持原样。" if kept else ""), pages=done, ask_keep=ask_keep)

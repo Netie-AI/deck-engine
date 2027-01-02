@@ -1,10 +1,11 @@
-"""CLI: python -m deck_engine.studio.learnkit <cmd>
+"""CLI:     python -m deck_engine.studio.learnkit <cmd>
 
     catalog                 list cards in the private store
     pick --topic T --role R --seed N
     ingest FILE [--mode reference|same]
     export [-o pack.zip|folder]
     import pack.zip|folder
+    install [PATH]          find a local KB pack, shared install or release zip
     knowledge               print glossary + criteria prompt
     term WORD [--web]
 """
@@ -15,7 +16,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import catalog, ingest, knowledge, portable
+from . import catalog, ingest, knowledge, pack, portable
 from .catalog import store_root
 
 
@@ -36,6 +37,8 @@ def main(argv=None) -> int:
     ex.add_argument("-o", "--out", required=True)
     im = sub.add_parser("import")
     im.add_argument("src")
+    ins = sub.add_parser("install")
+    ins.add_argument("src", nargs="?", default="")
     sub.add_parser("knowledge")
     t = sub.add_parser("term")
     t.add_argument("word")
@@ -72,6 +75,10 @@ def main(argv=None) -> int:
             print(json.dumps(portable.import_zip(store, src.read_bytes())))
         else:
             print(json.dumps(portable.import_dir(store, src)))
+        return 0
+    if a.cmd == "install":
+        src = Path(a.src) if a.src else None
+        print(json.dumps(pack.install_local(store, src), ensure_ascii=False, indent=1))
         return 0
     if a.cmd == "knowledge":
         print(knowledge.prompt_text(store) or "(empty)")

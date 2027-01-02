@@ -286,6 +286,20 @@ _SLOT_PAGE = {
 }
 
 
+def _image_media(raw: bytes | bytearray) -> str:
+    """The media type of picture bytes. Preview shots are JPEG; a wrong label makes the model refuse the picture."""
+    b = bytes(raw[:16])
+    if b.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if b.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if b.startswith(b"RIFF") and b[8:12] == b"WEBP":
+        return "image/webp"
+    if b.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    return "image/jpeg"
+
+
 def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = None, images: list | None = None) -> dict:
     """One JSON answer. The schema for `need` names the keys; the prompt and the check use that same schema.
     A wrapper, a bare list or a code fence is accepted. An answer that is no use is asked for again, up to three times, and the second question names
@@ -318,7 +332,7 @@ def ask(system: str, prompt: str, max_tokens: int = 8000, need: str | None = Non
                 parts = [{"type": "text", "text": user}]
                 for raw in images:
                     if isinstance(raw, (bytes, bytearray)):
-                        parts.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}})
+                        parts.append({"type": "image_url", "image_url": {"url": f"data:{_image_media(raw)};base64," + base64.b64encode(raw).decode("ascii")}})
                     elif isinstance(raw, str):
                         parts.append({"type": "image_url", "image_url": {"url": raw}})
                 content = parts
@@ -1342,7 +1356,8 @@ def make_slide(no: int, of: int, plan: dict, order: list[dict], brief: dict, mat
                     slide, issues = adapt(t, got)
                 else:
                   got = ask("You fill slide templates exactly. JSON only.", FILL.format(tbc="待确认" if brief.get("lang") == "zh" else "TBC",
-                            what=describe(t) + (f"; its parts relate as {t['relation']}" if t.get("relation") else ""), slots=slot_lines(t, mask), **common), 9000, "text")
+                            what=describe(t) + (f"; its parts relate as {t['relation']}" if t.get("relation") else ""),
+                            slots=slot_lines(t, mask) + (("\n" + slot_context(t)) if slot_context(t) else ""), **common), 9000, "text")
                   slide, issues = apply(t, got, pics.find, mask)
             except Exception as e:
                 log(f"  slide {no}: fill failed on {t['ref']}: {str(e)[:120]}")

@@ -415,7 +415,7 @@ def _cell_text(c, v):
     if f == "pct":
         return fmt_num(v, c.get("decimals"), "%", usual=1)
     if f == "delta":
-        return fmt_num(v, c.get("decimals"), c.get("unit", "%"), sign=True, usual=1)
+        return fmt_num(v, c.get("decimals"), c.get("unit", ""), sign=True, usual=1)
     if f == "spark":
         return ""
     return plain(v)

@@ -735,6 +735,10 @@ def _post(url: str, headers: dict, body: dict, trust_env: bool = True, key: str 
     FLIGHT[id(me)] = (t0, who)
     try:
         data = _send(url, headers, body, trust_env)
+        served = str(data.get("served_model") or "")
+        asked = str(body.get("model") or "")
+        if served and asked and served != asked:
+            raise ProviderError(f"asked for {asked} but {served} answered", why="model_mismatch")
         TOOK[who] = [*TOOK.get(who, []), time.time() - t0][-20:]
         spend.call(which(), key, who, time.time() - t0, data, turn=turn)
         return data

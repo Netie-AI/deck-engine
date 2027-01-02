@@ -5,6 +5,7 @@ placeholder left in). warn = a designer would fix it (empty areas, no source, we
 same layout three times in a row)."""
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 
@@ -162,9 +163,148 @@ def _is_claim(title: str) -> bool:
     return len(t.split()) >= 6
 
 
-def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
+
+_UNIT_FAMILIES = (
+    ("percent", re.compile(r"%|百分|占比|比率|rate|ratio|margin|share|pct", re.I)),
+    ("currency", re.compile(r"\$|¥|€|£|\bUSD\b|\bRMB\b|\bSGD\b|\bRM\b|万元|亿元|元|营收|收入|金额|revenue|cost|price|arr|mrr", re.I)),
+    ("time", re.compile(r"\b(ms|sec|secs|min|mins|hours?|days?|weeks?|months?)\b|天|小时|分钟|周期", re.I)),
+    ("distance", re.compile(r"\b(km|m|mm|cm|miles?)\b|公里|千米", re.I)),
+)
+
+
+def _unit_family(text: str) -> str:
+    t = str(text or "").strip()
+    if not t:
+        return ""
+    for fam, rx in _UNIT_FAMILIES:
+        if rx.search(t):
+            return fam
+    return ""
+
+
+def _chart_mixed_units(block: dict) -> str:
+    """Return an explanation if a single chart axis mixes incompatible unit families (e.g. % and $)."""
+    if not isinstance(block, dict) or block.get("type") != "chart":
+        return ""
+    if block.get("dual_axis") or block.get("y2_label") or block.get("secondary_axis"):
+        return ""
+    series = block.get("series") or []
+    cats = block.get("categories") or block.get("labels") or []
+    axis_fams: dict[str, set[str]] = {}
+    for s in series:
+        if not isinstance(s, dict):
+            continue
+        ax = str(s.get("axis") or s.get("y_axis") or "left")
+        label = " ".join(str(s.get(k) or "") for k in ("unit", "format", "name", "label"))
+        fam = _unit_family(label)
+        if fam:
+            axis_fams.setdefault(ax, set()).add(fam)
+        for v in s.get("values") or s.get("data") or []:
+            if isinstance(v, str):
+                vf = _unit_family(v)
+                if vf:
+                    axis_fams.setdefault(ax, set()).add(vf)
+    for ax, fams in axis_fams.items():
+        if len(fams) >= 2:
+            return f"chart axis '{ax}' mixes units ({', '.join(sorted(fams))}); use one unit per axis or split into two charts"
+    # Single-series or multi-series chart whose category labels themselves encode different units (e.g. 'Margin (%)' vs 'Revenue ($k)')
+    if cats:
+        cat_fams = {_unit_family(c) for c in cats if isinstance(c, str)} - {""}
+        if len(cat_fams) >= 2 and ("percent" in cat_fams and "currency" in cat_fams):
+            return f"chart categories mix incompatible units ({', '.join(sorted(cat_fams))}) on one axis"
+    return ""
+
+
+def _canvas_box_issues(slide: dict) -> list[dict]:
+    """Fail gates on canvas boxes: overlapping text/KPI/title/badge boxes and squished narrow columns."""
+    out: list[dict] = []
+    boxes = [b for b in (slide.get("boxes") or []) if isinstance(b, dict)]
+    if not boxes:
+        return out
+    text_boxes = []
+    for b in boxes:
+        role = str(b.get("role") or "").lower()
+        if role in ("picture", "image", "bg", "background", "decor", "decoration", "accent", "line", "divider"):
+            continue
+        if b.get("image") and not b.get("text") and not b.get("block"):
+            continue
+        try:
+            x, y, w, h = float(b["x"]), float(b["y"]), float(b["w"]), float(b["h"])
+            opacity = b.get("opacity", 1)
+            opacity = 1.0 if opacity is None or opacity == "" else float(opacity)
+            size = b.get("size")
+            size = 0.0 if size is None or size == "" else float(size)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if w <= 0 or h <= 0 or (w * h) > 0.72:
+            continue
+        if opacity < 0.85 or size >= 100:
+            continue
+        txt = plain(" ".join(_strings(b.get("text") or b.get("block") or b.get("title") or ""))).strip()
+        if not txt:
+            continue
+        # Minimum column width gate (~86px on 1920px canvas) for prose/body columns, allowing short chart/timeline ticks
+        if w < 0.045 and len(txt) >= 10:
+            out.append({
+                "rule": "narrow_column",
+                "severity": "fail",
+                "msg": f"box '{b.get('id') or role or 'text'}' width {w:.3f} is below 0.045 floor for '{txt[:24]}'",
+            })
+        text_boxes.append((b, x, y, w, h, txt))
+    for idx, (ba, ax, ay, aw, ah, ta) in enumerate(text_boxes):
+        for bb, bx, by, bw, bh, tb in text_boxes[idx + 1:]:
+            iw = min(ax + aw, bx + bw) - max(ax, bx)
+            ih = min(ay + ah, by + bh) - max(ay, by)
+            if iw > 0 and ih > 0:
+                area_a, area_b = aw * ah, bw * bh
+                share = (iw * ih) / max(1e-9, min(area_a, area_b))
+                # Both boxes carry text, so one inside the other is text on text.
+                tiny_badge_pair = max(len(ta), len(tb)) <= 6 and min(area_a, area_b) < 0.015
+                if share > 0.08 and not tiny_badge_pair:
+                    out.append({
+                        "rule": "box_overlap",
+                        "severity": "fail",
+                        "msg": f"boxes '{ba.get('id') or ta[:18]}' and '{bb.get('id') or tb[:18]}' overlap by {share:.0%}",
+                    })
+                    if len(out) >= 6:
+                        return out
+    return out
+
+
+
+def _truncated_repeat(title: str, text: str) -> bool:
+    """True when a card title is a cut-off copy of the sentence printed under it."""
+    a = " ".join(str(title or "").split())
+    b = " ".join(str(text or "").split())
+    if len(a) < 8 or len(b) < len(a) + 4 or not b.startswith(a):
+        return False
+    if a[-1] in "。.!！?？;；:：" and not (a[-1] == "." and len(a) > 1 and a[-2].isdigit()):
+        return False
+    return True
+
+
+def _repeat_card_issues(slide: dict) -> list[dict]:
+    out: list[dict] = []
+    blocks = list(slide.get("blocks") or [])
+    for box in slide.get("boxes") or []:
+        if isinstance(box, dict) and isinstance(box.get("block"), dict):
+            blocks.append(box["block"])
+    for b in blocks:
+        if not isinstance(b, dict):
+            continue
+        for it in b.get("items") or []:
+            if isinstance(it, dict) and _truncated_repeat(it.get("title") or "", it.get("text") or ""):
+                out.append({
+                    "rule": "repeated_card_text",
+                    "severity": "fail",
+                    "msg": f"card title '{str(it.get('title') or '')[:28]}' is a truncated copy of the text under it",
+                })
+    return out
+
+
+def _review_inner(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
     spec = info.get("_adapted_spec") or spec
-    slides = spec.get("slides", [])
+    slides = spec.get("slides") or []
     target = info["coverage_target"]
     out = []
     fams = [s["family"] for s in info["slides"]]
@@ -192,7 +332,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
     for rec, m in zip(info["slides"], measured):
         i = rec["i"]
         s = slides[i]
-        issues = list(m["issues"]) + plot["slides"].get(i, []) + rec.get("pre_issues", [])
+        issues = list(m["issues"]) + plot["slides"].get(i, []) + (rec.get("pre_issues") or [])
         if rec.get("invented"):   # never invent words: a layout shows only what the spec gave it
             ex = "; ".join(f'"{t[:40]}"' for t in rec["invented"][:3])
             zh = str((spec.get("meta") or {}).get("lang", "")).startswith("zh")
@@ -263,7 +403,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
             elif not _is_claim(s["title"]):
                 issues.append({"rule": "action_title", "severity": "warn", "msg": "title reads like a topic label; state the finding (a claim with a number or verb)"})
             # data must cite
-            if any(b["type"] in DATA_BLOCKS for b in rec["blocks"]) and not s.get("source"):
+            if any(b["type"] in DATA_BLOCKS for b in (rec.get("blocks") or [])) and not s.get("source"):
                 issues.append({"rule": "source", "severity": "warn", "msg": "numbers on this slide have no source line"})
             # emptiness (standard block layouts; Set A/B archetypes use PNG flat_area + visual_target directly)
             if not is_arch:
@@ -309,6 +449,20 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
             if isinstance(b, dict) and empty_block(b):
                 issues.append({"rule": "empty_block", "severity": "fail",
                                "msg": f"the {b.get('type')} block has no items; fill it or drop it"})
+            if isinstance(b, dict):
+                if mixed := _chart_mixed_units(b):
+                    issues.append({"rule": "mixed_chart_units", "severity": "fail", "msg": mixed})
+                if b.get("type") == "table":
+                    cols = b.get("headers") or b.get("columns") or ((b.get("rows") or [[]])[0] if isinstance((b.get("rows") or [None])[0], (list, dict)) else [])
+                    if isinstance(cols, (list, dict)) and len(cols) > 10:
+                        issues.append({"rule": "narrow_column", "severity": "fail",
+                                       "msg": f"table has {len(cols)} columns; split or trim to avoid squished columns"})
+        for box in s.get("boxes") or []:
+            if isinstance(box, dict) and isinstance(box.get("block"), dict):
+                if mixed := _chart_mixed_units(box["block"]):
+                    issues.append({"rule": "mixed_chart_units", "severity": "fail", "msg": mixed})
+        issues.extend(_canvas_box_issues(s))
+        issues.extend(_repeat_card_issues(s))
         for miss in ungrounded.get(i, []):
             issues.append({"rule": "ungrounded", "severity": "fail",
                            "msg": miss.get("text") or "data slide has no SQL result id"})
@@ -321,8 +475,9 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
             if m:
                 issues.append({"rule": "ai_tell", "severity": "warn",
                                "msg": f"'{m.group(0)}' is {why}; state the fact, the number and who did it"})
-        heads = [s.get("title", "")] + [b.get("title", "") for b in s.get("blocks", []) if isinstance(b, dict)]
-        heads += [it.get("title", "") for b in s.get("blocks", []) if isinstance(b, dict)
+        blocks = s.get("blocks") or []
+        heads = [s.get("title", "")] + [b.get("title", "") for b in blocks if isinstance(b, dict)]
+        heads += [it.get("title", "") for b in blocks if isinstance(b, dict)
                   for it in (b.get("items") or []) if isinstance(it, dict)]
         q = next((plain(h) for h in heads if isinstance(h, str) and QUESTION.search(plain(h))), None)
         if q:
@@ -371,7 +526,7 @@ def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft
 def _repeats(slide, count=False):
     """A figure (3+ digits, or with % or a decimal point) shown in three or more blocks."""
     seen = {}
-    for b in slide.get("blocks", []):
+    for b in slide.get("blocks") or []:
         if not isinstance(b, dict) or b.get("type") == "table":   # a table is the lookup detail, not a repeat
             continue
         toks = set(re.findall(r"\d[\d,]*\.\d+%?|\d[\d,]*%|\d{3,}(?:,\d{3})*", " ".join(plain(x) for x in _strings(b))))
@@ -403,3 +558,43 @@ def _strings(obj):
     elif isinstance(obj, list):
         for v in obj:
             yield from _strings(v)
+
+
+_LOG = logging.getLogger(__name__)
+
+
+def _fallback_report(info: dict, spec: dict, exc: Exception) -> dict:
+    slides_in = (info or {}).get("slides") or (spec or {}).get("slides") or []
+    out = [{
+        "i": i,
+        "layout": r.get("layout", "unknown") if isinstance(r, dict) else "unknown",
+        "family": r.get("family", "") if isinstance(r, dict) else "",
+        "title": plain(r.get("title", ""))[:90] if isinstance(r, dict) else "",
+        "score": 0,
+        "issues": [],
+        "metrics": {},
+    } for i, r in enumerate(slides_in)]
+    msg = f"critic skipped after internal error: {type(exc).__name__}: {exc}"
+    _LOG.warning(msg)
+    fails = 1
+    return {
+        "ok": False,
+        "score": 0.0,
+        "fails": fails,
+        "warns": 0,
+        "unreviewed": True,
+        "deck_issues": [{"rule": "critic_error", "severity": "fail", "msg": msg}],
+        "ghost_deck": [],
+        "story_structure": None,
+        "visual_share": 0.0,
+        "slides": out,
+    }
+
+
+def review(info: dict, measured: list[dict], fits: list[dict], spec: dict, craft_doms: list[dict] | None = None, pngs: list[bytes] | None = None) -> dict:
+    """Run governance review, logging a warning instead of aborting a finished deck on an internal critic error."""
+    try:
+        return _review_inner(info, measured, fits, spec, craft_doms=craft_doms, pngs=pngs)
+    except Exception as exc:
+        return _fallback_report(info, spec, exc)
+

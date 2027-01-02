@@ -19,13 +19,13 @@ def kind(f: dict) -> str:
     return EXT.get(Path(f["name"]).suffix.lower()) or f.get("looks") or any_sample.kind_of(f["name"]) or ""
 
 
-LOOKS = re.compile(r"一句话多种页面|多种页面|四种?(?:版式|样子|风格)|one[\s-]?line.{0,12}many[\s-]?pages|four (?:looks|styles|pages)", re.I)
+LOOKS = re.compile(r"一句话多种页面|多种页面|几种页面|四种?(?:版式|样子|风格)|one[\s-]?line.{0,12}many[\s-]?pages|four (?:looks|styles|pages)|several (?:looks|pages|styles)", re.I)
 FILM = r"(?:短片|短视频|小视频|宣传片|视频(?!会议|号|通话|监控))(?!的?(?:海报|脚本|文案))|\b(?:film|video|reel)\b(?! (?:call|conference|meeting|wall))"
 WORDS = (("poster", r"海报|喜报|战报|贺卡|易拉宝|邀请函|宣传单|poster|flyer|greeting card"), ("deck", r"胶片|幻灯|答辩|汇报材料|ppt|slides?\b|deck|presentation|keynote"), ("film", FILM), ("deck", "宣传"), ("sheet", r"表格|台账|清单表|工作簿|excel|xlsx|spreadsheet|workbook|培训计划"),
          ("app", r"看板|应用|小工具|仪表盘|系统|dashboard|\bapp\b|网页"), ("doc", r"文档|word|docx|报告|纪要|周报|总结|方案书|脚本|文案|讲稿|发言稿|minutes|report|memo|letter|邮件"))
 ENDS = (("sheet", r"(?<!图|代)表"), *WORDS)            # a Chinese request names its product last: "视频会议系统方案报告" is a report
 MEDIA = (("picture", r"图片|照片|插图|插画|配图|(?:画|生成|做|来)(?:一)?[张幅]图(?!表)|\b(?:draw|picture|photo|illustration)\b"), ("voice", r"配音|朗读|读出来|语音|voice.?over|read (?:this|it) (?:aloud|out)"))
-SAME = re.compile(r"照着|照这|按照?(?:这个|此|这份|附件|上次|之前|模板|样例)|仿照|参考(?:这个|这份|格式)|一样的?(?:格式|样子|胶片|表)?|同款|克隆|复刻|复制(?:这个|这份|它的)?(?:格式|版式|样子)|借(?:用)?(?:这个|这份)?(?:的)?(?:格式|版式)|套(?:用)?(?:这个)?模板|模板|same (?:as|format|style|layout|look)|(?:look )?like (?:this|the attached)|clone|replicate|copy (?:this|the|its) (?:format|layout|style|look)|in (?:this|the same) (?:format|layout|style)|template", re.I)
+SAME = re.compile(r"照着|照这|按照?(?:这个|此|这份|附件|上次|之前|模板|样例|参考)|仿照|参考(?:这个|这份|格式|模板)|用(?:这个|这份|附件)?(?:模板|参考|样例)|一样的?(?:格式|样子|胶片|表)?|同款|克隆|复刻|复制(?:这个|这份|它的)?(?:格式|版式|样子)|借(?:用)?(?:这个|这份)?(?:的)?(?:格式|版式)|套(?:用)?(?:这个)?模板|模板|same (?:as|format|style|layout|look)|(?:look )?like (?:this|the attached)|clone|replicate|copy (?:this|the|its) (?:format|layout|style|look)|in (?:this|the same) (?:format|layout|style)|(?:use|follow|match) (?:this|the attached|my) (?:pptx|deck|slides?|template|reference|format|style)|reference (?:pptx|deck|template|slides?)|template", re.I)
 LAST = re.compile(r"上次|上一?(?:版|份|期|个月|周)|之前(?:那|做)|last (?:time|one|month|week)|previous", re.I)
 FORMAT_NAME = re.compile(r"样例|模板|示例|范例|参考|格式|template|sample|example|format", re.I)
 THIS = re.compile(r"(?:照着?|按照?|仿照|复制|克隆|复刻|套用?|借用?)(?:这|此|附件|上面|它)|(?:这个|这份|这张|附件)(?:的)?(?:格式|版式|样子|模板)|same (?:format|layout|style|look) as|like (?:this|the attached)|(?:clone|replicate|copy) (?:this|the)|in (?:this|the same) (?:format|layout|style)", re.I)
@@ -117,6 +117,10 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
         make, skill = "app", None
     office = [f for f in files if EXT.get(Path(f["name"]).suffix.lower())]
     sample = next((f for f in office if FORMAT_NAME.search(f["name"])), None)
+    if not sample and (make in (None, "deck")) and (same or len(files) > 1):
+        pptx_files = [f for f in office if f["name"].lower().endswith(".pptx")]
+        if len(pptx_files) == 1:
+            sample = pptx_files[0]
     web = look_up.wants(t)
     if same and not sample and not last:
         rest = [f for f in files if f not in office and any_sample.kind_of(f["name"]) is not None]            # any other file can be the format as well
@@ -156,9 +160,14 @@ def rules(text: str, files: list[dict], projects: list[dict], store: Path, runs:
             pages = b or a
     if sample and not pages:
         pages = page_count(sample.get("pages"))
+    dense = bool(re.search(r"密排|详细|\bdense\b|\bdetailed\b", t, re.I))
+    assumed = ""
+    if not files and (make or "deck") == "deck" and len(re.sub(r"\s+", "", t)) <= 16:
+        assumed = "没有资料时按工作汇报来做：给主管看，用资料里已有的话，不编数字。" if lang == "zh" else "No papers: a work report for a manager, using only the words given, no invented figures."
     return {"make": make or "deck", "sure": bool(make), "looks": looks, "title": (skill or {}).get("name") or "", "about": "", "request": t, "kind": (skill or {}).get("slug") or "", "way": "same" if sample or made else "new",
             "sample": sample["id"] if sample else "", "like_run": made["id"] if made else "", "project": near["id"] if near else "", "why": near["name"] if near else "", "told": len(said) == 1, "lang": lang, "pages": pages,
-            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal", "acceptance", "boq", "delivery-plan", "po-pack", "risk-register", "sow"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t), **({"ready": rid} if rid else {})}
+            "wants_project": bool(here) or bool(near) or (skill or {}).get("slug") in ("dtrb", "probation", "site-survey", "project-review", "solution-proposal", "acceptance", "boq", "delivery-plan", "po-pack", "risk-register", "sow"), "questions": [], "web": web or bool(look_up.links(t)) or bool(sample) and len(files) == 1 and not here and not re.search(r"\d", t),
+            "dense": dense, **({"assumed": assumed} if assumed else {}), **({"ready": rid} if rid else {})}
 
 
 def understand(text: str, files: list[dict], projects: list[dict], store: Path, known: str = "", runs: list[dict] = (), here: str = "", ask=None) -> dict:
@@ -240,6 +249,8 @@ def understand(text: str, files: list[dict], projects: list[dict], store: Path, 
     b["pages"] = page_count(b.get("pages"))
     if b.get("way") == "same" and b.get("pages") == 2:
         b["kind"], b["kind_name"] = "", ""
+    if re.search(r"密排|详细|\bdense\b|\bdetailed\b", text or "", re.I):
+        b["dense"] = True
     return b
 
 

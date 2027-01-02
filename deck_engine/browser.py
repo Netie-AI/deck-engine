@@ -29,9 +29,10 @@ WHERE_JS = r"""
   const textCut = c => {
     const cr = c.getBoundingClientRect(), cs = getComputedStyle(c);
     const l = cr.left + parseFloat(cs.borderLeftWidth), r = cr.right - parseFloat(cs.borderRightWidth);
+    const t = cr.top + parseFloat(cs.borderTopWidth), b = cr.bottom - parseFloat(cs.borderBottomWidth);
     const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
     let cut = 0;
-    const see = q => { cut = Math.max(cut, q.right - r, l - q.left); };
+    const see = q => { cut = Math.max(cut, q.right - r, l - q.left, q.bottom - b, t - q.top); };
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       if (!n.textContent.trim() || n.parentElement.closest('svg')) continue;
       const rg = document.createRange(); rg.selectNodeContents(n);

@@ -65,8 +65,14 @@ def test_the_same_seed_deals_the_same_designs_and_red_leads():
     assert a == b and a != SU.draw(4, 8, "客户技术方案")
     for seed in range(40):
         got = SU.draw(4, seed, "周报")
-        assert got[0]["accent"] == SU.RED and len({x["ground"] for x in got}) == 4 and len({x["accent"] for x in got}) >= 3
+        # A weekly report that does not ask for Huawei stays brand-neutral: house red does not lead.
+        assert got[0]["accent"] != SU.RED and len({x["ground"] for x in got}) == 4 and len({x["accent"] for x in got}) >= 3
+        assert all(x["style"]["pack"] in SU.NEUTRAL_PACKS for x in got)
         assert not [w for x in got for w in SU.check(x["style"])]
+    for seed in range(8):
+        hw = SU.draw(4, seed, "华为周报")
+        assert hw[0]["accent"] == SU.RED
+        assert not [w for x in hw for w in SU.check(x["style"])]
     assert len({x["id"] for s in range(200) for x in SU.draw(4, s)}) > 120
 
 
@@ -182,17 +188,19 @@ def test_nothing_unknown_gets_in_or_out(tmp_path):
 
 
 def test_dense_from_the_chat_wears_the_deck_designs_too(web, tmp_path, monkeypatch):  # noqa: F811
-    """The plan card's 密排: every section of the paper has a page, no figure is new, and another whole-deck design keeps every figure."""
-    from test_dense_mode import COLD, _stub
+    """The plan card's 密排: template forms are filled, no figure is new, and another whole-deck design keeps every figure."""
+    from test_dense_mode import COLD
 
-    from deck_engine.studio import dense_mode, deck_like
-    c, ask = web, _stub()[0]
+    from deck_engine.studio import deck_like
+    from tests.scenarios_generation.standin import Writer
+    c = web
     monkeypatch.setenv("DECK_STUDIO_STORE", str(tmp_path))
-    real = dense_mode.write
-    monkeypatch.setattr(dense_mode, "write", lambda files, want, _ask, *a: real(files, want, ask, *a))
-    pid, cid, rid, _ = make(c, COLD, "冷链季报.md", change={"dense": True, "make": "deck", "pages": 6})
+    monkeypatch.setattr("deck_engine.studio.kb_fill.ask", Writer())
+    pid, cid, rid, _ = make(c, COLD, "冷链季报.md", text="做一份密排汇报", change={"dense": True, "make": "deck", "pages": 6})
     r = run_of(c, pid, cid, rid)
-    assert r["report"]["dense_mode"]["sections"] >= 3 and len(r["report"]["suites"]) >= 2
+    assert r["report"].get("dense") and "dense_mode" not in r["report"]
+    fills = r["report"].get("fills") or r["report"].get("forms") or []
+    assert fills, f"dense chat used no template forms: {r['report']}"
     held = deck_like._figs(COLD)
     kept = lambda x: {f for f in deck_like._figs(" ".join(words_of(c, pid, x))) if f in held and len(f) > 2}
     new = done(c, c.post(f"/api/work/projects/{pid}/runs/{rid}/restyle", json={"i": 1, "chat": cid}))["run"]

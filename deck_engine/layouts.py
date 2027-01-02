@@ -130,7 +130,16 @@ def msg_height(slide, st, width) -> float:
     if not slide.get("message"):
         return 0.0
     label_w = MSG_LABEL_W if slide.get("message_label", True) != "" else 0
-    lines = min(3, est_lines(slide["message"], st.t["body"], width - label_w - 64, bold=True))
+    inner = max(width - label_w - 64, 80)
+    msg = slide["message"]
+    lines = est_lines(msg, st.t["body"], inner, bold=True)
+    # CJK is one em wide. A bold estimate that under-counts would leave the bar one line short
+    # and the first content row would paint over the wrapped key-message line.
+    cjk = sum(1 for ch in msg if "\u3400" <= ch <= "\u9fff")
+    if cjk:
+        per = max(1, int(inner / max(st.t["body"] * 1.2, 1)))
+        lines = max(lines, (cjk + per - 1) // per)
+    lines = min(3, max(1, lines))
     return lines * st.t["body"] * 1.4 + 26
 
 
