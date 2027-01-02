@@ -1714,7 +1714,6 @@ def clean_slide_notes(spec: dict, lang: str = "zh") -> dict:
     slides = []
     for i, s in enumerate(spec.get("slides") or []):
         s = _walk_text(s, one)
-        title = str(s.get("title") or "")
         if i and _REVIEW.search(" ".join(str(s.get(k) or "") for k in ("title", "kicker", "subtitle"))):
             continue
         slides.append(s)
