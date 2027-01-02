@@ -675,6 +675,11 @@ def _fit_cover_title(boxes: list[dict], title: str) -> None:
         if float(b.get("x") or 0) >= 0.56:
             continue
         if b.get("role") not in ("title", "text", "kicker") and not b.get("text"):
+            # A left title panel is a shape, not text. Shrink it so it cannot cover the picture.
+            if b.get("shape") and 0.2 < float(b.get("w") or 0) < 0.9:
+                right = float(b.get("x") or 0) + float(b.get("w") or 0)
+                if right > 0.56:
+                    b["w"] = max(0.28, 0.56 - float(b.get("x") or 0))
             continue
         right = float(b.get("x") or 0) + float(b.get("w") or 0)
         if right > 0.54:
@@ -1288,9 +1293,17 @@ def _clip_clause(text: str, n: int) -> str:
     t = str(text or "")
     if len(t) <= n:
         return t
-    cut = max(t.rfind("。", 0, n), t.rfind("，", 0, n), t.rfind(" ", 0, n), max(8, n // 2))
+    zh = bool(re.search(r"[㐀-鿿]", t))
+    marks = [t.rfind(m, 0, n) for m in (("。", "，", " ") if zh else (" ", ",", ";", ":"))]
+    cut = max(marks)
+    if cut < 8:
+        cut = n
+        if not zh:
+            sp = t.rfind(" ", 0, n)
+            cut = sp if sp >= 8 else n
     out = t[:cut].rstrip("，,;； ")
-    return out + ("。" if out and not out.endswith(("。", ".", "!", "？", "?")) else "")
+    end = "。" if zh else "."
+    return out + (end if out and not out.endswith(("。", ".", "!", "？", "?")) else "")
 
 
 def _shrink_boxes(slide: dict) -> dict:
@@ -1610,6 +1623,19 @@ def fit_kpi_tiles(spec: dict) -> dict:
     return {**spec, "slides": slides}
 
 
+
+def _repeats_passage(line: str, existing: str) -> bool:
+    """A source sentence repeats the page when its wording is already there. Shared figures alone are not a repeat."""
+    a = re.sub(r"[\W_]+", "", line or "")
+    b = re.sub(r"[\W_]+", "", existing or "")
+    if len(a) < 12:
+        return False
+    if a in b:
+        return True
+    grams = {a[i:i+8] for i in range(len(a) - 7)}
+    return bool(grams) and sum(g in b for g in grams) / len(grams) >= 0.95
+
+
 def _compact_dense_text(slide: dict, notes: str, lang: str, style: dict, used: set[str], previous: str | None = None) -> dict | None:
     """Bring a thin page to the floor with one prose block when separate lifted cards overflow."""
     from .. import dense_mode
@@ -1630,7 +1656,7 @@ def _compact_dense_text(slide: dict, notes: str, lang: str, style: dict, used: s
     for raw in ranked:
         ln = re.sub(r"^(?:[-*•]\s+|\d+[.、]\s+)", "", raw).strip()
         n = norm(ln)
-        if not n or n in existing or ln in extra:
+        if not n or n in existing or ln in extra or _repeats_passage(ln, existing):
             continue
         extra.append(ln)
         chosen.append(norm(raw))
@@ -1653,23 +1679,97 @@ def _compact_dense_text(slide: dict, notes: str, lang: str, style: dict, used: s
         if not _page_overflows(trial, style):
             used.update(chosen)
             return trial
-    # Exact repeated table rows take room without adding facts. Keep one of each row
-    # and replace the removed characters with prose from the source.
-    blocks = list(base.get("blocks") or [])
-    changed = False
-    for i, b in enumerate(blocks):
-        if not isinstance(b, dict) or b.get("type") != "table" or any(b.get(k) for k in ("highlight_rows", "highlight", "notes", "total", "totals")):
-            continue
-        rows = []
-        for row in b.get("rows") or []:
-            if row not in rows:
-                rows.append(row)
-        if len(rows) < len(b.get("rows") or []):
-            blocks[i] = {**b, "rows": rows}
-            changed = True
-    if changed and not _held_form(base):
-        return _compact_dense_text({**base, "blocks": blocks}, notes, lang, style, used, previous)
+    # Do not drop table rows: identical rows can be real source data.
     return None
+
+
+
+_CALC = re.compile(r"\s*（系统按 .+? 算出）\s*|\s*\(worked out: .+?\)\s*")
+_INTERNAL = re.compile(r"（[^）]*(?:待核实|待确认|需确认)[^）]*）|\([^)]*(?:to be confirmed|unconfirmed|TBC)[^)]*\)", re.I)
+_REVIEW = re.compile(r"发布前确认|待确认事项|need checking|should be confirmed|before .* goes out", re.I)
+_FACT = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def _walk_text(o, fn):
+    if isinstance(o, dict):
+        return {k: (v if k in ("src", "image") or (isinstance(v, str) and v.startswith("data:")) else _walk_text(v, fn)) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_walk_text(v, fn) for v in o]
+    if isinstance(o, str):
+        return fn(o)
+    return o
+
+
+def clean_slide_notes(spec: dict, lang: str = "zh") -> dict:
+    """Keep calculation notes and internal review notes off the slides. English text uses English stops."""
+    english = not str(lang or "").startswith("zh")
+
+    def one(t: str) -> str:
+        t = _CALC.sub(" ", t)
+        t = _INTERNAL.sub("", t)
+        if english:
+            t = t.replace("。", ".")
+        return re.sub(r"\s{2,}", " ", t).strip()
+
+    slides = []
+    for i, s in enumerate(spec.get("slides") or []):
+        s = _walk_text(s, one)
+        title = str(s.get("title") or "")
+        if i and _REVIEW.search(" ".join(str(s.get(k) or "") for k in ("title", "kicker", "subtitle"))):
+            continue
+        slides.append(s)
+    return {**spec, "slides": slides}
+
+
+def restore_title_subjects(spec: dict) -> dict:
+    """An English title that starts with a verb lost its subject. Put the subject back from the page."""
+    slides = []
+    for s in spec.get("slides") or []:
+        title = str(s.get("title") or "").strip()
+        if title and title[0].islower():
+            blob = json.dumps({k: s.get(k) for k in ("subtitle", "message", "blocks")}, ensure_ascii=False)
+            head = " ".join(title.split()[:2])
+            m = re.search(r"((?:The\s+)?[A-Z][\w-]*(?:\s+[A-Z0-9][\w-]*){0,3})\s+" + re.escape(head), blob)
+            if not m:
+                verb = title.split()[0]
+                m = re.search(r"((?:The\s+)?[A-Z][\w-]*(?:\s+[A-Z0-9][\w-]*){0,3})\s+" + re.escape(verb) + r"\b", blob)
+            if m:
+                s = {**s, "title": f"{m.group(1)} {title}"}
+        slides.append(s)
+    return {**spec, "slides": slides}
+
+
+def missing_facts(source: str, spec: dict) -> list[str]:
+    """Numbers, prices and dates in the request or papers that the deck does not show."""
+    blob = json.dumps(spec.get("slides") or [], ensure_ascii=False).replace(",", "")
+    out = []
+    for n in dict.fromkeys(_FACT.findall(source or "")):
+        key = n.replace(",", "")
+        if key and key not in blob and n not in out:
+            out.append(n)
+    return out
+
+
+def keep_source_facts(spec: dict, source: str, lang: str = "zh") -> dict:
+    """Put missing source figures back on the last content page, as the source sentence that holds them."""
+    missing = missing_facts(source, spec)
+    if not missing:
+        return spec
+    slides = [dict(s) for s in spec.get("slides") or []]
+    lines = []
+    for ln in re.split(r"[\n。；;]", source or ""):
+        if any(n in ln for n in missing) and ln.strip() and ln.strip() not in lines:
+            lines.append(ln.strip())
+    if not lines or not slides:
+        return spec
+    idx = len(slides) - 1
+    while idx > 0 and slides[idx].get("layout") in ("cover", "agenda", "section", "closing"):
+        idx -= 1
+    text = ("；" if str(lang).startswith("zh") else "; ").join(lines)
+    blocks = list(slides[idx].get("blocks") or [])
+    blocks.append({"type": "text", "text": text})
+    slides[idx] = {**slides[idx], "blocks": blocks}
+    return {**spec, "slides": slides}
 
 
 def fit_dense(spec: dict, notes: str = "", lang: str = "zh") -> dict:
@@ -1717,6 +1817,17 @@ def fit_dense(spec: dict, notes: str = "", lang: str = "zh") -> dict:
                 compact = _compact_dense_text(s, clean_notes, lang, style, used, previous)
                 if compact is not None:
                     s = compact
+                elif dense_mode.below_floor(s, lang):
+                    parts = _split_dense_slide(s, lang)
+                    if len(parts) > 1:
+                        filled = []
+                        for part in parts:
+                            if dense_mode.below_floor(part, lang):
+                                got = _compact_dense_text(part, clean_notes, lang, style, used, previous)
+                                part = got if got is not None else part
+                            filled.append(part)
+                        lifted_slides.extend(filled)
+                        continue
         lifted_slides.append(s)
     return settle_spec({**spec, "slides": lifted_slides})
 

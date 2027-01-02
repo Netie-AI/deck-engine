@@ -994,6 +994,19 @@ def _page_keys(sl: dict) -> list[str]:
     return [w for w in re.findall(r"[\u3400-\u9fff]{2}|\d+(?:\.\d+)?", blob)]
 
 
+
+def _repeats_known(line: str, used: str) -> bool:
+    """True when the sentence wording is already on the page. Shared figures alone are not a repeat."""
+    a = re.sub(r"[\W_]+", "", line or "")
+    b = re.sub(r"[\W_]+", "", used or "")
+    if len(a) < 12:
+        return False
+    if a in b:
+        return True
+    grams = {a[i:i+8] for i in range(len(a) - 7)}
+    return bool(grams) and sum(g in b for g in grams) / len(grams) >= 0.95
+
+
 def lift_page(sl: dict, notes: str, lang: str = "zh") -> dict:
     """Bring a thin dense page up to PAGE_CHARS with prose from the papers. No new figures, no line ids."""
     sl = copy.deepcopy(sl)
@@ -1007,7 +1020,7 @@ def lift_page(sl: dict, notes: str, lang: str = "zh") -> dict:
     extra = []
     used = json.dumps(sl, ensure_ascii=False)
     for ln in ranked:
-        if ln in used:
+        if ln in used or _repeats_known(ln, used):
             continue
         extra.append(ln)
         used += ln

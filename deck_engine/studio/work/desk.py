@@ -1070,10 +1070,17 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         r["spec"] = FR.spread_layouts(r["spec"], seed)
         originals = [dict(s) for s in (r.get("spec") or {}).get("slides") or []]
         r["spec"] = FR.settle_spec(r["spec"], originals)
+        notes = "\\n".join(t for _, t in same._texts(d, p))
         if b.get("dense"):
-            notes = "\n".join(t for _, t in same._texts(d, p))
             r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
             r["report"] = {**(r.get("report") or {}), "dense": True}
+        source = str(b.get("request") or "") + "\\n" + notes
+        r["spec"] = FR.restore_title_subjects(r["spec"])
+        r["spec"] = FR.clean_slide_notes(r["spec"], b["lang"])
+        r["spec"] = FR.keep_source_facts(r["spec"], source, b["lang"])
+        missed = FR.missing_facts(source, r["spec"])
+        if missed:
+            r["report"] = {**(r.get("report") or {}), "missing_facts": missed}
         r["report"]["photo_query"] = r["spec"].pop("photo_query", "")
         r["report"]["photo_found"] = r["spec"].pop("photo_found", False)
         unused, notes_pic = picture_notes(d, p, r)

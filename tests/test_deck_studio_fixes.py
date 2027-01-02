@@ -1,6 +1,8 @@
 """Regression tests for the 8 ranked Deck Studio live-run fixes."""
 from __future__ import annotations
 
+import json
+
 from deck_engine import critic
 
 
@@ -681,7 +683,7 @@ def test_form_keeps_first_answer_when_correction_reaches_budget(monkeypatch):
     slide, bad = authored.write(form, "每周开放阅览室。", ask, rounds=1)
     assert slide == form and bad and len(calls) == 2
 
-def test_fit_dense_replaces_exact_repeated_rows_with_source_prose(monkeypatch):
+def test_fit_dense_keeps_exact_repeated_rows_and_adds_source_prose(monkeypatch):
     from deck_engine.studio import dense_mode
     from deck_engine.studio.work import front as FR
 
@@ -707,10 +709,121 @@ def test_fit_dense_replaces_exact_repeated_rows_with_source_prose(monkeypatch):
     monkeypatch.setattr(FR, "settle_spec", lambda sp, originals=None: sp)
     out = FR.fit_dense(spec, notes, "zh")
     assert out["slides"][0] == cover
-    body = out["slides"][1]
-    assert body["blocks"][0] == kpi
-    assert body["blocks"][1]["rows"] == rows
-    assert body["blocks"][2]["type"] == "text"
-    assert "李示例" in body["blocks"][2]["text"]
-    assert not dense_mode.below_floor(body, "zh")
+    kept = [row for sl in out["slides"] for b in sl.get("blocks") or [] if b.get("type") == "table" for row in b["rows"]]
+    assert kept == rows + rows
+    prose = " ".join(str(b.get("text") or "") for sl in out["slides"] for b in sl.get("blocks") or [] if b.get("type") == "text")
+    assert "李示例" in prose
+    for sl in out["slides"][1:]:
+        assert not dense_mode.below_floor(sl, "zh")
     assert len(table["rows"]) == 8
+
+
+def test_source_prices_missing_from_the_deck_are_put_back():
+    from deck_engine.studio.work import front as FR
+    source = "早鸟票：47元。双人票：93元。三日票：126元。日期：2028年6月3日。"
+    spec = {"slides": [
+        {"layout": "canvas", "title": "示例节", "boxes": [{"role": "title", "text": "示例节"}]},
+        {"layout": "columns", "title": "票务", "blocks": [{"type": "text", "text": "三档票可选，日期见海报。"}]},
+    ]}
+    assert set(FR.missing_facts(source, spec)) >= {"47", "93", "126"}
+    out = FR.keep_source_facts(spec, source, "zh")
+    assert FR.missing_facts(source, out) == []
+    blob = json.dumps(out, ensure_ascii=False)
+    assert "47" in blob and "93" in blob and "126" in blob
+
+
+def test_repeated_source_passage_is_not_used_to_fill_a_dense_page():
+    from deck_engine.studio.work import front as FR
+    existing = "仓库日均处理1200单，准确率98.5%，用时36小时。"
+    assert FR._repeats_passage("仓库日均处理1200单，准确率98.5%，用时36小时。", existing)
+    assert not FR._repeats_passage("新开的分拣线把等待时间降到7秒，夜班增加3人。", existing)
+
+
+def test_english_title_gets_its_subject_back_and_notes_stay_off_slides():
+    from deck_engine.studio.work import front as FR
+    spec = {"meta": {"lang": "en"}, "slides": [
+        {"layout": "canvas", "title": "Northwind K2"},
+        {"layout": "stack", "title": "halts for obstacles within 0.4 s",
+         "message": "The Northwind K2 halts automatically for obstacles within 0.4s.",
+         "blocks": [{"type": "text", "text": "Guards stay on。 (worked out: 4 / 2)"}]},
+        {"layout": "stack", "kicker": "Review", "title": "Two claims need checking before the deck goes out",
+         "blocks": [{"type": "text", "text": "internal"}]},
+    ]}
+    out = FR.restore_title_subjects(spec)
+    out = FR.clean_slide_notes(out, "en")
+    assert out["slides"][1]["title"].startswith("The Northwind K2 halts")
+    blob = json.dumps(out, ensure_ascii=False)
+    assert "worked out" not in blob
+    assert "。" not in blob
+    assert all("need checking" not in str(s.get("title") or "") for s in out["slides"])
+
+
+def test_cover_title_panel_stops_before_the_uploaded_picture():
+    from deck_engine.studio.work import front as FR
+    boxes = [
+        {"shape": "rect", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
+        {"shape": "rect", "x": 0.05729, "y": 0.17, "w": 0.52604, "h": 0.52, "fill": "#FFFFFF"},
+        {"role": "picture", "x": 0.58, "y": 0.16, "w": 0.36, "h": 0.68},
+        {"role": "title", "x": 0.088, "y": 0.28, "w": 0.45, "h": 0.3, "text": "Northwind K2"},
+    ]
+    FR._fit_cover_title(boxes, "Northwind K2")
+    panel = boxes[1]
+    assert float(panel["x"]) + float(panel["w"]) <= 0.56
+    assert boxes[0]["w"] == 1.0
+
+
+def test_each_page_gets_a_kb_attempt_before_retries_when_the_budget_stops(tmp_path, monkeypatch):
+    from deck_engine.studio.work import desk, hand
+    from deck_engine.studio.learnkit import catalog
+
+    monkeypatch.setenv("DECK_STUDIO_PARALLEL", "1")
+    natives = {}
+    for ref in ("c1", "c2", "c3", "c4"):
+        natives[ref] = {"layout": "auto", "title": "capacity", "moment": "kpi_dashboard", "bg": "", "item": ref,
+                        "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]}
+        catalog.save(tmp_path, {"ref": ref, "role": "chart", "topic": "capacity", "score": 80})
+    monkeypatch.setattr(hand, "designs", lambda store: [
+        {"ref": r, "moment": "kpi_dashboard", "native": natives[r], "polished": True, "bg": "", "item": r} for r in natives])
+    monkeypatch.setattr(hand.engine, "preview",
+                        lambda spec, shots=[]: {"report": {"ok": True, "fails": 0, "slides": [{"i": 0, "issues": []}]}})
+
+    import time
+    budget = desk.DeckBudget([], time.time(), max_calls=6, max_seconds=10_000)
+    # Pretend earlier planning already used the calls before the reserved layout calls.
+    budget.record.extend({"for": "slide"} for _ in range(3))
+    order = []
+
+    def ask(_sys, prompt, need):
+        order.append((need, next((f"Capacity {i}" for i in range(3) if f"Capacity {i}" in prompt), "?")))
+        budget.check(need)
+        budget.record.append({"for": need})
+        raise RuntimeError("design did not fit")
+
+    pages = [{"layout": "auto", "title": f"Capacity {i}", "subtitle": "", "message": "", "takeaway": "",
+              "shows": "chart", "k": i, "blocks": [{"type": "bullets", "items": ["one", "two", "three"]}]} for i in range(3)]
+    hand.dress(pages, [0, 1, 2], 1, "Capacity", "en", {"pack": "consult", "seed": 1}, {},
+               tmp_path, ask, None, lambda t: None)
+    assert order, "KB layout was never attempted"
+    assert all(n == "layout" for n, _ in order)
+    first = [page for _, page in order[:3]]
+    assert sorted(first) == ["Capacity 0", "Capacity 1", "Capacity 2"], order
+
+
+def test_served_model_must_be_exactly_the_requested_full_name(monkeypatch):
+    from deck_engine.studio import provider
+
+    def answer(served):
+        return lambda *a, **k: {"served_model": served, "choices": [{"message": {"content": "ok"}}]}
+
+    monkeypatch.setattr(provider, "_send", answer("claude-sonnet-5-6"))
+    got = provider._post("http://example.invalid", {}, {"model": "claude-sonnet-5-6"})
+    assert got["served_model"] == "claude-sonnet-5-6"
+
+    monkeypatch.setattr(provider, "_send", answer("claude-sonnet-5-6"))
+    try:
+        provider._post("http://example.invalid", {}, {"model": "claude-sonnet-5-5"})
+    except provider.ProviderError as e:
+        assert "claude-sonnet-5-5" in str(e) and "claude-sonnet-5-6" in str(e)
+        assert e.retryable is False
+    else:
+        raise AssertionError("a 5-5 request served by 5-6 must fail")

@@ -342,19 +342,19 @@ def _moment(p: dict) -> str:
     return next((m for fs, m in MOMENT if fs & (have - {"tiles", "rings", "cards", "bullets"})), None) or next((m for fs, m in MOMENT if fs & have), "business_insight")
 
 
-def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: list[str], lang: str, style: dict, ask, render, log) -> tuple[dict, dict] | None:
+def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: list[str], lang: str, style: dict, ask, render, log, first_only: bool = False) -> tuple[dict, dict] | None:
     """The content of a page on the first design that carries it without a fault."""
     from ... import icons
     body = _lines(p)
     ok = K.Figures("\n".join(body), "\n".join(facts))
     zh = lang == "zh"
-    for t in cands:
+    for t in (cands[:1] if first_only else cands):
         notes = ""
-        for _ in range(2):
+        for _ in range(1 if first_only else 2):
             try:
                 got = ask("You adapt finished slides exactly. JSON only.", K.ADAPT.format(deck=title, no=page, of=of, moment=t["moment"], title=p["title"], points="; ".join(body[:40]), facts="; ".join(facts[:40]) or "see the materials",
                           missing="nothing", materials="\n".join(body + facts), page=json.dumps(t["native"], ensure_ascii=False), lang="Chinese (keep product names)" if zh else "English",
-                          icons=", ".join(sorted(icons.NAMES)[:140]), label="", notes=notes, slots=K.slot_context(t)), "slide")
+                          icons=", ".join(sorted(icons.NAMES)[:140]), label="", notes=notes, slots=K.slot_context(t)), "layout")
                 new, issues = K.adapt(t, got)
                 try:
                     from ..learnkit.pack import restore_chrome, reuse_pictures
@@ -379,7 +379,8 @@ def _onto(p: dict, page: int, of: int, title: str, cands: list[dict], facts: lis
                 log(f"第 {page} 页：{e.said()[:80]}")
                 return None
             except RuntimeError as e:                      # the model gave no usable page: the next design (or stop on budget)
-                if type(e).__name__ == "BudgetExceeded":
+                from .desk import BudgetExceeded
+                if isinstance(e, BudgetExceeded):
                     log(f"第 {page} 页：达到预算上限，保留当前结果")
                     return None
                 log(f"第 {page} 页：{str(e)[:80]}")
@@ -452,17 +453,23 @@ def dress(pages: list[dict], todo: list[int], first: int, title: str, lang: str,
         plan.append((i, base, order))
     n = [0]
 
-    def one(x):
+    def one(x, first_only=False):
         i, base, order = x
         ids = {f for b in base["blocks"] for f in b.get("facts") or []} | set(base.get("facts") or [])
         own = [known[f] for f in sorted(ids) if f in known]
         rest = [known[f] for f in sorted(known) if f not in ids]
-        got = _onto(base, i + first, len(pages) + first - 1, title, order, own + rest, lang, style, ask, render, log)
+        got = _onto(base, i + first, len(pages) + first - 1, title, order, own + rest, lang, style, ask, render, log, first_only)
         n[0] += 1
         log(f"写好 {n[0]} / {len(todo)} 页")
         return i, got, [t["ref"] for t in order]
     done, kb, kept = [], 0, []
-    for i, got, refs in deck_like.together(one, plan):
+    # One KB attempt on every page before any page retries or tries another design.
+    first_pass = list(deck_like.together(lambda x: one(x, True), plan))
+    failed = [job for job, (i, got, refs) in zip(plan, first_pass) if not got]
+    later = {r[0]: r for r in deck_like.together(one, failed)} if failed else {}
+    for i, got, refs in first_pass:
+        if not got and i in later:
+            i, got, refs = later[i]
         if got:
             q, t = got
             q["tried"] = ((pages[i].get("tried") or []) + [t["ref"]])[-30:]
