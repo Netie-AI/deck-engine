@@ -1338,6 +1338,11 @@ def _as_drawn(p: dict, s: dict) -> dict:
     for i, b in enumerate(blocks):
         if i < len(old) and old[i].get("facts") and not b.get("facts"):
             b["facts"] = copy.deepcopy(old[i]["facts"])
+    if s.get("restored_facts"):
+        # A restored-facts page is a new plain page, not another fill of the previous form.
+        p = {k: v for k, v in p.items() if k not in ("front", "ref", "own")}
+        p.update(subtitle="", message="", takeaway="", notes="")
+        own = {k: copy.deepcopy(v) for k, v in s.items() if k not in skip}
     return {**p, "title": s.get("title") or p.get("title") or "", "subtitle": s.get("subtitle") or p.get("subtitle") or "",
             "message": s.get("message") or p.get("message") or "", "blocks": blocks, "own": own}
 
@@ -1368,7 +1373,14 @@ def _fitted_pages(pages: list[dict], spec: dict) -> list[dict]:
                 group.append(body[i])
                 i += 1
             out.extend(_as_drawn(p, s) for s in group)
-        if i == len(body) and len(out) == len(body):
+        content_match = all(
+            x.get("front") == p.get("front")
+            for s, x in zip(body, out)
+            for p in pages
+            if not s.get("restored_facts") and p.get("blocks") and p.get("blocks") == s.get("blocks") and p.get("title") == s.get("title")
+            and sum(1 for q in pages if q.get("blocks") == s.get("blocks")) == 1
+        )
+        if i == len(body) and len(out) == len(body) and content_match:
             return out
         # Existing continuation pages make the greedy grouping lose later continuations.
         # Align saved pages to drawn slides in order; every drawn slide must be saved.
@@ -1385,6 +1397,13 @@ def _fitted_pages(pages: list[dict], spec: dict) -> list[dict]:
                     continue
                 first, own = str(body[y].get("title") or ""), str(pages[x].get("title") or "")
                 cost = 0 if first == own else 1 if base(first) == base(own) else 4
+                # Repeated continuation titles are ambiguous; the original page content identifies its owner.
+                if pages[x].get("blocks") and pages[x].get("blocks") != body[y].get("blocks"):
+                    cost += 0.5
+                if body[y].get("restored_facts"):
+                    cost += 0.5
+                elif any(q.get("blocks") == body[y].get("blocks") for q in pages) and pages[x].get("blocks") != body[y].get("blocks"):
+                    cost += 2
                 for z in range(y + 1, m + 1):
                     if z > y + 1:
                         t = str(body[z - 1].get("title") or "")

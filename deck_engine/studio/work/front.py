@@ -1821,7 +1821,7 @@ def keep_source_facts(spec: dict, source: str, lang: str = "zh") -> dict:
     for group in groups:
         if not group:
             continue
-        page = _add_visuals({"layout": "stack", "title": cont, "blocks": [{"type": "cards", "cols": 1, "items": [{"text": x} for x in group]}]})
+        page = _add_visuals({"layout": "stack", "title": cont, "restored_facts": True, "blocks": [{"type": "cards", "cols": 1, "items": [{"text": x} for x in group]}]})
         if len(group) > 1 and _page_overflows(page, style):
             added.extend(_add_visuals({**page, "blocks": [{"type": "cards", "cols": 1, "items": [{"text": x}]}]}) for x in group)
         else:

@@ -827,12 +827,14 @@ def test_served_model_must_be_exactly_the_requested_full_name(monkeypatch):
         assert e.retryable is False
     else:
         raise AssertionError("a 5-5 request served by 5-6 must fail")
+
+
 def test_restored_facts_use_fitting_continuation_pages():
     from deck_engine.studio.work import desk, front
 
     pages = [
         {"title": "年度结果", "k": 1, "blocks": [{"type": "cards", "items": [{"title": "收入", "text": "收入为 12 万元", "icon": "info"}]}]},
-        {"title": "年度结果（续）", "k": 1, "blocks": [{"type": "cards", "items": [{"title": "客户", "text": "共有 34 家客户", "icon": "info"}]}]},
+        {"title": "年度结果（续）", "k": 1, "front": {"id": "example-form", "kind": "form"}, "ref": "seed/example", "blocks": [{"type": "cards", "items": [{"title": "客户", "text": "共有 34 家客户", "icon": "info"}]}]},
     ]
     spec = {"slides": [{"layout": "cover", "title": "示例报告"}, {"layout": "agenda", "title": "目录"},
                        *[{"layout": "stack", **p} for p in pages]]}
@@ -851,6 +853,8 @@ def test_restored_facts_use_fitting_continuation_pages():
     saved = desk._fitted_pages(pages, got)
     assert [p["blocks"] for p in saved] == [s["blocks"] for s in got["slides"][2:]]
     assert [p["k"] for p in saved] == [1] * len(saved)
+    assert saved[1]["front"] == pages[1]["front"]
+    assert all(not p.get("front") and not p.get("ref") for p in saved[2:])
 
 
 def test_restyle_refits_text_only_pages_and_continues_after_a_fixed_page(monkeypatch):
