@@ -827,3 +827,86 @@ def test_served_model_must_be_exactly_the_requested_full_name(monkeypatch):
         assert e.retryable is False
     else:
         raise AssertionError("a 5-5 request served by 5-6 must fail")
+def test_restored_facts_use_fitting_continuation_pages():
+    from deck_engine.studio.work import desk, front
+
+    pages = [
+        {"title": "年度结果", "k": 1, "blocks": [{"type": "cards", "items": [{"title": "收入", "text": "收入为 12 万元", "icon": "info"}]}]},
+        {"title": "年度结果（续）", "k": 1, "blocks": [{"type": "cards", "items": [{"title": "客户", "text": "共有 34 家客户", "icon": "info"}]}]},
+    ]
+    spec = {"slides": [{"layout": "cover", "title": "示例报告"}, {"layout": "agenda", "title": "目录"},
+                       *[{"layout": "stack", **p} for p in pages]]}
+    rows = [f"| 示例配送区域{ch}本季度发货 | {401 + i} 件 | {501 + i} 件 |" for i, ch in enumerate("甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳")]
+    source = chr(10).join(["请保留全部数字", *rows, rows[0]])
+    got = front.keep_source_facts(spec, source, "zh")
+    assert not front.missing_facts(source, got)
+    assert len(got["slides"]) > len(spec["slides"])
+    assert got["slides"][3]["blocks"] == spec["slides"][3]["blocks"]
+    added = got["slides"][4:]
+    blob = json.dumps(added, ensure_ascii=False)
+    assert "|" not in blob
+    assert blob.count("401") == 1
+    assert all(len(b["items"]) <= 4 for s in added for b in s["blocks"])
+    assert all(critic._spec_visuals(s)["total"] > 0 for s in added)
+    saved = desk._fitted_pages(pages, got)
+    assert [p["blocks"] for p in saved] == [s["blocks"] for s in got["slides"][2:]]
+    assert [p["k"] for p in saved] == [1] * len(saved)
+
+
+def test_restyle_refits_text_only_pages_and_continues_after_a_fixed_page(monkeypatch):
+    from deck_engine.studio.work import desk, front
+
+    def pg(title, text, **kw):
+        return {"title": title, "subtitle": "", "message": "", "k": 1, "text_scale": 1.0,
+                "blocks": [{"type": "text", "text": text}], "own": {"layout": "stack"}, **kw}
+
+    held = pg("固定页面", "固定页面由用户保留", front={"id": "example", "kind": "form"})
+    thin = pg("示例指标", "甲区完成了 314 件示例订单。")
+    long_text = "".join(f"第{i + 1}项示例任务的完成比例为 {20 + i}.5%，由运营团队核对并记录。" for i in range(4))
+    row = {"c0": "重复记录", "c1": "314"}
+    overflow = pg("较长的示例页面", long_text * 3)
+    overflow["blocks"].append({"type": "table", "columns": [{"key": "c0", "label": "记录"}, {"key": "c1", "label": "数量"}], "rows": [dict(row), dict(row)]})
+    last = pg("最后一页", "乙区完成了 271 件示例订单。")
+    g = {"style": {"pack": "minimal-light", "density": "dense"}, "lang": "zh", "source": "", "seed": 780,
+         "plan": {"title": "示例报告", "subtitle": "", "meta": []}}
+
+    monkeypatch.setattr(front, "_held_form", lambda s: bool(s.get("front")))
+
+    def rebuilt(pages, _g):
+        return {"slides": [{"layout": "cover", "title": "示例报告"},
+                           *[{"layout": "stack", "title": p["title"], "blocks": p["blocks"], "front": p.get("front")} for p in pages]]}
+
+    def bad(spec):
+        return {i for i, s in enumerate(spec["slides"]) if i and
+                (critic._spec_visuals(s)["total"] == 0 or len(json.dumps(s["blocks"], ensure_ascii=False)) > 500)}
+
+    monkeypatch.setattr(desk, "_rebuilt", rebuilt)
+    monkeypatch.setattr(desk, "_bad_slides", bad)
+    pages = [held, thin, overflow, last]
+    assert bad(rebuilt(pages, g)) == {1, 2, 3, 4}
+    got = desk._refit_pages(pages, g)
+    assert got[0] == held
+    assert bad(rebuilt(got, g)) == {1}
+    blob = json.dumps(got, ensure_ascii=False)
+    assert "甲区完成了 314 件示例订单。" in blob and "乙区完成了 271 件示例订单。" in blob
+    for i in range(4):
+        assert f"{20 + i}.5%" in blob
+    assert [r for p in got for b in p["blocks"] if b.get("type") == "table" for r in b["rows"]] == [row, row]
+
+def test_source_notes_are_joined_with_line_breaks():
+    import ast
+    from pathlib import Path
+
+    from deck_engine.studio.work import desk
+
+    tree = ast.parse(Path(desk.__file__).read_text("utf-8"))
+    made = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_made")
+    literals = [n.value for n in ast.walk(made) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    assert chr(92) + "n" not in literals
+    values = {n.targets[0].id: n.value for n in ast.walk(made) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)}
+    notes = values["notes"]
+    assert isinstance(notes, ast.Call) and isinstance(notes.func, ast.Attribute)
+    assert isinstance(notes.func.value, ast.Constant) and notes.func.value.value == chr(10)
+    source = values["source"]
+    expr = ast.Expression(body=source)
+    assert eval(compile(ast.fix_missing_locations(expr), "<source>", "eval"), {"b": {"request": "示例请求"}, "notes": "示例资料"}) == "示例请求" + chr(10) + "示例资料"

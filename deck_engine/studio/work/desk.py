@@ -1071,11 +1071,11 @@ def _made(store: Path, pid: str, b: dict, told: str, log, render, how: dict | No
         r["spec"] = FR.spread_layouts(r["spec"], seed)
         originals = [dict(s) for s in (r.get("spec") or {}).get("slides") or []]
         r["spec"] = FR.settle_spec(r["spec"], originals)
-        notes = "\\n".join(t for _, t in same._texts(d, p))
+        notes = "\n".join(t for _, t in same._texts(d, p))
         if b.get("dense"):
             r["spec"] = FR.fit_dense(r["spec"], notes, b["lang"])
             r["report"] = {**(r.get("report") or {}), "dense": True}
-        source = str(b.get("request") or "") + "\\n" + notes
+        source = str(b.get("request") or "") + "\n" + notes
         r["spec"] = FR.restore_title_subjects(r["spec"])
         r["spec"] = FR.clean_slide_notes(r["spec"], b["lang"])
         r["spec"] = FR.keep_source_facts(r["spec"], source, b["lang"])
@@ -1361,14 +1361,48 @@ def _fitted_pages(pages: list[dict], spec: dict) -> list[dict]:
         out, i = [], 0
         for p in pages:
             if i >= len(body):
-                return pages
+                break
             group = [body[i]]
             i += 1
             while i < len(body) and _cont(body[i].get("title")):
                 group.append(body[i])
                 i += 1
             out.extend(_as_drawn(p, s) for s in group)
-        return out if i == len(body) and len(out) == len(body) else pages
+        if i == len(body) and len(out) == len(body):
+            return out
+        # Existing continuation pages make the greedy grouping lose later continuations.
+        # Align saved pages to drawn slides in order; every drawn slide must be saved.
+        def base(title):
+            return re.sub(r"(?:（续）| \(cont\.\))$", "", str(title or "")).strip()
+        n, m = len(pages), len(body)
+        inf = float("inf")
+        dp = [[inf] * (m + 1) for _ in range(n + 1)]
+        prev: list[list[int]] = [[0] * (m + 1) for _ in range(n + 1)]
+        dp[0][0] = 0
+        for x in range(n):
+            for y in range(m):
+                if dp[x][y] == inf:
+                    continue
+                first, own = str(body[y].get("title") or ""), str(pages[x].get("title") or "")
+                cost = 0 if first == own else 1 if base(first) == base(own) else 4
+                for z in range(y + 1, m + 1):
+                    if z > y + 1:
+                        t = str(body[z - 1].get("title") or "")
+                        cost += 0 if _cont(t) and base(t) == base(own) else 3 if _cont(t) else 8
+                    if cost >= 8 and z > y + 1 and not _cont(body[z - 1].get("title")) and base(body[z - 1].get("title")) != base(own):
+                        break
+                    if dp[x][y] + cost < dp[x + 1][z]:
+                        dp[x + 1][z] = dp[x][y] + cost
+                        prev[x + 1][z] = y
+        if dp[n][m] == inf:
+            return pages
+        groups = []
+        z = m
+        for x in range(n, 0, -1):
+            y = prev[x][z]
+            groups.append([_as_drawn(pages[x - 1], sl) for sl in body[y:z]])
+            z = y
+        return [sl for group in reversed(groups) for sl in group]
     out = []
     for p, s in zip(pages, body):
         drawn = pagewise.slide(p, p.get("k") or 0, (spec or {}).get("meta", {}).get("source") or "")
@@ -1738,13 +1772,14 @@ def _refit_pages(pages: list[dict], g: dict) -> list[dict]:
     pages = copy.deepcopy(pages)
     lang = g.get("lang") or "zh"
     guard = 0
-    while guard < 12:
+    skipped: list[dict] = []
+    while guard < 24:
         guard += 1
         spec = _rebuilt(pages, g)
         bad = _bad_slides(spec)
         start = _body_start(spec)
         body_i = [i for i, p in enumerate(pages) if p.get("blocks")]
-        hit = next((n for n, i in enumerate(body_i) if start + n in bad), None)
+        hit = next((n for n, i in enumerate(body_i) if start + n in bad and pages[i] not in skipped), None)
         if hit is None:
             break
         pi = body_i[hit]
@@ -1752,7 +1787,17 @@ def _refit_pages(pages: list[dict], g: dict) -> list[dict]:
         s = spec["slides"][start + hit]
         held = FR._held_form({**s, "front": p.get("front"), "ref": p.get("ref"), "own": p.get("own")})
         if held:
-            break
+            skipped.append(copy.deepcopy(pages[pi]))
+            continue
+        from deck_engine import critic
+        if critic._spec_visuals(s)["total"] == 0:
+            iconed = FR._add_visuals(s)
+            trial_pages = copy.deepcopy(pages)
+            trial_pages[pi] = _as_drawn(p, iconed)
+            trial = _rebuilt(trial_pages, g)
+            if len(trial["slides"]) == len(spec["slides"]) and start + hit not in _bad_slides(trial):
+                pages = trial_pages
+                continue
         fixed = None
         for layout in ("stack", "panels", "auto", "columns", "grid", "split"):
             if layout == s.get("layout"):
@@ -1798,7 +1843,22 @@ def _refit_pages(pages: list[dict], g: dict) -> list[dict]:
                     break
             if fixed is not None:
                 continue
-        break
+        small = FR._small_refit_pages(s, lang)
+        if len(small) > 1:
+            new_pages = [_as_drawn(p, {k: v for k, v in part.items() if k != "text_scale"}) for part in small]
+            for j, q in enumerate(new_pages):
+                q["own"].pop("text_scale", None)
+                q["text_scale"] = 1.0
+                if j:
+                    q["subtitle"] = q["message"] = ""
+            trial_pages = [*pages[:pi], *new_pages, *pages[pi + 1:]]
+            new_bad = _bad_slides(_rebuilt(trial_pages, g))
+            failing = [j for j in range(len(small)) if start + hit + j in new_bad]
+            if len(failing) < len(small) and len(new_bad) <= len(bad):
+                pages = trial_pages
+                skipped.extend(copy.deepcopy(new_pages[j]) for j in failing)
+                continue
+        skipped.append(copy.deepcopy(pages[pi]))
     return pages
 
 

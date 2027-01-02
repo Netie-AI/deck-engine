@@ -1764,11 +1764,168 @@ def keep_source_facts(spec: dict, source: str, lang: str = "zh") -> dict:
     idx = len(slides) - 1
     while idx > 0 and slides[idx].get("layout") in ("cover", "agenda", "section", "closing"):
         idx -= 1
-    text = ("；" if str(lang).startswith("zh") else "; ").join(lines)
-    blocks = list(slides[idx].get("blocks") or [])
-    blocks.append({"type": "text", "text": text})
-    slides[idx] = {**slides[idx], "blocks": blocks}
+    zh = str(lang).startswith("zh")
+    sep = "；" if zh else "; "
+    # Keep each missing figure once, and do not paste Markdown table syntax onto a slide.
+    kept, chosen = set(), []
+    remaining = list(missing)
+    for ln in lines:
+        clean = re.sub(r"^\s*(?:[-*•]\s+|\d+[.、]\s+)", "", ln).strip()
+        if "|" in clean:
+            clean = " · ".join(c.strip() for c in clean.strip("|").split("|") if c.strip())
+        pieces = [clean]
+        if len(clean) > 160:
+            pieces = [x.strip() for x in re.split(r"(?<=，)|(?<=,)(?!\d)", clean) if x.strip()]
+        for piece in pieces:
+            found = [n for n in remaining if n.replace(",", "") in piece.replace(",", "")]
+            if found and piece not in kept:
+                chosen.append(piece)
+                kept.add(piece)
+                remaining = [n for n in remaining if n not in found]
+    if not chosen:
+        return spec
+    target = slides[idx]
+    text = sep.join(chosen)
+    trial = {**target, "blocks": [*(target.get("blocks") or []), {"type": "text", "text": text}]}
+    style = spec.get("style") or {}
+    limit = 240 if zh else 480
+    if (len(text) <= limit and not _held_form(target)
+            and target.get("layout") not in ("cover", "agenda", "section", "closing")
+            and not _page_overflows(trial, style)):
+        slides[idx] = trial
+        return {**spec, "slides": slides}
+
+    groups: list[list[str]] = [[]]
+    for piece in chosen:
+        while len(piece) > limit:
+            cut = piece.rfind(" ", 0, limit)
+            if cut <= limit // 2:
+                cut = max(piece.rfind("，", 0, limit), piece.rfind(",", 0, limit)) + 1
+                cut = cut if cut > limit // 2 else limit
+                while cut > 1 and cut < len(piece) and piece[cut - 1] in "0123456789.," and piece[cut] in "0123456789.,":
+                    cut -= 1
+            if groups[-1]:
+                groups.append([])
+            groups[-1].append(piece[:cut])
+            groups.append([])
+            piece = piece[cut:].lstrip()
+        if groups[-1] and (len(groups[-1]) >= 4 or len(sep.join([*groups[-1], piece])) > limit):
+            groups.append([])
+        if piece:
+            groups[-1].append(piece)
+
+    title = str(target.get("title") or "").strip()
+    suffix = "（续）" if zh else " (cont.)"
+    cont = title if title and title.endswith(suffix) else (title + suffix if title else ("补充数据" if zh else "Further figures"))
+    added = []
+    for group in groups:
+        if not group:
+            continue
+        page = _add_visuals({"layout": "stack", "title": cont, "blocks": [{"type": "cards", "cols": 1, "items": [{"text": x} for x in group]}]})
+        if len(group) > 1 and _page_overflows(page, style):
+            added.extend(_add_visuals({**page, "blocks": [{"type": "cards", "cols": 1, "items": [{"text": x}]}]}) for x in group)
+        else:
+            added.append(page)
+    slides[idx + 1:idx + 1] = added
     return {**spec, "slides": slides}
+
+
+def _add_visuals(slide: dict) -> dict:
+    """Add icons to a text-only page while keeping its words."""
+    import copy
+    from deck_engine import iconpick
+    out = copy.deepcopy(slide)
+    blocks = []
+    for b in out.get("blocks") or []:
+        if isinstance(b, dict) and b.get("type") == "text" and b.get("text"):
+            b = {"type": "cards", "cols": 1, "items": [{"text": str(b["text"])}]}
+        elif isinstance(b, dict) and b.get("type") == "bullets" and isinstance(b.get("items"), list):
+            b = {**b, "cards": True}
+        blocks.append(b)
+    if blocks and not any(isinstance(b, dict) and b.get("type") in ("cards", "bullets") for b in blocks):
+        b = blocks[0]
+        if isinstance(b, dict) and b.get("type") == "callout" and b.get("text"):
+            blocks[0] = {"type": "cards", "cols": 1, "items": [{"text": str(b["text"])}]}
+    out["blocks"] = blocks
+    out = iconpick.apply({"kind": "deck", "slides": [out]})[0]["slides"][0]
+    for b in out.get("blocks") or []:
+        if isinstance(b, dict) and b.get("type") in ("cards", "bullets"):
+            for it in b.get("items") or []:
+                if isinstance(it, dict) and not it.get("icon"):
+                    it["icon"] = "info"
+                    it.pop("num", None) if not b.get("numbered") else None
+    return out
+
+
+def _small_refit_pages(slide: dict, lang: str) -> list[dict]:
+    """Divide an overflowing saved page into small pages without dropping any text or table rows."""
+    import copy
+    zh = str(lang or "").startswith("zh")
+    limit = 180 if zh else 420
+    blocks = []
+    for b in copy.deepcopy(slide.get("blocks") or []):
+        if not isinstance(b, dict):
+            continue
+        t = b.get("type")
+        if t == "text" or (t == "cards" and len(b.get("items") or []) == 1 and isinstance(b["items"][0], dict) and not b["items"][0].get("title")):
+            value = str(b.get("text") if t == "text" else b["items"][0].get("text") or "")
+            chunk = ""
+            for sentence in re.findall(r".+?(?:[。！？；;!?]|\.(?!\d)|$)(?:\s+)?", value, flags=re.S):
+                while len(sentence) > limit:
+                    if chunk:
+                        blocks.append({"type": "text", "text": chunk.rstrip()})
+                        chunk = ""
+                    candidates = [sentence.rfind(c, 0, limit) for c in ("，", ",", "；", ";", " ")]
+                    cut = max(candidates) + 1
+                    cut = cut if cut > limit // 2 else limit
+                    while cut > 1 and sentence[cut - 1] in "0123456789.," and sentence[cut] in "0123456789.,":
+                        cut -= 1
+                    blocks.append({"type": "text", "text": sentence[:cut].rstrip()})
+                    sentence = sentence[cut:].lstrip()
+                if chunk and len(chunk) + len(sentence) > limit:
+                    blocks.append({"type": "text", "text": chunk.rstrip()})
+                    chunk = ""
+                chunk += sentence
+            if chunk:
+                blocks.append({"type": "text", "text": chunk})
+        elif t in ("cards", "bullets", "kpis", "events") and isinstance(b.get("items"), list):
+            for i in range(0, len(b["items"]), 4):
+                blocks.append({**{k: v for k, v in b.items() if k not in ("col", "col_weight")}, "items": b["items"][i:i + 4]})
+        elif t == "table" and isinstance(b.get("rows"), list) and len(b["rows"]) > 6:
+            for i in range(0, len(b["rows"]), 6):
+                blocks.append({**b, "rows": b["rows"][i:i + 6]})
+        else:
+            blocks.append({k: v for k, v in b.items() if k not in ("col", "col_weight")})
+
+    groups: list[list[dict]] = []
+    def size(b):
+        def walk(o):
+            if isinstance(o, dict):
+                return sum(walk(v) for k, v in o.items() if k in ("text", "title", "items", "rows", "label", "value") or re.fullmatch(r"c\d+", k))
+            if isinstance(o, list):
+                return sum(walk(v) for v in o)
+            return len(str(o)) if o is not None else 0
+        return walk(b)
+    for b in blocks:
+        if groups and len(groups[-1]) < 3 and sum(size(x) for x in groups[-1]) + size(b) <= limit:
+            groups[-1].append(b)
+        else:
+            groups.append([b])
+
+    title = str(slide.get("title") or "").strip()
+    suffix = "（续）" if zh else " (cont.)"
+    out = []
+    for i, group in enumerate(groups):
+        page = {**slide, "layout": "stack", "blocks": group}
+        if i:
+            page = {k: v for k, v in page.items() if k not in ("ref", "boxes", "subtitle", "message")}
+            page["title"] = title if title.endswith(suffix) else title + suffix
+        from deck_engine import critic
+        if critic._spec_visuals(page)["total"] == 0:
+            page = _add_visuals(page)
+        page.pop("text_scale", None)
+        out.append(page)
+    return out
 
 
 def fit_dense(spec: dict, notes: str = "", lang: str = "zh") -> dict:
